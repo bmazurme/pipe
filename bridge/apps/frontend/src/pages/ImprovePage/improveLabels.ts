@@ -9,6 +9,8 @@ export const RUN_STATUS_LABEL: Record<ImproveRunStatus, string> = {
   publishing: 'Открываем PR',
   clarifying: 'Читаем задачу',
   awaiting_answer: 'Ждёт ответов',
+  planning: 'Составляем план',
+  awaiting_plan: 'Ждёт решения по плану',
   pr_open: 'PR открыт',
   pr_updated: 'PR исправлен',
   issue_open: 'Issue открыт',
@@ -25,6 +27,8 @@ export const RUN_STATUS_THEME: Record<ImproveRunStatus, 'normal' | 'info' | 'suc
   publishing: 'info',
   clarifying: 'info',
   awaiting_answer: 'warning',
+  planning: 'info',
+  awaiting_plan: 'warning',
   pr_open: 'success',
   pr_updated: 'success',
   issue_open: 'success',
@@ -38,7 +42,7 @@ export const RUN_STATUS_THEME: Record<ImproveRunStatus, 'normal' | 'info' | 'suc
 export const FAST_POLL_MS = 5000;
 export const SLOW_POLL_MS = 30000;
 
-export const ACTIVE_RUN_STATUSES: ImproveRunStatus[] = ['preparing', 'queued', 'running', 'publishing', 'clarifying', 'awaiting_answer'];
+export const ACTIVE_RUN_STATUSES: ImproveRunStatus[] = ['preparing', 'queued', 'running', 'publishing', 'clarifying', 'awaiting_answer', 'planning', 'awaiting_plan'];
 
 export const isActiveRun = (run: Pick<ImproveRun, 'status'> | null | undefined): boolean =>
   Boolean(run) && ACTIVE_RUN_STATUSES.includes((run as ImproveRun).status);

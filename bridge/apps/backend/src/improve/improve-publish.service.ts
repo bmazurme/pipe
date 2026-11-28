@@ -12,6 +12,7 @@ import { ImproveRun, ImproveRunStatus } from './entities/improve-run.entity';
 import { ImproveHandoffService } from './improve-handoff.service';
 import { buildResultTree, message, PR_LABEL } from './improve-shared';
 import { assessRisk, describeRisk, RISK_LABELS } from './pr-risk';
+import { planForPr, type Plan } from './plan';
 import {
   applyChanges,
   Change,
@@ -332,6 +333,7 @@ export class ImprovePublishService {
           `Automated by bridge Improve (run ${run.id}, model ${run.model}, trigger ${run.trigger}): ${describeChanges(changes)}.`,
           '',
           describeRisk(risk),
+          ...(run.plan?.steps ? ['', planForPr(run.plan as Plan)] : []),
           ...(note ? ['', `⚠️ ${note}`] : []),
           ...(verificationText ? ['', verificationText] : []),
           '',

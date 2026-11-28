@@ -2185,6 +2185,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/improve/runs/{id}/plan/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ImproveController_approvePlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/improve/runs/{id}/plan/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ImproveController_rejectPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/improve/runs/{id}/cancel": {
         parameters: {
             query?: never;
@@ -4663,7 +4695,7 @@ export interface components {
             trigger: Record<string, never>;
             scheduleId: number | null;
             /** @enum {string} */
-            status: "preparing" | "queued" | "running" | "publishing" | "pr_open" | "no_changes" | "failed" | "cancelled" | "analyzed" | "pr_updated" | "clarifying" | "awaiting_answer";
+            status: "preparing" | "queued" | "running" | "publishing" | "pr_open" | "no_changes" | "failed" | "cancelled" | "analyzed" | "pr_updated" | "clarifying" | "awaiting_answer" | "planning" | "awaiting_plan";
             jobId: number | null;
             baseSha: string | null;
             baseline: string | null;
@@ -4678,6 +4710,7 @@ export interface components {
                 actions?: string[];
             };
             contextId: number | null;
+            plan: Record<string, never> | null;
             gateRetries: number;
             escalatedFromRunId: number | null;
             failureCause: Record<string, never> | null;
@@ -4784,6 +4817,7 @@ export interface components {
             autoRedoConflicts?: boolean;
             /** @enum {string} */
             clarifyBeforeRun?: "off" | "costly" | "always";
+            planBeforeRun?: boolean;
             escalateOnFailure?: boolean;
             escalationCapTaskUsd?: number;
             escalationCapDayUsd?: number;
@@ -8566,6 +8600,48 @@ export interface operations {
         };
     };
     ImproveController_continueRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImproveRun"];
+                };
+            };
+        };
+    };
+    ImproveController_approvePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImproveRun"];
+                };
+            };
+        };
+    };
+    ImproveController_rejectPlan: {
         parameters: {
             query?: never;
             header?: never;

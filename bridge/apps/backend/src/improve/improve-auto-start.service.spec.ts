@@ -81,6 +81,7 @@ describe('auto-start of pushed parcels', () => {
       autoRepairCi: true,
       autoRedoConflicts: false,
       clarifyBeforeRun: 'off',
+      planBeforeRun: false,
     });
     await expect(service.saveSettings(3, 'nope')).rejects.toThrow(
       /Неизвестная модель/,

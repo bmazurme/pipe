@@ -170,3 +170,27 @@ describe('improve RunsTab: a run that waits for answers', () => {
   });
 });
 
+describe('improve RunsTab: a plan for a large task (A13)', () => {
+  const PLAN = { summary: 'Add the endpoint.', steps: [{ title: 'Add the endpoint', files: ['a.ts'], check: 'passes' }], risks: [], tier: 3 };
+
+  it('shows the plan of a run that waits for it, with the status, and not for a run in another state', async () => {
+    runs = [
+      { ...RUN, id: 8, status: 'awaiting_plan', plan: PLAN, jobId: null },
+      { ...RUN, id: 9, issueNumber: 6, issueTitle: 'Вторая', status: 'planning', plan: { clarifications: '' }, jobId: null },
+    ];
+    renderTab();
+
+    expect(await screen.findByText('Ждёт решения по плану')).toBeTruthy();
+    expect(screen.getByText('Составляем план')).toBeTruthy();
+    expect(screen.getAllByTestId('run-plan')).toHaveLength(1);
+    expect(screen.getByText('Add the endpoint')).toBeTruthy();
+  });
+
+  it('a run waiting for a plan can still be stopped', async () => {
+    runs = [{ ...RUN, status: 'awaiting_plan', plan: PLAN, jobId: null }];
+    renderTab();
+
+    expect(await screen.findByRole('button', { name: 'Остановить запуск #7' })).toBeTruthy();
+  });
+});
+

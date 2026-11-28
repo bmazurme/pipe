@@ -350,6 +350,29 @@ describe('only on new commits', () => {
     });
   });
 
+  describe('a plan for a large task (A13)', () => {
+    it('explains what it does and starts off', async () => {
+      renderTab();
+
+      expect(await screen.findByText('План для крупных задач')).toBeInTheDocument();
+      expect(screen.getByText(/ярусу 3–4, — это день работы/)).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole('switch', { name: /Сначала план, потом работа/ })).toBeEnabled());
+      expect(screen.getByRole('switch', { name: /Сначала план, потом работа/ })).not.toBeChecked();
+    });
+
+    it('saves the switch', async () => {
+      const user = userEvent.setup();
+
+      renderTab();
+      await screen.findByText('План для крупных задач');
+      await waitFor(() => expect(screen.getByRole('switch', { name: /Сначала план, потом работа/ })).toBeEnabled());
+
+      await user.click(screen.getByRole('switch', { name: /Сначала план, потом работа/ }));
+
+      await waitFor(() => expect(sent).toContainEqual({ method: 'PUT', path: 'improve/settings', body: { planBeforeRun: true } }));
+    });
+  });
+
   describe('the ladder of models (A9)', () => {
     it('explains what it does, starts off, and shows what the last day cost', async () => {
       renderTab();

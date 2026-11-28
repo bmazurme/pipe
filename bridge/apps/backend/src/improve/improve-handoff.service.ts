@@ -86,6 +86,26 @@ export class ImproveHandoffService {
     return { files, baseline: snapshotBaseline(files) };
   }
 
+  // A13: the size tier (1–4) the router gives a task — the same decision the job will get (the sizing is remembered for a week, so this costs
+  // nothing twice). null when it cannot say (a rule of the owner's decides by words, the classifier timed out): such a task is not planned.
+  async tierOf(
+    userId: number,
+    task: { title: string; body: string },
+  ): Promise<number | null> {
+    try {
+      const routing = await this.router.decide({
+        userId,
+        title: task.title,
+        task: withoutDefinitionOfDone(task.body),
+        executor: 'any',
+      });
+
+      return routing.tier ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   // Base-branch SHA + parcel files; independent of the task, so it can start early.
   async prepareSnapshot(branch?: string): Promise<PreparedSnapshot> {
     const baseSha = await this.github.getBranchSha(

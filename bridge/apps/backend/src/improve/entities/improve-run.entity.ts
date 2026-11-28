@@ -2,6 +2,7 @@ import { Column, Entity, Index } from 'typeorm';
 
 import { BaseEntity } from '../../base.entity';
 import type { Routing } from '../../router/router-policy';
+import type { Plan } from '../plan';
 
 export enum ImproveRunStatus {
   // The run is recorded; the snapshot and the parcel are still being built in the background.
@@ -24,6 +25,10 @@ export enum ImproveRunStatus {
   Clarifying = 'clarifying',
   // …and found something only the owner can decide: the run waits for the answers (page «Вопросы»), then starts by itself.
   AwaitingAnswer = 'awaiting_answer',
+  // A13: a worker is writing the plan for a large task before it is done (a job of its own)…
+  Planning = 'planning',
+  // …and the plan waits for the owner's yes or no (Telegram, the Improve page); only a yes starts the work.
+  AwaitingPlan = 'awaiting_plan',
 }
 
 export const ACTIVE_RUN_STATUSES = [
@@ -33,6 +38,8 @@ export const ACTIVE_RUN_STATUSES = [
   ImproveRunStatus.Publishing,
   ImproveRunStatus.Clarifying,
   ImproveRunStatus.AwaitingAnswer,
+  ImproveRunStatus.Planning,
+  ImproveRunStatus.AwaitingPlan,
 ];
 
 // 'ci' = started by bridge itself because CI went red on one of its pull requests.
@@ -124,6 +131,10 @@ export class ImproveRun extends BaseEntity {
   contextId: number | null;
 
   // How many times the check before the pull request failed and the worker was sent back to fix it (A3, verification.ts).
+  // A13: the plan of a large task — only the owner's answers (A6) while it is being written, the whole plan once it is, and what the approved work followed.
+  @Column({ type: 'jsonb', nullable: true })
+  plan: (Partial<Plan> & { clarifications: string }) | null;
+
   @Column({ type: 'smallint', default: 0 })
   gateRetries: number;
 

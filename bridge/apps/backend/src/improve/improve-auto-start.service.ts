@@ -39,6 +39,7 @@ export class ImproveAutoStartService {
     autoRepairCi?: boolean,
     autoRedoConflicts?: boolean,
     clarifyBeforeRun?: ClarifyMode,
+    planBeforeRun?: boolean,
   ): Promise<ImproveSettings> {
     if (autoStartModel) requireImproveModel(autoStartModel);
 
@@ -53,6 +54,7 @@ export class ImproveAutoStartService {
       autoRedoConflicts:
         autoRedoConflicts ?? existing?.autoRedoConflicts ?? false,
       clarifyBeforeRun: clarifyBeforeRun ?? existing?.clarifyBeforeRun ?? 'off',
+      planBeforeRun: planBeforeRun ?? existing?.planBeforeRun ?? false,
       autoStartSince: autoStartModel
         ? enabling
           ? new Date()

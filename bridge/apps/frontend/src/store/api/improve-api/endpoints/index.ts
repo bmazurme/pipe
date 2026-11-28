@@ -9,6 +9,10 @@ export type ImproveRunStatus =
   | 'clarifying'
   /** …and found something only the owner can decide: the run waits for the answers. */
   | 'awaiting_answer'
+  /** A13: a worker is writing the plan of a large task… */
+  | 'planning'
+  /** …and the plan waits for the owner's yes or no. */
+  | 'awaiting_plan'
   | 'pr_open'
   | 'pr_updated'
   // Only ever set by Lab (a worker asked to open a GitHub Issue instead of a pull request); listed here since
@@ -27,6 +31,8 @@ export interface ImproveSettings {
   autoRedoConflicts: boolean;
   /** A6: read the task with a cheap model before the run and wait for the owner's answers to what is blocking. */
   clarifyBeforeRun: 'off' | 'costly' | 'always';
+  /** A13: a task of tier 3–4 is planned first, and waits for the owner's yes before the work is done. */
+  planBeforeRun: boolean;
   /** A9: when a run on a cheap model fails, or CI stays red after the automatic repairs, try once more on the model a step up. */
   escalateOnFailure: boolean;
   /** A9: no step up for a task that has already cost this much (USD, all its runs)… */
@@ -99,8 +105,17 @@ export interface ImproveRun {
   prUrl: string | null;
   note: string | null;
   error: string | null;
+  /** A13: the plan of a large task (set once it is written; the owner's earlier answers only while it is being written). */
+  plan?: RunPlan | null;
   createdAt: string;
   finishedAt: string | null;
+}
+
+export interface RunPlan {
+  summary?: string;
+  steps?: Array<{ title: string; files: string[]; check: string }>;
+  risks?: string[];
+  tier?: number | null;
 }
 
 export interface ImproveIssue {
@@ -389,6 +404,17 @@ const improveApiEndpoints = improveApi.injectEndpoints({
       invalidatesTags: ['ImproveIssues', 'ImproveRuns'],
       transformErrorResponse: errorMessage('Не удалось запустить'),
     }),
+    // A13: the owner's answer to the plan of a large task — yes starts the work by it, no stops the run.
+    approveImprovePlan: builder.mutation<ImproveRun, number>({
+      query: (id) => ({ url: `improve/runs/${id}/plan/approve`, method: 'POST' }),
+      invalidatesTags: ['ImproveIssues', 'ImproveRuns'],
+      transformErrorResponse: errorMessage('Не удалось принять план'),
+    }),
+    rejectImprovePlan: builder.mutation<ImproveRun, number>({
+      query: (id) => ({ url: `improve/runs/${id}/plan/reject`, method: 'POST' }),
+      invalidatesTags: ['ImproveIssues', 'ImproveRuns'],
+      transformErrorResponse: errorMessage('Не удалось отклонить план'),
+    }),
     retryImprovePublish: builder.mutation<ImproveRun, number>({
       query: (id) => ({ url: `improve/runs/${id}/retry-publish`, method: 'POST' }),
       invalidatesTags: ['ImproveIssues', 'ImproveRuns'],
@@ -457,6 +483,8 @@ const improveApiEndpoints = improveApi.injectEndpoints({
 
 export const {
   useContinueImproveRunMutation,
+  useApproveImprovePlanMutation,
+  useRejectImprovePlanMutation,
   useGetImproveQualityQuery,
   useGetImproveModelCardsQuery,
   useSaveKnowledgeMutation,

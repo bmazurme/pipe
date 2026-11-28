@@ -38,6 +38,11 @@ export class ImproveSettings {
   @Column({ type: 'varchar', length: 8, default: 'off' })
   clarifyBeforeRun: 'off' | 'costly' | 'always';
 
+  // A13: a task the router sizes at tier 3–4 is planned first (a worker writes the steps, files and risks) and waits for the owner's yes before the work
+  // is done. Off by default: it adds a step and a wait to the largest tasks.
+  @Column({ type: 'boolean', default: false })
+  planBeforeRun: boolean;
+
   // A9: when a run on a cheap model fails, or CI stays red after the automatic repairs, try once more on the model a step up (haiku → sonnet → opus). Off by
   // default: it spends the plan on its own.
   @Column({ type: 'boolean', default: false })
