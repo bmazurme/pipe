@@ -250,7 +250,96 @@ describe('JwtOrApiKeyGuard', () => {
     await expect(guard.canActivate(context)).resolves.toBe(true);
     expect(apiKeysService.validate).toHaveBeenCalledWith(
       `${API_KEY_PREFIX}real-key`,
+      null,
     );
+  });
+
+  describe('the security journal (S10)', () => {
+    const journalled = () => {
+      const security = { record: jest.fn() };
+      const guard = new JwtOrApiKeyGuard(
+        jwtGuard as never,
+        apiKeysService as never,
+        workerKeysService as never,
+        reflector as unknown as Reflector,
+        security as never,
+      );
+
+      return { guard, security };
+    };
+
+    it('passes the caller’s address to the key check', async () => {
+      apiKeysService.validate.mockResolvedValue({ userId: 42 });
+      const { guard } = journalled();
+      const request = {
+        headers: { 'x-api-key': `${API_KEY_PREFIX}real-key` },
+        ip: '203.0.113.7',
+      };
+
+      await guard.canActivate({
+        switchToHttp: () => ({ getRequest: () => request }),
+        getHandler: () => undefined,
+        getClass: () => undefined,
+      } as unknown as ExecutionContext);
+
+      expect(apiKeysService.validate).toHaveBeenCalledWith(
+        `${API_KEY_PREFIX}real-key`,
+        '203.0.113.7',
+      );
+    });
+
+    it('records a key that does not exist or was revoked — only its first characters', async () => {
+      apiKeysService.validate.mockResolvedValue(null);
+      const { guard, security } = journalled();
+
+      await expect(
+        guard.canActivate(
+          contextWithHeaders({
+            'x-api-key': `${API_KEY_PREFIX}revoked-key-123456`,
+          }),
+        ),
+      ).rejects.toThrow(UnauthorizedException);
+
+      expect(security.record).toHaveBeenCalledWith({
+        kind: 'key.rejected',
+        subject: 'ключ API',
+        detail: 'brk_revo…',
+      });
+      expect(JSON.stringify(security.record.mock.calls)).not.toContain(
+        '123456',
+      );
+    });
+
+    it('records a worker key that is refused', async () => {
+      workerKeysService.validate.mockResolvedValue(null);
+      reflector.getAllAndOverride.mockReturnValue(true);
+      const { guard, security } = journalled();
+
+      await expect(
+        guard.canActivate(
+          contextWithHeaders({
+            authorization: 'Bearer brw_nonexistent-worker-key',
+          }),
+        ),
+      ).rejects.toThrow(UnauthorizedException);
+
+      expect(security.record).toHaveBeenCalledWith({
+        kind: 'key.rejected',
+        subject: 'ключ воркера',
+        detail: 'brw_none…',
+      });
+    });
+
+    it('records nothing for a key that works', async () => {
+      apiKeysService.validate.mockResolvedValue({ userId: 42 });
+      const { guard, security } = journalled();
+
+      await guard.canActivate(
+        contextWithHeaders({ 'x-api-key': `${API_KEY_PREFIX}good` }),
+      );
+
+      expect(security.record).not.toHaveBeenCalled();
+    });
   });
 
   it('rejects an invalid or revoked API key without falling through to JwtGuard', async () => {

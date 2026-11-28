@@ -3,10 +3,13 @@ import {
   ExecutionContext,
   ForbiddenException,
   Injectable,
+  Optional,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
 
+import { SecurityEventsService } from '../../security/security-events.service';
+import { describeAction } from '../../security/security-rules';
 import { StepUpService } from './step-up.service';
 
 export const STEP_UP_HEADER = 'x-step-up';
@@ -23,6 +26,7 @@ export class StepUpGuard implements CanActivate {
   constructor(
     private readonly stepUp: StepUpService,
     private readonly reflector: Reflector,
+    @Optional() private readonly security?: SecurityEventsService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -63,6 +67,12 @@ export class StepUpGuard implements CanActivate {
           userId: user.id,
         },
       );
+      this.security?.record({
+        kind: 'action',
+        userId: user.id,
+        subject: describeAction(action),
+        detail: `${action} · без второго фактора (не настроен)`,
+      });
 
       return true;
     }
@@ -79,6 +89,12 @@ export class StepUpGuard implements CanActivate {
 
     this.stepUp.audit('info', 'stepup.action', `${action} confirmed`, {
       userId: user.id,
+    });
+    this.security?.record({
+      kind: 'action',
+      userId: user.id,
+      subject: describeAction(action),
+      detail: `${action} · подтверждено вторым фактором`,
     });
 
     return true;

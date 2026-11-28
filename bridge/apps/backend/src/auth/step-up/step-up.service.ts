@@ -14,6 +14,8 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 
+import { SecurityEventsService } from '../../security/security-events.service';
+import type { SecurityKind } from '../../security/security-rules';
 import { AppLogService } from '../../logs/app-log.service';
 import { NotifyService } from '../../telegram/notify.service';
 import { UsersService } from '../../users/users.service';
@@ -47,6 +49,15 @@ interface GrantPayload {
 const hashCode = (code: string): string =>
   createHash('sha256').update(code).digest('hex');
 
+// The audit events that are also journal events (S10).
+const JOURNALED: Record<string, SecurityKind> = {
+  'stepup.enabled': 'stepup.enabled',
+  'stepup.disabled': 'stepup.disabled',
+  'stepup.failed': 'stepup.failed',
+  'stepup.locked': 'stepup.locked',
+  'stepup.recovery_used': 'stepup.recovery_used',
+};
+
 @Injectable()
 export class StepUpService {
   private readonly failures = new Map<
@@ -64,6 +75,7 @@ export class StepUpService {
     private readonly config: ConfigService,
     @Optional() private readonly notify?: NotifyService,
     @Optional() private readonly logs?: AppLogService,
+    @Optional() private readonly security?: SecurityEventsService,
   ) {}
 
   // STEP_UP_ENFORCE=true: an action that needs the second factor is refused while none is set up. Off by default so
@@ -80,6 +92,18 @@ export class StepUpService {
     meta?: Record<string, unknown>,
   ): void {
     void this.logs?.record({ level, source: 'system', event, message, meta });
+
+    // The factor itself is part of the security journal (S10). The alarms are this service's own (alert() below), so the journal only records.
+    const kind = JOURNALED[event];
+
+    if (kind) {
+      this.security?.record({
+        kind,
+        userId: typeof meta?.userId === 'number' ? meta.userId : null,
+        subject: message,
+        silent: true,
+      });
+    }
   }
 
   private alert(text: string): void {

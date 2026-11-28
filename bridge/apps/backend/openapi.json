@@ -5845,6 +5845,38 @@
         }
       }
     },
+    "/api/v1/security/events": {
+      "get": {
+        "operationId": "SecurityController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SecurityEvent"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/security/summary": {
+      "get": {
+        "operationId": "SecurityController_summary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      }
+    },
     "/api/v1/boards/agent/channels": {
       "get": {
         "operationId": "LinksAgentController_channels",
@@ -12246,6 +12278,64 @@
           "event",
           "message",
           "meta",
+          "id",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "SecurityEvent": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "number",
+            "nullable": true
+          },
+          "kind": {
+            "type": "object"
+          },
+          "severity": {
+            "type": "object"
+          },
+          "ip": {
+            "type": "string",
+            "nullable": true
+          },
+          "userAgent": {
+            "type": "string",
+            "nullable": true
+          },
+          "subject": {
+            "type": "string",
+            "nullable": true
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "notified": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "kind",
+          "severity",
+          "ip",
+          "userAgent",
+          "subject",
+          "detail",
+          "notified",
           "id",
           "createdAt",
           "updatedAt"

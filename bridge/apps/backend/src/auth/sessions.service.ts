@@ -1,10 +1,12 @@
 import { createHash } from 'crypto';
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, LessThan, MoreThan, Repository } from 'typeorm';
 
+import { SecurityEventsService } from '../security/security-events.service';
+import { isNewDevice, KNOWN_DEVICE_DAYS } from '../security/security-rules';
 import { Session } from './entities/session.entity';
 
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -35,6 +37,8 @@ export class SessionsService {
   constructor(
     @InjectRepository(Session)
     private readonly sessionRepository: Repository<Session>,
+    // S10 (optional so that what builds this service without it keeps working): the sign-in is written to the security journal.
+    @Optional() private readonly security?: SecurityEventsService,
   ) {}
 
   private hashToken(token: string): string {
@@ -46,7 +50,22 @@ export class SessionsService {
     userAgent: string | null,
     ip: string | null,
   ): Promise<Session> {
-    return this.sessionRepository.save(
+    // A device the account has not used lately (S10): compared with the sessions of the last KNOWN_DEVICE_DAYS, before this one exists.
+    const earlier = this.security
+      ? await this.sessionRepository
+          .find({
+            where: {
+              userId,
+              createdAt: MoreThan(
+                new Date(Date.now() - KNOWN_DEVICE_DAYS * 24 * 60 * 60 * 1000),
+              ),
+            },
+            select: { id: true, ip: true, userAgent: true },
+            take: 500,
+          })
+          .catch(() => null)
+      : null;
+    const session = await this.sessionRepository.save(
       this.sessionRepository.create({
         userId,
         userAgent,
@@ -57,6 +76,18 @@ export class SessionsService {
         revokedAt: null,
       }),
     );
+
+    this.security?.record({
+      kind:
+        earlier && isNewDevice(earlier, { ip, userAgent })
+          ? 'login.new_device'
+          : 'login',
+      userId,
+      ip,
+      userAgent,
+    });
+
+    return session;
   }
 
   async attachRefreshToken(
@@ -147,6 +178,10 @@ export class SessionsService {
       { id: sessionId, userId, revokedAt: IsNull() },
       { revokedAt: new Date() },
     );
+
+    if (result.affected) {
+      this.security?.record({ kind: 'session.revoked', userId });
+    }
 
     return Boolean(result.affected);
   }

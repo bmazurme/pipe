@@ -5,8 +5,10 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
+import { SecurityEventsService } from '../security/security-events.service';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { CookieOptions, Response } from 'express';
@@ -37,6 +39,7 @@ export class AuthService {
     private readonly emergencyKeys: EmergencyKeysService,
     private readonly telegram: TelegramService,
     private readonly deploymentAccess: DeploymentAccessService,
+    @Optional() private readonly security?: SecurityEventsService,
   ) {}
 
   getCookieOptions(): CookieOptions {
@@ -117,6 +120,13 @@ export class AuthService {
 
     if (userId === null) {
       this.logger.warn(`Rejected an emergency key from ${ip ?? 'unknown ip'}`);
+      this.security?.record({
+        kind: 'login.denied',
+        subject: 'аварийный ключ',
+        detail: 'такого ключа нет',
+        ip,
+        userAgent,
+      });
       throw new UnauthorizedException('Invalid emergency key');
     }
 
@@ -124,6 +134,14 @@ export class AuthService {
       this.logger.warn(
         `Rejected an emergency key of user ${userId}: not in EMAILS`,
       );
+      this.security?.record({
+        kind: 'login.denied',
+        userId,
+        subject: 'аварийный ключ',
+        detail: 'пользователь не в списке разрешённых',
+        ip,
+        userAgent,
+      });
       throw new UnauthorizedException('Invalid emergency key');
     }
 
@@ -140,6 +158,14 @@ export class AuthService {
     this.logger.warn(
       `Signed in with the emergency key: user ${userId} from ${ip ?? 'unknown ip'}`,
     );
+    // The message below is the owner's alarm already; the journal only keeps the record.
+    this.security?.record({
+      kind: 'login.emergency',
+      userId,
+      ip,
+      userAgent,
+      silent: true,
+    });
     void this.telegram
       .send(
         `🚨 Вход по аварийному ключу: пользователь ${userId}, адрес ${ip ?? 'неизвестен'}. Это были не вы — отзовите ключ в профиле.`,

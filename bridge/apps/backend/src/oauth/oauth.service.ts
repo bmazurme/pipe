@@ -1,4 +1,4 @@
-import { HttpException, Injectable, Logger } from '@nestjs/common';
+import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Response } from 'express';
 
@@ -6,6 +6,7 @@ import { DeploymentAccessService } from '../auth/deployment-access';
 import { AuthService } from '../auth/auth.service';
 import { IdentitiesService } from '../auth/identities.service';
 import { SessionsService } from '../auth/sessions.service';
+import { SecurityEventsService } from '../security/security-events.service';
 import { UsersService } from '../users/users.service';
 import { OauthProfile } from './oauth-profile';
 
@@ -24,6 +25,7 @@ export class OauthService {
     private readonly sessionsService: SessionsService,
     private readonly configService: ConfigService,
     private readonly deploymentAccess: DeploymentAccessService,
+    @Optional() private readonly security?: SecurityEventsService,
   ) {}
 
   private getTargetUrl(): string {
@@ -35,7 +37,18 @@ export class OauthService {
     return targetUrl;
   }
 
-  private fail(response: Response, reason: OauthFailure): void {
+  private fail(
+    response: Response,
+    reason: OauthFailure,
+    provider?: string,
+  ): void {
+    // S10: a refused sign-in is the first thing the journal wants to count.
+    this.security?.record({
+      kind: 'login.denied',
+      subject: provider ? `вход через ${provider}` : 'вход через OAuth',
+      detail: reason,
+    });
+
     const suffix = reason === 'not-allowed' ? '' : `?reason=${reason}`;
 
     return response.redirect(`${this.getTargetUrl()}/oauth-error${suffix}`);
@@ -72,13 +85,13 @@ export class OauthService {
         this.logger.warn(
           `Blocked sign-in through disabled ${provider} for user ${identity.userId}`,
         );
-        return this.fail(response, 'disabled');
+        return this.fail(response, 'disabled', provider);
       }
       if (!(await this.deploymentAccess.isUserAllowed(identity.userId))) {
         this.logger.warn(
           `Blocked sign-in for user ${identity.userId}: not in EMAILS`,
         );
-        return this.fail(response, 'not-allowed');
+        return this.fail(response, 'not-allowed', provider);
       }
       await this.identitiesService.markUsed(identity, providerUserId, email);
       userId = identity.userId;
@@ -87,13 +100,13 @@ export class OauthService {
         this.logger.warn(
           `Blocked ${provider} sign-in without a verified email`,
         );
-        return this.fail(response, 'unverified');
+        return this.fail(response, 'unverified', provider);
       }
       if (!this.deploymentAccess.isAllowedToSignIn(email)) {
         this.logger.warn(
           `Blocked OAuth attempt for unregistered email: ${email}`,
         );
-        return this.fail(response, 'not-allowed');
+        return this.fail(response, 'not-allowed', provider);
       }
 
       const existing = await this.usersService.findByEmail(email);
@@ -107,7 +120,7 @@ export class OauthService {
         ) {
           // The user already has another ${provider} account linked; a
           // different one sharing the email must be linked on purpose.
-          return this.fail(response, 'conflict');
+          return this.fail(response, 'conflict', provider);
         }
         userId = existing.id;
       } else {

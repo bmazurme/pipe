@@ -31,6 +31,7 @@ import { LabProject } from '../lab/entities/lab-project.entity';
 import { LabRun } from '../lab/entities/lab-run.entity';
 import { LabSchedule } from '../lab/entities/lab-schedule.entity';
 import { AppLog } from '../logs/entities/app-log.entity';
+import { SecurityEvent } from '../security/entities/security-event.entity';
 import { ClientHeartbeat } from '../loop/entities/client-heartbeat.entity';
 import { DeployRecord } from '../loop/entities/deploy-record.entity';
 import { LoopControl } from '../loop/entities/loop-control.entity';
@@ -128,6 +129,7 @@ export const ENTITIES = [
   NotifyKind,
   NotificationSettings,
   AppLog,
+  SecurityEvent,
   ImproveRun,
   ImproveOutcome,
   ImproveSchedule,
