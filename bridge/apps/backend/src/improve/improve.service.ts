@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleInit,
   Optional,
 } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
@@ -71,6 +72,17 @@ import { ImproveSettings } from './entities/improve-settings.entity';
 import { QuestionsService } from '../questions/questions.service';
 import { MAX_REPAIRS_PER_PR, prFixBody, repairBody } from './repair';
 import { readResultParcel, utf8Text } from './parcel';
+import {
+  formatPlan,
+  parsePlan,
+  PLAN_FILE,
+  PLAN_MODEL,
+  PLAN_TRIGGERS,
+  planPrompt,
+  planSection,
+  shouldPlan,
+} from './plan';
+import { TelegramCallbackRegistry } from '../loop/telegram-callbacks';
 
 const LOG_DIGEST_DAYS = 7;
 const LOG_DIGEST_ROWS = 300;
@@ -98,7 +110,7 @@ const OPEN_ISSUES_TTL_MS = 60_000;
 const OPEN_ISSUES_STALE_MS = 30 * 60_000;
 
 @Injectable()
-export class ImproveService {
+export class ImproveService implements OnModuleInit {
   private readonly logger = new Logger(ImproveService.name);
   private advancing = false;
   // Keys of starts in flight ('analysis', `issue:${n}`, `pr:${n}`). The DB check for an
@@ -124,6 +136,8 @@ export class ImproveService {
     @InjectRepository(ImproveSettings)
     private readonly settingsRepo?: Repository<ImproveSettings>,
     @Optional() private readonly questions?: QuestionsService,
+    // A13: the plan's «да»/«нет» buttons in Telegram.
+    @Optional() private readonly callbacks?: TelegramCallbackRegistry,
   ) {
     // Issues filed by bridge itself change the list: the next read goes to GitHub.
     if (this.issueFiling)
@@ -342,7 +356,7 @@ export class ImproveService {
         }
       }
 
-      await this.launchRun(run, issue, contextId, prepared, '');
+      await this.launchOrPlan(run, issue, contextId, prepared, '');
     } catch (error) {
       await this.failPreparing(run, issue.number, error);
     }
@@ -360,6 +374,8 @@ export class ImproveService {
           ImproveRunStatus.Preparing,
           ImproveRunStatus.Clarifying,
           ImproveRunStatus.AwaitingAnswer,
+          ImproveRunStatus.Planning,
+          ImproveRunStatus.AwaitingPlan,
         ]),
       },
       {
@@ -384,6 +400,8 @@ export class ImproveService {
     prepared:
       Awaited<ReturnType<ImproveHandoffService['prepareSnapshot']>> | undefined,
     clarifications: string,
+    // What the run says about how it started, when it is not «after the owner's answers» (A13: «по утверждённому плану»).
+    note: string | null = null,
   ): Promise<void> {
     const snapshot = prepared ?? (await this.handoff.prepareSnapshot());
     const { job, baseSha, baseline, fileCount, model, routing } =
@@ -419,9 +437,11 @@ export class ImproveService {
         jobId: job.id,
         baseSha,
         baseline: JSON.stringify(baseline),
-        note: clarifications
-          ? 'Запуск после уточнения: ответы владельца в задаче'
-          : null,
+        note:
+          note ??
+          (clarifications
+            ? 'Запуск после уточнения: ответы владельца в задаче'
+            : null),
         // 'auto': the run now says which model it really runs on, and why
         ...(routing ? { model, routing } : {}),
       },
@@ -598,6 +618,9 @@ export class ImproveService {
   private async launchFromRun(
     run: ImproveRun,
     clarifications: string,
+    // false for the run that follows an approved plan (it must not be planned again).
+    mayPlan = true,
+    note: string | null = null,
   ): Promise<void> {
     const issue = await this.github.getIssue(run.issueNumber as number);
 
@@ -609,12 +632,25 @@ export class ImproveService {
       return;
     }
 
+    if (mayPlan) {
+      await this.launchOrPlan(
+        run,
+        issue,
+        run.contextId ?? null,
+        undefined,
+        clarifications,
+      );
+
+      return;
+    }
+
     await this.launchRun(
       run,
       issue,
       run.contextId ?? null,
       undefined,
       clarifications,
+      note,
     );
   }
 
@@ -679,6 +715,309 @@ export class ImproveService {
     await this.resume(run, asked);
     // What stayed open is settled, so the card does not stay as an open task.
     await this.questions?.resolveForJob(run.userId ?? userId, run.jobId);
+
+    return (await this.runs.findOne({ where: { id } })) ?? run;
+  }
+
+  // ------------------------------------------------ A13: plan a large task, and wait for the owner's yes
+
+  onModuleInit(): void {
+    // `plan:ok:<run>` / `plan:no:<run>` — the buttons of the plan message in Telegram.
+    this.callbacks?.register('plan', async (rest) => {
+      const [answer, id] = rest.split(':');
+      const runId = Number(id);
+
+      if (!Number.isInteger(runId) || runId < 1) return 'Кнопка не распознана';
+
+      const run =
+        answer === 'ok'
+          ? await this.approvePlan(runId)
+          : answer === 'no'
+            ? await this.rejectPlan(runId)
+            : null;
+
+      if (!run) return 'Кнопка не распознана';
+
+      return answer === 'ok'
+        ? `✅ План принят — задача #${run.issueNumber} пошла в работу`
+        : `✖ План отклонён — запуск по задаче #${run.issueNumber} остановлен`;
+    });
+  }
+
+  // The run, or a plan first: only for a run somebody started, on a task the router sizes at tier 3–4, with the switch on. A planner that cannot be
+  // started is not a reason to stop: the run goes on as it would have without a plan.
+  private async launchOrPlan(
+    run: ImproveRun,
+    issue: { number: number; title: string; body: string },
+    contextId: number | null,
+    prepared:
+      Awaited<ReturnType<ImproveHandoffService['prepareSnapshot']>> | undefined,
+    clarifications: string,
+  ): Promise<void> {
+    const tier = await this.wantsPlan(run, issue, clarifications);
+
+    if (tier !== null) {
+      if (
+        await this.startPlanning(
+          run,
+          issue,
+          contextId,
+          prepared,
+          clarifications,
+          tier,
+        )
+      ) {
+        return;
+      }
+    }
+
+    await this.launchRun(run, issue, contextId, prepared, clarifications);
+  }
+
+  // The task's tier when it is to be planned, null when it is not.
+  private async wantsPlan(
+    run: ImproveRun,
+    issue: { title: string; body: string },
+    clarifications: string,
+  ): Promise<number | null> {
+    if (!this.settingsRepo || !PLAN_TRIGGERS.includes(run.trigger)) return null;
+
+    const settings = await this.settingsRepo.findOne({
+      where: { userId: run.userId },
+    });
+
+    // The sizing is only asked for when the switch is on (it can cost a call of its own).
+    if (!settings?.planBeforeRun) return null;
+
+    const tier = await this.handoff.tierOf(run.userId, {
+      title: issue.title,
+      body: `${issue.body}${clarifications}`,
+    });
+
+    return shouldPlan(true, tier, run.trigger) ? tier : null;
+  }
+
+  private async startPlanning(
+    run: ImproveRun,
+    issue: { number: number; title: string; body: string },
+    contextId: number | null,
+    prepared:
+      Awaited<ReturnType<ImproveHandoffService['prepareSnapshot']>> | undefined,
+    clarifications: string,
+    tier: number,
+  ): Promise<boolean> {
+    try {
+      const { job } = await this.handoff.handToWorker(
+        run.userId,
+        PLAN_MODEL,
+        {
+          number: issue.number,
+          title: issue.title,
+          body: planPrompt({
+            number: issue.number,
+            title: issue.title,
+            body: `${issue.body}${clarifications}`,
+          }),
+        },
+        `improve:${issue.number}`,
+        `improve-plan-${issue.number}.subscription.zip`,
+        undefined,
+        prepared ?? (await this.handoff.prepareSnapshot()),
+        contextId,
+        false,
+        run.trigger,
+      );
+      const res = await this.runs.update(
+        {
+          id: run.id,
+          status: In([
+            ImproveRunStatus.Preparing,
+            ImproveRunStatus.Clarifying,
+            ImproveRunStatus.AwaitingAnswer,
+          ]),
+        },
+        {
+          status: ImproveRunStatus.Planning,
+          jobId: job.id,
+          plan: { clarifications, tier },
+          note: 'Крупная задача: перед работой составляется план — он ждёт вашего «да»',
+        },
+      );
+
+      if (res.affected !== 1) {
+        await this.workers.cancel(job.id, run.userId).catch(() => undefined);
+
+        return true;
+      }
+
+      run.status = ImproveRunStatus.Planning;
+      run.jobId = job.id;
+      run.plan = { clarifications, tier };
+      this.log(
+        'info',
+        'improve.plan_started',
+        `Run ${run.id}: issue #${issue.number} is planned first (job ${job.id})`,
+        { runId: run.id, jobId: job.id },
+      );
+
+      return true;
+    } catch (error) {
+      this.logger.warn(
+        `Run ${run.id}: the plan could not be started, going on without it: ${message(error)}`,
+      );
+
+      return false;
+    }
+  }
+
+  // The planning job is over: a plan → wait for the owner's answer; no plan (the job failed, or wrote nothing usable) → the work goes on without it,
+  // and says so — a planner that failed is not a reason to stop a task.
+  private async advancePlanning(
+    run: ImproveRun,
+    job: JobStatusRow | undefined,
+  ): Promise<void> {
+    if (!job) return;
+
+    if (job.status === JobStatus.Cancelled) {
+      await this.publisher.finish(run, ImproveRunStatus.Cancelled, {
+        note: 'Составление плана остановлено',
+      });
+
+      return;
+    }
+
+    if (job.status !== JobStatus.Succeeded && job.status !== JobStatus.Failed)
+      return;
+
+    // Claimed once even if two ticks overlap.
+    const claim = await this.runs.update(
+      { id: run.id, status: ImproveRunStatus.Planning },
+      { status: ImproveRunStatus.Preparing },
+    );
+
+    if (claim.affected !== 1) return;
+
+    run.status = ImproveRunStatus.Preparing;
+
+    const clarifications = run.plan?.clarifications ?? '';
+    let plan: ReturnType<typeof parsePlan> | null = null;
+    let problem = 'планировщик не отработал';
+
+    try {
+      if (job.status === JobStatus.Succeeded && job.resultFileId) {
+        const file = await this.storage.findOwned(job.resultFileId, run.userId);
+        const raw = (
+          await readResultParcel(await this.storage.readBytes(file))
+        ).get(PLAN_FILE);
+
+        // What the planning wrote besides its file is not wanted.
+        await this.storage.delete(file).catch(() => undefined);
+
+        if (raw) {
+          plan = parsePlan(utf8Text(raw), clarifications);
+          plan.tier = run.plan?.tier ?? null;
+        } else problem = `планировщик не создал ${PLAN_FILE}`;
+      }
+    } catch (error) {
+      problem = message(error);
+    }
+
+    try {
+      if (!plan) {
+        await this.runs.update(run.id, { plan: null });
+        await this.launchFromRun(
+          run,
+          clarifications,
+          false,
+          `План не получился (${problem}) — работа идёт без него`,
+        );
+
+        return;
+      }
+
+      await this.runs.update(
+        { id: run.id, status: ImproveRunStatus.Preparing },
+        {
+          status: ImproveRunStatus.AwaitingPlan,
+          plan,
+          note: 'План ждёт вашего решения: Telegram или страница Improve',
+        },
+      );
+      run.status = ImproveRunStatus.AwaitingPlan;
+      run.plan = plan;
+      this.log(
+        'info',
+        'improve.awaiting_plan',
+        `Run ${run.id}: issue #${run.issueNumber} has a plan of ${plan.steps.length} step(s) and waits for the owner`,
+        { runId: run.id, jobId: job.id },
+      );
+      await this.notifier.sendWithButtons(
+        formatPlan(
+          plan,
+          { issueNumber: run.issueNumber, issueTitle: run.issueTitle },
+          { tier: plan.tier ?? null },
+        ),
+        [
+          [
+            {
+              text: '✅ Выполнять по плану',
+              callback_data: `plan:ok:${run.id}`,
+            },
+            { text: '✖ Отклонить', callback_data: `plan:no:${run.id}` },
+          ],
+        ],
+      );
+    } catch (error) {
+      await this.failPreparing(run, run.issueNumber as number, error);
+    }
+  }
+
+  // The owner said yes: the work starts, with the approved steps in its task.
+  async approvePlan(id: number): Promise<ImproveRun> {
+    const run = await this.runs.findOne({ where: { id } });
+
+    if (!run) throw new NotFoundException('Run not found');
+    if (run.status !== ImproveRunStatus.AwaitingPlan || !run.plan?.steps) {
+      throw new ConflictException('План уже решён или запуск остановлен');
+    }
+
+    const claim = await this.runs.update(
+      { id, status: ImproveRunStatus.AwaitingPlan },
+      { status: ImproveRunStatus.Preparing },
+    );
+
+    if (claim.affected !== 1) {
+      throw new ConflictException('План уже решён или запуск остановлен');
+    }
+
+    run.status = ImproveRunStatus.Preparing;
+
+    try {
+      await this.launchFromRun(
+        run,
+        planSection(run.plan as ReturnType<typeof parsePlan>),
+        false,
+        'Запуск по утверждённому плану: шаги — в задаче, проверка после каждого',
+      );
+    } catch (error) {
+      await this.failPreparing(run, run.issueNumber as number, error);
+    }
+
+    return (await this.runs.findOne({ where: { id } })) ?? run;
+  }
+
+  // The owner said no: nothing is done.
+  async rejectPlan(id: number): Promise<ImproveRun> {
+    const run = await this.runs.findOne({ where: { id } });
+
+    if (!run) throw new NotFoundException('Run not found');
+    if (run.status !== ImproveRunStatus.AwaitingPlan) {
+      throw new ConflictException('План уже решён или запуск остановлен');
+    }
+
+    await this.publisher.finish(run, ImproveRunStatus.Cancelled, {
+      note: 'План отклонён владельцем — работа не начиналась',
+    });
 
     return (await this.runs.findOne({ where: { id } })) ?? run;
   }
@@ -1051,6 +1390,8 @@ export class ImproveService {
           ImproveRunStatus.Running,
           ImproveRunStatus.Clarifying,
           ImproveRunStatus.AwaitingAnswer,
+          ImproveRunStatus.Planning,
+          ImproveRunStatus.AwaitingPlan,
         ]),
       },
       { status: ImproveRunStatus.Cancelled, finishedAt: new Date() },
@@ -1143,6 +1484,7 @@ export class ImproveService {
             ImproveRunStatus.Queued,
             ImproveRunStatus.Running,
             ImproveRunStatus.Clarifying,
+            ImproveRunStatus.Planning,
           ]),
         },
         order: { id: 'ASC' },
@@ -1276,6 +1618,10 @@ export class ImproveService {
 
     if (run.status === ImproveRunStatus.Clarifying) {
       return this.advanceClarifying(run, job);
+    }
+
+    if (run.status === ImproveRunStatus.Planning) {
+      return this.advancePlanning(run, job);
     }
 
     if (job.status === JobStatus.Succeeded) {

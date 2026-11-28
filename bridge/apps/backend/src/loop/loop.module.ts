@@ -22,6 +22,7 @@ import { LoopDeployService } from './loop-deploy.service';
 import { LoopService } from './loop.service';
 import { MergeService } from './merge.service';
 import { ReviewCardService } from './review-card.service';
+import { TelegramCallbackRegistry } from './telegram-callbacks';
 import { TelegramCommandsService } from './telegram-commands.service';
 import { TelegramPollerService } from './telegram-poller.service';
 import { TelegramWebhookController } from './telegram-webhook.controller';
@@ -55,6 +56,7 @@ import { TelegramWebhookController } from './telegram-webhook.controller';
     GithubApiService,
     MergeService,
     ReviewCardService,
+    TelegramCallbackRegistry,
     ClientHeartbeatService,
     TelegramCommandsService,
     TelegramPollerService,
@@ -65,6 +67,7 @@ import { TelegramWebhookController } from './telegram-webhook.controller';
     GithubApiService,
     MergeService,
     ReviewCardService,
+    TelegramCallbackRegistry,
   ],
 })
 export class LoopModule {}

@@ -10,6 +10,7 @@ import { EmptyState } from '../../widgets/EmptyState';
 import styles from './ImprovePage.module.css';
 import { FAST_POLL_MS, isActiveRun, RUN_STATUS_LABEL, RUN_STATUS_THEME, SLOW_POLL_MS } from './improveLabels';
 import { JobDetailDialog } from '../WorkerPage/JobDetailDialog';
+import { RunPlanCard } from './RunPlanCard';
 import { useModelOptions } from '../WorkerPage/useModelOptions';
 
 // Runs accumulate forever; the tab should open on what is recent, with the
@@ -127,6 +128,7 @@ export function RunsTab() {
                 {run.error}
               </Text>
             )}
+            {run.status === 'awaiting_plan' && <RunPlanCard run={run} />}
           </div>
           <div className={styles.rowActions}>
             <Label theme={RUN_STATUS_THEME[run.status]}>{RUN_STATUS_LABEL[run.status]}</Label>

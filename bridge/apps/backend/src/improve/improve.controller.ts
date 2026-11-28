@@ -242,6 +242,17 @@ export class ImproveController {
     return this.improve.continueRun(id, user.id);
   }
 
+  // A13: the owner's answer to the plan of a large task: yes starts the work by the plan, no stops the run.
+  @Post('runs/:id/plan/approve')
+  approvePlan(@Param('id', ParseIntPipe) id: number) {
+    return this.improve.approvePlan(id);
+  }
+
+  @Post('runs/:id/plan/reject')
+  rejectPlan(@Param('id', ParseIntPipe) id: number) {
+    return this.improve.rejectPlan(id);
+  }
+
   @Post('runs/:id/cancel')
   cancelRun(
     @Param('id', ParseIntPipe) id: number,
@@ -383,6 +394,7 @@ export class ImproveController {
       autoRepairCi: settings?.autoRepairCi ?? true,
       autoRedoConflicts: settings?.autoRedoConflicts ?? false,
       clarifyBeforeRun: settings?.clarifyBeforeRun ?? 'off',
+      planBeforeRun: settings?.planBeforeRun ?? false,
       ...(await this.escalationView(user.id, escalationFromSettings(settings))),
       ...(await this.autoStart.getFilingLimits(user.id)),
     };
@@ -403,6 +415,7 @@ export class ImproveController {
       dto.autoRepairCi,
       dto.autoRedoConflicts,
       dto.clarifyBeforeRun,
+      dto.planBeforeRun,
     );
     const escalation = await this.autoStart.saveEscalation(user.id, {
       enabled: dto.escalateOnFailure,
@@ -420,6 +433,7 @@ export class ImproveController {
       autoRepairCi: saved.autoRepairCi,
       autoRedoConflicts: saved.autoRedoConflicts,
       clarifyBeforeRun: saved.clarifyBeforeRun,
+      planBeforeRun: saved.planBeforeRun,
       ...(await this.escalationView(user.id, escalation)),
       ...limits,
     };

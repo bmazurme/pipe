@@ -311,7 +311,13 @@ describe('ImproveService.startRun', () => {
     expect(broken.runs.update).toHaveBeenCalledWith(
       {
         id: run.id,
-        status: In(['preparing', 'clarifying', 'awaiting_answer']),
+        status: In([
+          'preparing',
+          'clarifying',
+          'awaiting_answer',
+          'planning',
+          'awaiting_plan',
+        ]),
       },
       expect.objectContaining({
         status: 'failed',

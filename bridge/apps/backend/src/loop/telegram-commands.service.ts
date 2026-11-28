@@ -13,6 +13,7 @@ import { TelegramService } from '../telegram/telegram.service';
 import { LoopControlService } from './loop-control.service';
 import { LoopService } from './loop.service';
 import { MergeService } from './merge.service';
+import { TelegramCallbackRegistry } from './telegram-callbacks';
 
 export interface TelegramUpdate extends ObservedUpdate {
   update_id?: number;
@@ -50,6 +51,8 @@ export class TelegramCommandsService {
     // The second factor (DEVELOPMENT-PLAN.md S6): when the owner has it on, a destructive command waits for `/confirm <code>`.
     @Optional() private readonly stepUp?: StepUpService,
     @Optional() private readonly access?: DeploymentAccessService,
+    // Buttons other modules own (A13: `plan:ok:<run>` / `plan:no:<run>`).
+    @Optional() private readonly callbacks?: TelegramCallbackRegistry,
   ) {}
 
   // The one destructive action waiting for a code. In memory on purpose: a restart cancels it, which is the safe way to forget.
@@ -253,6 +256,15 @@ export class TelegramCommandsService {
 
       await this.telegram.answerCallback(query.id, 'Запрашиваю…');
       await this.telegram.send(await this.router.requestFromTelegram());
+
+      return;
+    }
+
+    const owned = await this.callbacks?.dispatch(query.data ?? '');
+
+    if (owned !== null && owned !== undefined) {
+      await this.telegram.answerCallback(query.id);
+      await this.telegram.send(owned);
 
       return;
     }

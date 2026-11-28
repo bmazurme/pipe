@@ -233,6 +233,7 @@ describe('ImproveController', () => {
         autoRepairCi: true,
         autoRedoConflicts: false,
         clarifyBeforeRun: 'off',
+        planBeforeRun: false,
         escalateOnFailure: false,
         escalationCapTaskUsd: 5,
         escalationCapDayUsd: 20,
@@ -271,6 +272,7 @@ describe('ImproveController', () => {
         7,
         'opus',
         false,
+        undefined,
         undefined,
         undefined,
       );
@@ -315,6 +317,7 @@ describe('ImproveController', () => {
       expect(autoStart.saveSettings).toHaveBeenCalledWith(
         7,
         null,
+        undefined,
         undefined,
         undefined,
         undefined,

@@ -147,6 +147,32 @@ function ClarifyCard() {
   );
 }
 
+// A13: plan a large task before it is done.
+function PlanCard() {
+  const { data } = useGetImproveSettingsQuery();
+  const [save, { isLoading }] = useSaveImproveSettingsMutation();
+
+  return (
+    <Card view="outlined" className={styles.card}>
+      <SectionHeader title="План для крупных задач" />
+      <Text color="secondary" variant="body-2">
+        Задача, которую маршрутизатор относит к ярусу 3–4, — это день работы или решение по устройству: неверный поворот там стоит дорого. Поэтому сначала worker составляет план —
+        шаги, файлы, как понять, что шаг готов, и что может пойти не так, — и присылает его вам в Telegram (и показывает здесь). Работа начинается только после вашего «Выполнять по
+        плану»; тогда исполнитель идёт по шагам по порядку и после каждого запускает проверку. «Отклонить» останавливает запуск, ничего не сделав. Касается запусков, которые вы запустили
+        сами или расписание; ремонт CI, правка PR из чата и переделка после конфликта не планируются.
+      </Text>
+      <div className={styles.toolbar}>
+        <Switch
+          checked={data?.planBeforeRun ?? false}
+          disabled={isLoading || !data}
+          onUpdate={(planBeforeRun) => void save({ planBeforeRun })}
+          content="Сначала план, потом работа — для задач яруса 3–4"
+        />
+      </div>
+    </Card>
+  );
+}
+
 // A9: the money limit is typed in dollars; an empty or negative value is not saved.
 function UsdField({ label, value, disabled, onSave }: { label: string; value: number | undefined; disabled: boolean; onSave: (usd: number) => void }) {
   const [text, setText] = useState<string | null>(null);
@@ -397,6 +423,7 @@ export function SchedulesTab() {
       <AutoRepairCard />
 
       <ClarifyCard />
+      <PlanCard />
       <EscalationCard />
       <FilingLimitsCard />
 

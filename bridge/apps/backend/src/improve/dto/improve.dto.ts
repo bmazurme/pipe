@@ -291,6 +291,11 @@ export class SaveSettingsDto {
   @IsIn(['off', 'costly', 'always'])
   clarifyBeforeRun?: 'off' | 'costly' | 'always';
 
+  // A13: plan a task of tier 3–4 first and wait for the owner's yes.
+  @IsOptional()
+  @IsBoolean()
+  planBeforeRun?: boolean;
+
   // A9: when a run on a cheap model fails, or CI stays red after the automatic repairs, try once more on the model a step up.
   @IsOptional()
   @IsBoolean()
