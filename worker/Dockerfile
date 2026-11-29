@@ -3,6 +3,10 @@
 # through the root's single package-lock.json rather than a "file:"
 # dependency. Built with:
 #   docker build -f worker/Dockerfile -t pipe-worker .
+# The Xray binary: one pin for the whole repository (bridge/apps/backend/Dockerfile carries the same line; scripts/xray-config-check.mjs fails if they
+# differ and validates the configs both builders emit against exactly this image). Bump tag and digest together; Dependabot's docker updater does.
+FROM ghcr.io/xtls/xray-core:26.11.9@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab AS xray
+
 FROM node:26-alpine AS builder
 WORKDIR /app
 RUN npm install -g npm@11
@@ -79,8 +83,8 @@ RUN apk add --no-cache bash git ripgrep \
 
 # The worker's own VPN (Worker page → settings → VPN): a vless:// Reality link becomes a local Xray tunnel run by the worker
 # itself, so no separate vpn-client container is needed next to it. One static binary from the official image (pinned;
-# multi-arch), nothing else from it.
-COPY --from=ghcr.io/xtls/xray-core:26.3.27 /usr/local/bin/xray /usr/local/bin/xray
+# multi-arch, pinned by tag and digest in the `xray` stage at the top — S9), nothing else from it.
+COPY --from=xray /usr/local/bin/xray /usr/local/bin/xray
 
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/worker/package.json ./package.json
