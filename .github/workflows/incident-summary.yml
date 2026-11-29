@@ -1,0 +1,56 @@
+name: Incident summary
+
+# R11 — on the 1st of every month: the previous month's incident summary (docs/incidents/, scripts/incident-summary.mjs) as one issue labelled
+# `incidents`: how many, MTTR, time to detect, the commonest causes, what the owner noticed before monitoring did, what is still open. An empty month
+# says so too — silence is either a good month or incidents nobody wrote down, and the issue is the nudge to tell which.
+# By hand: Run workflow, optionally with a month (YYYY-MM).
+
+on:
+  schedule:
+    - cron: '23 6 1 * *'
+  workflow_dispatch:
+    inputs:
+      month:
+        description: 'Month to summarise, YYYY-MM (default: the previous one)'
+        required: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  summary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Check the entries
+        run: node scripts/incident-summary.mjs --check
+
+      - name: Summarise
+        id: sum
+        env:
+          INPUT_MONTH: ${{ github.event.inputs.month }}
+        run: |
+          month="${INPUT_MONTH:-$(date -u -d "$(date -u +%Y-%m-01) -1 month" +%Y-%m)}"
+          echo "month=$month" >> "$GITHUB_OUTPUT"
+          node scripts/incident-summary.mjs --month "$month" > summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MONTH: ${{ steps.sum.outputs.month }}
+        run: |
+          gh label create incidents --color 5319E7 --description "Monthly incident summary (R11)" 2>/dev/null || true
+          existing="$(gh issue list --label incidents --state all --search "\"Incidents $MONTH\" in:title" --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            echo "The summary for $MONTH already exists (#$existing)"
+            exit 0
+          fi
+          gh issue create --label incidents --title "Incidents $MONTH" --body-file summary.md
