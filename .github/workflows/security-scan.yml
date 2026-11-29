@@ -179,7 +179,7 @@ jobs:
           { echo '### Trivy'; echo; if [ -s body.md ]; then cat body.md; else echo 'Nothing fixable at HIGH or above.'; fi; if [ -n "$failed" ]; then echo; echo "Could not scan:$failed"; fi; } >> "$GITHUB_STEP_SUMMARY"
           exit 0
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: trivy-reports
           path: reports/
