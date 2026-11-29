@@ -1,0 +1,6 @@
+# Findings the nightly Trivy scan (.github/workflows/security-scan.yml) should not report, one per line:
+#
+#   CVE-2026-12345 exp:2027-03-01
+#
+# Always say why in a comment above the line, and give an expiry: an entry without `exp:` never comes back to be looked at. An image finding
+# is usually closed by rebuilding on a current base ("Publish images", by hand) or by a lockfile bump, not by listing it here.

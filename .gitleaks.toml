@@ -1,0 +1,35 @@
+# gitleaks configuration for the nightly secret scan (.github/workflows/security-scan.yml, DEVELOPMENT-PLAN S2).
+# The default rule set stays on; what is excused here is what the scan found in this repository's own history and judged not to be a secret.
+# A finding that is a real secret does not go here: rotate it, and (only if it must stay in history) add its fingerprint to .gitleaksignore.
+title = "pipe"
+
+[extend]
+useDefault = true
+
+# Tests build the shapes of credentials on purpose (the redaction, leak-scan and key-handling suites feed them to the code under test).
+# Only the rules that fire on such made-up shapes are excused, and only in test files: a vendor-specific token (GitHub, AWS, Anthropic, ...)
+# in a test is still reported, because a real one pasted into a test is the likelier mistake.
+[[allowlists]]
+description = "made-up credential shapes in test files"
+targetRules = ["generic-api-key", "jwt", "private-key", "gitlab-pat", "stripe-access-token"]
+paths = [
+  '''(^|/)[^/]*\.(test|spec)\.[cm]?[jt]sx?$''',
+  '''(^|/)[^/]*\.e2e-spec\.ts$''',
+]
+
+# Throwaway keys of the CI's and the e2e scripts' own ephemeral database: they protect nothing that outlives the job.
+[[allowlists]]
+description = "CI-only encryption key for the throwaway test database"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^\.github/workflows/(ci|regen-api-spec)\.yml$''',
+  '''^scripts/e2e-cross-repo-pipeline\.mjs$''',
+]
+regexes = ['''CREDENTIALS_ENC_KEY\s*[:=]''']
+
+# The public OAuth client id of the Claude Code CLI (it is in every copy of the CLI), not a secret.
+[[allowlists]]
+description = "public OAuth client id"
+targetRules = ["generic-api-key"]
+paths = ['''^bridge/apps/backend/src/vpn/vpn\.service\.ts$''']
+regexes = ['''CLAUDE_OAUTH_CLIENT_ID\s*=''']

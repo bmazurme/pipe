@@ -1,0 +1,200 @@
+name: Security scan
+
+# S2 — the three scanners that need no one to remember them, once a night (and by hand):
+#   audit    `npm audit --omit=dev` over the three npm roots (/, bridge, reports); fails on any HIGH or worse that is not in
+#            scripts/audit-exceptions.json (an exception has a reason and an expiry date, so "known and planned" cannot become "forgotten").
+#   secrets  gitleaks over the whole history, with .gitleaks.toml (the default rules, minus what was judged made-up test data).
+#   images   Trivy over the three published images (`:stable` on GHCR): fixable HIGH/CRITICAL in OS packages, Node packages and the
+#            compiled binaries inside (xray, esbuild).
+# Dependabot (version PRs) and CodeQL (code) are the other two parts of S2; they live in their own files / repository settings.
+#
+# Each scanner keeps ONE tracking issue (label `scan:<key>` + `security`), via infra/security-scan/upsert-issue.sh: opened on a finding, rewritten and
+# commented only when the findings change, closed when they are gone. `audit` also carries the `loop` label — a lockfile bump is a change the
+# self-improvement loop can make. `secrets` and `images` do not: a leaked secret is rotated, not patched, and an image finding is mostly a rebuild.
+# A scan that could not run (registry down, npm offline) is a warning, never a finding and never a reason to close an issue.
+
+on:
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  packages: read
+
+concurrency:
+  group: security-scan
+  cancel-in-progress: false
+
+env:
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  TRIVY_VERSION: 0.76.2
+  TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+
+jobs:
+  audit:
+    name: npm audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: The gate's own tests
+        run: node --test scripts/audit-gate.test.mjs
+
+      - name: Audit the three roots
+        id: audit
+        run: |
+          set +e
+          node scripts/audit-gate.mjs . bridge reports | tee audit.txt
+          code=${PIPESTATUS[0]}
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          { echo '### npm audit'; echo; echo '```'; cat audit.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # the issue body: what fails (an expired exception is also a FAIL line), without the excused ones
+          if [ "$code" = "1" ]; then
+            {
+              echo '`npm audit --omit=dev` reports HIGH or CRITICAL advisories that are not excused in `scripts/audit-exceptions.json`.'
+              echo
+              grep -E '^(FAIL|EXPIRED) ' audit.txt | sort | sed -E 's/^FAIL ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) (.*)$/- **\1** `\3` \4 — \5 (\2)/; s/^EXPIRED ([^ ]+) ([^ ]+) ([^ ]+) since ([^ ]+) — (.*)$/- **\1** `\3` — the exception for \2 expired on \4 (\5)/'
+              echo
+              echo 'Fix: bump the dependency in that root (`npm audit fix` where it is safe, otherwise the named parent), or — for a change that has to wait — add an entry to `scripts/audit-exceptions.json` with a reason and an expiry date.'
+            } > body.md
+          else
+            : > body.md
+          fi
+          exit 0
+
+      - name: Open, update or close the issue
+        if: steps.audit.outputs.code != '2'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: bash infra/security-scan/upsert-issue.sh audit "Dependencies have unexcused high-severity advisories" body.md loop
+
+      - name: Could not tell
+        if: steps.audit.outputs.code == '2'
+        run: echo "::warning::npm audit could not answer for every root — the issue was left as it was"
+
+  secrets:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          curl -fsSL -o gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tgz" | sha256sum -c -
+          tar -xzf gitleaks.tgz gitleaks
+          sudo mv gitleaks /usr/local/bin/gitleaks
+
+      - name: The config's own test
+        run: bash infra/security-scan/selfcheck.sh
+
+      - name: Scan the whole history
+        id: scan
+        run: |
+          set +e
+          # --redact: the report never carries the secret itself
+          gitleaks git --no-banner --redact -c .gitleaks.toml -r leaks.json . 2>&1 | tail -5
+          code=${PIPESTATUS[0]}
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          # 0 clean, 1 leaks found, anything else: gitleaks itself failed
+          if [ "$code" = "1" ] && [ -s leaks.json ]; then
+            {
+              echo 'gitleaks found values that look like secrets in the repository history (`.gitleaks.toml` rules). The report below is redacted.'
+              echo
+              jq -r 'group_by(.RuleID + .File)[] | "- `\(.[0].RuleID)` in `\(.[0].File):\(.[0].StartLine)` — \(length) finding(s), first seen in commit \(.[0].Commit[0:8])"' leaks.json
+              echo
+              echo '**Rotate the secret first** — it is public the moment it was pushed, whatever happens to the file. Then remove it from the code. If it is made-up test data, narrow `.gitleaks.toml`; if it must stay in history (already rotated), add its fingerprint to `.gitleaksignore`.'
+            } > body.md
+          else
+            : > body.md
+          fi
+          exit 0
+
+      - name: Open, update or close the issue
+        if: steps.scan.outputs.code == '0' || steps.scan.outputs.code == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: bash infra/security-scan/upsert-issue.sh secrets "Something that looks like a secret is in the repository history" body.md
+
+      - name: Could not tell
+        if: steps.scan.outputs.code != '0' && steps.scan.outputs.code != '1'
+        run: echo "::warning::gitleaks itself failed (exit ${{ steps.scan.outputs.code }}) — the issue was left as it was"
+
+  images:
+    name: Trivy (images)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: The digest's own tests
+        run: node --test scripts/trivy-digest.test.mjs
+
+      - name: Install Trivy
+        run: |
+          curl -fsSL -o trivy.tgz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  trivy.tgz" | sha256sum -c -
+          tar -xzf trivy.tgz trivy
+          sudo mv trivy /usr/local/bin/trivy
+
+      - name: Scan the published images
+        id: scan
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set +e
+          failed=""
+          mkdir -p reports
+          for image in pipe-bridge-backend pipe-bridge-frontend pipe-worker; do
+            # fixable only (an unfixed one is not something a rebuild or a bump can close); .trivyignore carries the accepted ones, with expiries
+            trivy image --quiet --platform linux/amd64 --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .trivyignore \
+              --format json -o "reports/${image}.json" "ghcr.io/${OWNER,,}/${image}:stable"
+            [ $? -eq 0 ] || { failed="$failed $image"; rm -f "reports/${image}.json"; }
+          done
+          echo "failed=${failed# }" >> "$GITHUB_OUTPUT"
+          node scripts/trivy-digest.mjs reports/*.json > body.md 2> digest.err || true
+          { echo '### Trivy'; echo; if [ -s body.md ]; then cat body.md; else echo 'Nothing fixable at HIGH or above.'; fi; if [ -n "$failed" ]; then echo; echo "Could not scan:$failed"; fi; } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trivy-reports
+          path: reports/
+          if-no-files-found: ignore
+
+      - name: Open, update or close the issue
+        if: steps.scan.outputs.failed == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: bash infra/security-scan/upsert-issue.sh images "The published images have fixable high-severity vulnerabilities" body.md
+
+      - name: Could not tell
+        if: steps.scan.outputs.failed != ''
+        run: echo "::warning::Trivy could not scan ${{ steps.scan.outputs.failed }} — the issue was left as it was"

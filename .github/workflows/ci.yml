@@ -181,7 +181,8 @@ jobs:
       - run: bash infra/watchdog/test.sh
       - run: bash infra/worker-egress/test.sh
       - run: bash infra/external-surface/test.sh
-      - run: node --test scripts/verify-changed.test.mjs
+      - run: bash infra/security-scan/test.sh
+      - run: node --test scripts/verify-changed.test.mjs scripts/audit-gate.test.mjs scripts/trivy-digest.test.mjs
 
   reports:
     name: reports (build, tests)
