@@ -1,0 +1,20 @@
+[
+  {
+    "id": "GHSA-22p9-wv53-3rq4",
+    "root": "bridge",
+    "until": "2027-02-28",
+    "reason": "linkify-it, quadratic time on crafted text (DoS only); reached through @diplodoc/transform, replaced or isolated under DEVELOPMENT-PLAN S4"
+  },
+  {
+    "id": "GHSA-v245-v573-v5vm",
+    "root": "bridge",
+    "until": "2027-02-28",
+    "reason": "linkify-it, same chain and same S4 fix as above"
+  },
+  {
+    "id": "GHSA-r7fv-28h4-cvq7",
+    "root": "bridge",
+    "until": "2027-02-28",
+    "reason": "markdown-it smartquotes, quadratic time on crafted text (DoS only); same @diplodoc/transform chain, S4"
+  }
+]
