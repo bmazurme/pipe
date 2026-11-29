@@ -1,0 +1,12 @@
+# S12: the ports that are MEANT to answer from the internet, one `host port` per line. Anything else that answers is reported
+# (external-surface.yml opens an issue). To accept a new one, add it here — in a pull request, which is the record of the decision.
+#
+# ntlstl.dev is the Yandex Cloud VM (notes.ntlstl.dev is the same address): ssh and https only (DEVELOPMENT-PLAN.md §8.3, measured from
+# a home board; ufw INPUT policy DROP and a DOCKER-USER rule keep published container ports closed).
+ntlstl.dev 22
+ntlstl.dev 443
+#
+# bridge.ntlstl.dev is the home address (api.bridge.ntlstl.dev too): the router forwards 80 and 443 to white. If the first run lists more,
+# that is the point of the check — close it, or add it here once it is known to be intended.
+bridge.ntlstl.dev 80
+bridge.ntlstl.dev 443
