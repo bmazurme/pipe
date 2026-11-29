@@ -3,11 +3,13 @@ import {
   ExecutionContext,
   ForbiddenException,
   Injectable,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
 
+import { SecurityEventsService } from '../../security/security-events.service';
 import { scopeAllows } from '../api-key-scope';
 import { API_KEY_PREFIX, ApiKeysService } from '../api-keys.service';
 import { BOARD_AGENT_KEY_ALLOWED } from '../decorators/board-agent-key-allowed.decorator';
@@ -40,6 +42,7 @@ export class JwtOrApiKeyGuard implements CanActivate {
     private readonly apiKeysService: ApiKeysService,
     private readonly workerKeysService: WorkerKeysService,
     private readonly reflector: Reflector,
+    @Optional() private readonly security?: SecurityEventsService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -60,6 +63,11 @@ export class JwtOrApiKeyGuard implements CanActivate {
       const principal = await this.workerKeysService.validate(candidate);
 
       if (!principal) {
+        this.security?.record({
+          kind: 'key.rejected',
+          subject: 'ключ воркера',
+          detail: `${candidate.slice(0, 8)}…`,
+        });
         throw new UnauthorizedException('Invalid or revoked worker key');
       }
 
@@ -71,9 +79,17 @@ export class JwtOrApiKeyGuard implements CanActivate {
     }
 
     if (candidate?.startsWith(API_KEY_PREFIX)) {
-      const apiKey = await this.apiKeysService.validate(candidate);
+      const apiKey = await this.apiKeysService.validate(
+        candidate,
+        request.ip ?? null,
+      );
 
       if (!apiKey) {
+        this.security?.record({
+          kind: 'key.rejected',
+          subject: 'ключ API',
+          detail: `${candidate.slice(0, 8)}…`,
+        });
         throw new UnauthorizedException('Invalid or revoked API key');
       }
 

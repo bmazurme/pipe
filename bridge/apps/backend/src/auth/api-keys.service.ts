@@ -4,10 +4,12 @@ import {
   Injectable,
   InternalServerErrorException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 
+import { SecurityEventsService } from '../security/security-events.service';
 import { ApiKeyScope, DEFAULT_EXPIRY_DAYS } from './api-key-scope';
 import { ApiKey } from './entities/api-key.entity';
 
@@ -31,6 +33,8 @@ export interface CreatedApiKey {
 
 const LAST_USED_TOUCH_EVERY_MS = 60_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+// How many addresses a key is remembered at (S10).
+const MAX_SEEN_IPS = 20;
 
 @Injectable()
 export class ApiKeysService {
@@ -39,6 +43,7 @@ export class ApiKeysService {
   constructor(
     @InjectRepository(ApiKey)
     private readonly apiKeyRepository: Repository<ApiKey>,
+    @Optional() private readonly security?: SecurityEventsService,
   ) {}
 
   private hashToken(token: string): string {
@@ -55,6 +60,8 @@ export class ApiKeysService {
     scope: ApiKeyScope | null = null,
     // Not given = DEFAULT_EXPIRY_DAYS; null = never, which has to be asked for (S5).
     expiresInDays: number | null = DEFAULT_EXPIRY_DAYS,
+    // false for the key a rotation makes: the rotation is one event, not a creation and a revocation.
+    record = true,
   ): Promise<CreatedApiKey> {
     const expiresAt = expiresInDays
       ? new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000)
@@ -72,8 +79,18 @@ export class ApiKeysService {
         revokedAt: null,
         notifiedExpiringAt: null,
         notifiedStaleAt: null,
+        seenIps: [],
       }),
     );
+
+    if (record) {
+      this.security?.record({
+        kind: 'key.created',
+        userId,
+        subject: saved.name,
+        detail: `${scope ?? 'полный'} · ${expiresInDays ? `${expiresInDays} дн.` : 'бессрочный'}`,
+      });
+    }
 
     return {
       id: saved.id,
@@ -98,6 +115,8 @@ export class ApiKeysService {
   // write here shouldn't hold up the request it's authorizing).
   async validate(
     rawToken: string,
+    // S10: where the request came from. A key that has been used before and now comes from an address it has never been seen at is reported.
+    ip?: string | null,
   ): Promise<{ userId: number; scope: ApiKeyScope | null } | null> {
     if (!rawToken.startsWith(API_KEY_PREFIX)) {
       return null;
@@ -134,7 +153,36 @@ export class ApiKeysService {
         });
     }
 
+    this.watchAddress(apiKey, ip ?? null);
+
     return { userId: apiKey.userId, scope: apiKey.scope ?? null };
+  }
+
+  // Remembers up to MAX_SEEN_IPS addresses per key. The first address a key is used from is just its beginning; any later new one is news.
+  private watchAddress(apiKey: ApiKey, ip: string | null): void {
+    if (!ip) return;
+
+    const seen = Array.isArray(apiKey.seenIps) ? apiKey.seenIps : [];
+
+    if (seen.includes(ip)) return;
+
+    void this.apiKeyRepository
+      .update(apiKey.id, { seenIps: [...seen, ip].slice(-MAX_SEEN_IPS) })
+      .catch((error: unknown) =>
+        this.logger.warn(
+          `Could not remember the address of an API key: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      );
+
+    if (seen.length > 0) {
+      this.security?.record({
+        kind: 'key.new_ip',
+        userId: apiKey.userId,
+        subject: apiKey.name,
+        detail: `${apiKey.prefix}…`,
+        ip,
+      });
+    }
   }
 
   // A new key in the place of an old one: the same name, scope and lifetime (a key that never expires stays so — that was a choice). The old one is
@@ -162,19 +210,27 @@ export class ApiKeysService {
       old.name,
       old.scope ?? null,
       lifetimeDays,
+      false,
     );
-    const revoked = await this.revoke(old.id, userId);
+    const revoked = await this.revoke(old.id, userId, false);
     const stillActive = await this.apiKeyRepository.findOne({
       where: { keyHash: old.keyHash, revokedAt: IsNull() },
     });
 
     if (!revoked || stillActive) {
-      await this.revoke(created.id, userId);
+      await this.revoke(created.id, userId, false);
 
       throw new InternalServerErrorException(
         'The old key could not be revoked, so nothing was changed',
       );
     }
+
+    this.security?.record({
+      kind: 'key.rotated',
+      userId,
+      subject: old.name,
+      detail: `${old.prefix}… → ${created.prefix}…`,
+    });
 
     return created;
   }
@@ -193,11 +249,26 @@ export class ApiKeysService {
     );
   }
 
-  async revoke(id: number, userId: number): Promise<boolean> {
+  async revoke(id: number, userId: number, record = true): Promise<boolean> {
+    const key = record
+      ? await this.apiKeyRepository.findOne({
+          where: { id, userId, revokedAt: IsNull() },
+          select: { id: true, name: true, prefix: true },
+        })
+      : null;
     const result = await this.apiKeyRepository.update(
       { id, userId, revokedAt: IsNull() },
       { revokedAt: new Date() },
     );
+
+    if (result.affected && record) {
+      this.security?.record({
+        kind: 'key.revoked',
+        userId,
+        subject: key?.name ?? `ключ #${id}`,
+        detail: key ? `${key.prefix}…` : null,
+      });
+    }
 
     return Boolean(result.affected);
   }

@@ -38,6 +38,37 @@ export interface LogFilters {
   limit?: number;
 }
 
+// S10: the security journal (who signed in, which keys were made and used, which dangerous actions were taken).
+export type SecuritySeverity = 'info' | 'notice' | 'alert';
+
+export interface SecurityEventEntry {
+  id: number;
+  createdAt: string;
+  userId: number | null;
+  kind: string;
+  severity: SecuritySeverity;
+  ip: string | null;
+  userAgent: string | null;
+  subject: string | null;
+  detail: string | null;
+  notified: boolean;
+}
+
+export interface SecuritySummary {
+  days: number;
+  total: number;
+  bySeverity: Record<string, number>;
+  byKind: Record<string, number>;
+  lastAlertAt: string | null;
+}
+
+export interface SecurityFilters {
+  days: number;
+  kind?: string;
+  severity?: SecuritySeverity;
+  limit?: number;
+}
+
 function toQuery(filters: Partial<LogFilters>): string {
   const params = new URLSearchParams();
 
@@ -58,6 +89,14 @@ const logsApiEndpoints = logsApi.injectEndpoints({
       query: (filters) => `logs?${toQuery(filters)}`,
       providesTags: ['AppLogs'],
     }),
+    getSecuritySummary: builder.query<SecuritySummary, number>({
+      query: (days) => `security/summary?${toQuery({ days })}`,
+      providesTags: ['AppLogs'],
+    }),
+    listSecurityEvents: builder.query<SecurityEventEntry[], SecurityFilters>({
+      query: (filters) => `security/events?${toQuery(filters)}`,
+      providesTags: ['AppLogs'],
+    }),
     // The export route needs the auth header, so it is fetched through the API
     // client and handed to the browser as a file rather than linked to.
     exportLogs: builder.mutation<void, number>({
@@ -72,5 +111,5 @@ const logsApiEndpoints = logsApi.injectEndpoints({
   }),
 });
 
-export const { useGetLogSummaryQuery, useListLogsQuery, useExportLogsMutation } = logsApiEndpoints;
+export const { useGetLogSummaryQuery, useListLogsQuery, useExportLogsMutation, useGetSecuritySummaryQuery, useListSecurityEventsQuery } = logsApiEndpoints;
 export { logsApiEndpoints };

@@ -48,4 +48,8 @@ export class ApiKey extends BaseEntity {
 
   @Column({ type: 'timestamp', nullable: true })
   notifiedStaleAt: Date | null;
+
+  // S10: the addresses (most recent last, at most 20) this key has been used from; a new one after the first is reported.
+  @Column({ type: 'jsonb', default: () => "'[]'" })
+  seenIps: string[];
 }

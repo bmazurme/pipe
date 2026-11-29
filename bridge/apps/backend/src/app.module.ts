@@ -16,6 +16,7 @@ import { ImproveModule } from './improve/improve.module';
 import { BoardsModule } from './boards/boards.module';
 import { LabModule } from './lab/lab.module';
 import { LogsModule } from './logs/logs.module';
+import { SecurityModule } from './security/security.module';
 import { LinksModule } from './links/links.module';
 import { LoopModule } from './loop/loop.module';
 import { OauthModule } from './oauth/oauth.module';
@@ -66,6 +67,7 @@ import { TypeOrmModuleConfig } from './config/type-orm.config';
     BoardsModule,
     RotationModule,
     LogsModule,
+    SecurityModule,
     LinksModule,
     LoopModule,
     OauthModule,

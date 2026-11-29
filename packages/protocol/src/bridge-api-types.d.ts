@@ -3001,6 +3001,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/security/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SecurityController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SecurityController_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/boards/agent/channels": {
         parameters: {
             query?: never;
@@ -5032,6 +5064,21 @@ export interface components {
             event: string;
             message: string;
             meta: string | null;
+            id: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        SecurityEvent: {
+            userId: number | null;
+            kind: Record<string, never>;
+            severity: Record<string, never>;
+            ip: string | null;
+            userAgent: string | null;
+            subject: string | null;
+            detail: string | null;
+            notified: boolean;
             id: number;
             /** Format: date-time */
             createdAt: string;
@@ -10050,6 +10097,42 @@ export interface operations {
                 days?: number;
                 limit?: number;
             };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SecurityController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityEvent"][];
+                };
+            };
+        };
+    };
+    SecurityController_summary: {
+        parameters: {
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;

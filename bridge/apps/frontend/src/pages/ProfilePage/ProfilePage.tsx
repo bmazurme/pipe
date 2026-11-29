@@ -26,11 +26,12 @@ import { DevicesSection } from './DevicesSection';
 import { EmergencyKeySection } from './EmergencyKeySection';
 import { IdentitiesSection } from './IdentitiesSection';
 import { LogsSection } from './LogsSection';
+import { SecuritySection } from './SecuritySection';
 import { NotificationsSection } from './NotificationsSection';
 import { TwoFactorSection } from './TwoFactorSection';
 import styles from './ProfilePage.module.css';
 
-const TABS = ['account', 'access', 'logs'] as const;
+const TABS = ['account', 'access', 'security', 'logs'] as const;
 
 const MAX_STATUS_LENGTH = 140;
 /** Show the counter only once the limit is actually in play. */
@@ -91,6 +92,7 @@ export function ProfilePage() {
         <TabList>
           <Tab value="account">Аккаунт</Tab>
           <Tab value="access">Доступ</Tab>
+          <Tab value="security">Безопасность</Tab>
           <Tab value="logs">Логи</Tab>
         </TabList>
 
@@ -192,6 +194,7 @@ export function ProfilePage() {
           )}
         </TabPanel>
 
+        <TabPanel value="security">{activeTab === 'security' && <div className={styles.panel}><SecuritySection /></div>}</TabPanel>
         <TabPanel value="logs">{activeTab === 'logs' && <div className={styles.panel}><LogsSection /></div>}</TabPanel>
       </TabProvider>
     </div>
