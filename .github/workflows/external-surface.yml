@@ -1,0 +1,109 @@
+name: External surface
+
+# S12 — what answers on the deployment's public addresses, seen from the internet (GitHub's side: the owner's laptop sits behind a VPN
+# interface that accepts every connection, which once made a closed VM look wide open — DEVELOPMENT-PLAN.md §8.3). infra/external-surface/scan.sh
+# connects to a list of risky ports on each public name, compares what answered with infra/external-surface/baseline.txt, and guards itself
+# with two control ports that nothing listens on (if one answers, that host's result is discarded rather than believed).
+#
+# State is an open issue labelled `exposure` (no `loop` label, so the self-improvement loop never touches it): opened when something that is not in
+# the baseline answers, commented only when that set changes, closed when the surface is back to the baseline. Telegram is a second channel when the
+# bot secrets are set. To accept a port that is meant to be public, add it to the baseline in a pull request.
+#
+# external-probe.yml is the other half: it watches that bridge ANSWERS; this watches that nothing ELSE does.
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: external-surface
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The scan's own tests
+        run: bash infra/external-surface/test.sh
+
+      - name: Scan the public addresses
+        id: scan
+        run: |
+          set +e
+          bash infra/external-surface/scan.sh | tee scan.txt
+          code=${PIPESTATUS[0]}
+          {
+            echo "code=$code"
+            echo "unexpected=$(grep '^UNEXPECTED ' scan.txt | sed 's/^UNEXPECTED //' | sort | paste -sd ',' - | sed 's/,/, /g')"
+            echo "unsure=$(grep -E '^(CONTROL|UNRESOLVED) ' scan.txt | sed -E 's/^[A-Z]+ //' | sort -u | paste -sd ',' - | sed 's/,/, /g')"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo '### External surface'
+            echo
+            echo '```'
+            cat scan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+
+      - name: Open, update or close the exposure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.scan.outputs.code }}
+          UNEXPECTED: ${{ steps.scan.outputs.unexpected }}
+          UNSURE: ${{ steps.scan.outputs.unsure }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          repo="${{ github.repository }}"
+          say() { # Telegram is optional and best-effort
+            [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ] || return 0
+            curl -s -m 15 -o /dev/null "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text=$1" || true
+          }
+          gh label create exposure --color B60205 --description "Something unexpected answers from the internet (S12)" -R "$repo" 2>/dev/null || true
+          open="$(gh issue list -R "$repo" --label exposure --state open --json number --jq '.[0].number // empty')"
+
+          if [ "$CODE" = "2" ]; then
+            # Could not tell (a control port answered, or a name did not resolve): not a finding, and not a reason to close one either.
+            echo "::warning::The scan could not judge: ${UNSURE}"
+            exit 0
+          fi
+
+          if [ "$CODE" = "1" ]; then
+            marker="Unexpected: ${UNEXPECTED}"
+            if [ -z "$open" ]; then
+              gh issue create -R "$repo" --label exposure \
+                --title "Something unexpected is reachable from the internet" \
+                --body "The external scan found ports that are not in \`infra/external-surface/baseline.txt\`.
+
+          ${marker}
+
+          Run: ${RUN_URL}
+
+          Close the port (firewall / the service's bind address / \`DOCKER-USER\`), or — if it is meant to be public — add it to the baseline in a pull request. This issue closes itself when the surface matches the baseline again."
+              say "🔴 Снаружи открыто неожиданное: ${UNEXPECTED}"
+            else
+              last="$(gh issue view -R "$repo" "$open" --json comments,body --jq '(.comments | map(.body) | last) // .body')"
+              case "$last" in
+                *"$marker"*) ;;
+                *) gh issue comment -R "$repo" "$open" --body "Changed. ${marker} — ${RUN_URL}"
+                   say "🔴 Снаружи открыто неожиданное (изменилось): ${UNEXPECTED}" ;;
+              esac
+            fi
+            exit 0
+          fi
+
+          if [ -n "$open" ]; then
+            gh issue close -R "$repo" "$open" --comment "The surface matches the baseline again — ${RUN_URL}"
+            say "🟢 Снаружи снова только то, что задумано"
+          fi
