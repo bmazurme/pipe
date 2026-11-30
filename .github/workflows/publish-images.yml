@@ -14,6 +14,12 @@ name: Publish images (GHCR, multi-arch)
 # Needs only the built-in GITHUB_TOKEN, plus the existing VITE_API_URL secret for
 # the frontend (Vite inlines it at build time, same as deploy-bridge.yml).
 #
+# S9 — signed images and an SBOM. After the manifest of each image exists it is signed keyless with cosign (the GitHub OIDC identity of THIS
+# workflow, recorded in Sigstore's transparency log; there is no key to leak) and a CycloneDX SBOM of it is attached as a signed attestation and kept as a
+# workflow artifact. `stable` is signed too, and the promote job verifies all three with the exact command a verifier on a board would run. Signing is
+# deliberately NOT a gate yet: if Sigstore is down the images still publish (a failed step is a warning), because a blocked publish blocks fixes. Whether
+# the boards' auto-deploy must refuse an unsigned `stable` is a separate switch (DEVELOPMENT-PLAN S9, step 2).
+#
 # First publish creates the packages as private: either make them public in the
 # package settings or `docker login ghcr.io` on every node that pulls them.
 # To deploy from GHCR instead of Yandex CR, set the stack's CR_HOST=ghcr.io,
@@ -49,6 +55,9 @@ concurrency:
 
 env:
   REGISTRY: ghcr.io
+  # the same pinned Trivy as security-scan.yml (a bump changes both)
+  TRIVY_VERSION: 0.76.2
+  TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
 
 jobs:
   build:
@@ -128,6 +137,11 @@ jobs:
     name: Publish ${{ matrix.image }} manifest
     needs: build
     runs-on: ubuntu-latest
+    # id-token: the OIDC identity cosign signs with
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -166,11 +180,54 @@ jobs:
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           docker buildx imagetools inspect "${REGISTRY}/${owner}/pipe-${{ matrix.image }}:${GITHUB_SHA}"
 
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v4.1.4
+
+      - name: Install Trivy (for the SBOM)
+        run: |
+          curl -fsSL -o trivy.tgz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  trivy.tgz" | sha256sum -c -
+          tar -xzf trivy.tgz trivy
+          sudo mv trivy /usr/local/bin/trivy
+
+      # SBOM of the linux/amd64 image (the arm64 build is the same Dockerfile; only the architecture-specific OS packages differ). Not a gate: see the header.
+      - name: Sign the image and attach its SBOM
+        id: sign
+        continue-on-error: true
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          name="${REGISTRY}/${owner}/pipe-${{ matrix.image }}"
+          digest="$(docker buildx imagetools inspect "${name}:${GITHUB_SHA}" --format '{{.Manifest.Digest}}')"
+          ref="${name}@${digest}"
+          echo "ref=${ref}" >> "$GITHUB_OUTPUT"
+          trivy image --quiet --image-src remote --platform linux/amd64 --format cyclonedx -o "sbom-${{ matrix.image }}.cdx.json" "${ref}"
+          cosign sign --yes "${ref}"
+          cosign attest --yes --type cyclonedx --predicate "sbom-${{ matrix.image }}.cdx.json" "${ref}"
+
+      - name: Keep the SBOM
+        uses: actions/upload-artifact@v7
+        with:
+          name: sbom-${{ matrix.image }}
+          path: sbom-${{ matrix.image }}.cdx.json
+          if-no-files-found: ignore
+          retention-days: 90
+
+      - name: Signing did not complete
+        if: steps.sign.outcome == 'failure'
+        run: echo "::warning::${{ matrix.image }} was published but NOT signed (or its SBOM not attached) — see the step above. Not a gate yet."
+
   # Only once every image of this commit is published: `stable` is what the Pis deploy.
   promote:
     name: Mark this commit stable
     needs: merge
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
 
     steps:
       - name: Set up Docker Buildx
@@ -190,3 +247,31 @@ jobs:
             name="${REGISTRY}/${owner}/pipe-${image}"
             docker buildx imagetools create -t "${name}:stable" "${name}:${GITHUB_SHA}"
           done
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v4.1.4
+
+      # `stable` is what a board pulls, so it is `stable`'s digest that must carry a signature. When tagging reproduced the digest that was already signed
+      # this is a no-op; if it ever produced a different index the new digest is signed here. Then the same verification a board would run, warning-only.
+      - name: Sign and verify what stable points at
+        continue-on-error: true
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/publish-images.yml@refs/heads/main"
+          issuer="https://token.actions.githubusercontent.com"
+          failed=0
+          for image in bridge-backend bridge-frontend worker; do
+            name="${REGISTRY}/${owner}/pipe-${image}"
+            digest="$(docker buildx imagetools inspect "${name}:stable" --format '{{.Manifest.Digest}}')"
+            ref="${name}@${digest}"
+            if ! cosign verify --certificate-identity "${identity}" --certificate-oidc-issuer "${issuer}" "${ref}" > /dev/null 2>&1; then
+              cosign sign --yes "${ref}" || true
+            fi
+            if cosign verify --certificate-identity "${identity}" --certificate-oidc-issuer "${issuer}" "${ref}" > /dev/null 2>&1; then
+              echo "verified: ${image} ${digest}"
+            else
+              echo "::warning::${image}:stable (${digest}) does not verify against ${identity}"
+              failed=1
+            fi
+          done
+          exit "$failed"

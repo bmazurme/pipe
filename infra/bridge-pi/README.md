@@ -107,7 +107,7 @@ VPN page's «Профили устройств» is the same list, base64-decode
 minute and a `leastPing` balancer sends Telegram/GitHub traffic to the fastest one that answers, falling back to the first link when every probe
 fails — a blocked exit is left on its own. One link gives the plain config as before; a bad link in the file refuses the whole file.
 `bash infra/bridge-pi/test-vless-to-xray.sh` checks it; as with the worker's tunnel, check the pool config with the pinned image
-(`docker run --rm -v ~/.pipe:/c ghcr.io/xtls/xray-core:26.3.27 run -test -c /c/xray-client.json`) before relying on it.
+(`docker run --rm -v ~/.pipe:/c ghcr.io/xtls/xray-core:26.11.9 run -test -c /c/xray-client.json`) before relying on it.
 
 ### A second worker on another board
 

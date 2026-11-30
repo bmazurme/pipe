@@ -64,7 +64,7 @@ export function digest(reports) {
   if (worst.length > MAX_ROWS) lines.push('', `…and ${worst.length - MAX_ROWS} more (worst-first above; the full list is in the workflow run's artifact).`);
   lines.push(
     '',
-    'How these usually close: **OS package** rows are fixed by rebuilding the image on a current base (dispatch "Publish images" — nothing in the repository changes); **Node package** rows by a lockfile bump in the root it comes from; **binary** rows by a newer xray-core / esbuild (a pinned xray is DEVELOPMENT-PLAN S9). To accept a finding for a while, add its CVE id to `.trivyignore` with an expiry (`CVE-… exp:2027-03-01`) and a comment saying why.',
+    'How these usually close: **OS package** rows are fixed by rebuilding the image on a current base (dispatch "Publish images" — nothing in the repository changes); **Node package** rows by a lockfile bump in the root it comes from; **binary** rows by bumping the pinned `xray` stage in both Dockerfiles (`scripts/xray-config-check.mjs` validates the new one), or by removing a dev tool from the image. To accept a finding for a while, add its CVE id to `.trivyignore` with an expiry (`CVE-… exp:2027-03-01`) and a comment saying why.',
   );
   const identity = all.flatMap((f) => f.ids.map((id) => `${f.image}|${f.pkg}|${f.installed}|${id}`)).sort();
   lines.push('', `Digest: ${createHash('sha256').update(identity.join('\n')).digest('hex').slice(0, 16)}`);

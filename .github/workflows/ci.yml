@@ -183,7 +183,9 @@ jobs:
       - run: bash infra/external-surface/test.sh
       - run: bash infra/security-scan/test.sh
       - run: node scripts/incident-summary.mjs --check
-      - run: node --test scripts/verify-changed.test.mjs scripts/audit-gate.test.mjs scripts/trivy-digest.test.mjs scripts/incident-summary.test.mjs
+      # S9: one xray pin in both Dockerfiles, and the configs both builders emit are accepted by exactly that image (exit 2 = no docker on this runner)
+      - run: node --no-warnings scripts/xray-config-check.mjs || [ $? -eq 2 ]
+      - run: node --test scripts/verify-changed.test.mjs scripts/audit-gate.test.mjs scripts/trivy-digest.test.mjs scripts/incident-summary.test.mjs scripts/xray-pin.test.mjs
 
   reports:
     name: reports (build, tests)
