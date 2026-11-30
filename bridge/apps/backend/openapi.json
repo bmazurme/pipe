@@ -16,7 +16,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "App"
+        ]
       }
     },
     "/api/v1/health": {
@@ -34,7 +37,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "App"
+        ]
       }
     },
     "/api/v1/auth/check": {
@@ -52,7 +58,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Auth"
+        ]
       }
     },
     "/api/v1/auth/refresh": {
@@ -63,25 +72,30 @@
           "201": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Auth"
+        ]
       }
     },
     "/api/v1/auth/logout": {
       "post": {
         "operationId": "AuthController_logout",
-        "summary": "Logout user",
         "parameters": [],
         "responses": {
           "200": {
             "description": "User successfully logged out"
           }
-        }
+        },
+        "summary": "Logout user",
+        "tags": [
+          "Auth"
+        ]
       }
     },
     "/api/v1/auth/sessions": {
       "get": {
         "operationId": "AuthController_listSessions",
-        "summary": "List active sessions (devices) for current user",
         "parameters": [],
         "responses": {
           "200": {
@@ -97,13 +111,16 @@
               }
             }
           }
-        }
+        },
+        "summary": "List active sessions (devices) for current user",
+        "tags": [
+          "Auth"
+        ]
       }
     },
     "/api/v1/auth/sessions/{id}": {
       "delete": {
         "operationId": "AuthController_revokeSession",
-        "summary": "Revoke a session (remotely sign out a device)",
         "parameters": [
           {
             "name": "id",
@@ -118,13 +135,16 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "summary": "Revoke a session (remotely sign out a device)",
+        "tags": [
+          "Auth"
+        ]
       }
     },
     "/api/v1/auth/api-keys": {
       "post": {
         "operationId": "AuthController_createApiKey",
-        "summary": "Create a personal API key (for machine callers like sync-cli, that cannot go through OAuth)",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -147,11 +167,14 @@
               }
             }
           }
-        }
+        },
+        "summary": "Create a personal API key (for machine callers like sync-cli, that cannot go through OAuth)",
+        "tags": [
+          "Auth"
+        ]
       },
       "get": {
         "operationId": "AuthController_listApiKeys",
-        "summary": "List active API keys for current user",
         "parameters": [],
         "responses": {
           "200": {
@@ -167,13 +190,16 @@
               }
             }
           }
-        }
+        },
+        "summary": "List active API keys for current user",
+        "tags": [
+          "Auth"
+        ]
       }
     },
     "/api/v1/auth/api-keys/{id}/rotate": {
       "post": {
         "operationId": "AuthController_rotateApiKey",
-        "summary": "Replace an API key with a new one of the same name, scope and term; the old one stops working (verified)",
         "parameters": [
           {
             "name": "id",
@@ -195,13 +221,16 @@
               }
             }
           }
-        }
+        },
+        "summary": "Replace an API key with a new one of the same name, scope and term; the old one stops working (verified)",
+        "tags": [
+          "Auth"
+        ]
       }
     },
     "/api/v1/auth/api-keys/{id}": {
       "delete": {
         "operationId": "AuthController_revokeApiKey",
-        "summary": "Revoke an API key",
         "parameters": [
           {
             "name": "id",
@@ -216,13 +245,16 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "summary": "Revoke an API key",
+        "tags": [
+          "Auth"
+        ]
       }
     },
     "/api/v1/auth/emergency-key": {
       "get": {
         "operationId": "AuthController_emergencyKeyStatus",
-        "summary": "Does the current user have an emergency key",
         "parameters": [],
         "responses": {
           "200": {
@@ -235,11 +267,14 @@
               }
             }
           }
-        }
+        },
+        "summary": "Does the current user have an emergency key",
+        "tags": [
+          "Auth"
+        ]
       },
       "post": {
         "operationId": "AuthController_createEmergencyKey",
-        "summary": "Create the emergency key (or replace the existing one) — the plaintext is returned once",
         "parameters": [],
         "responses": {
           "201": {
@@ -252,23 +287,29 @@
               }
             }
           }
-        }
+        },
+        "summary": "Create the emergency key (or replace the existing one) — the plaintext is returned once",
+        "tags": [
+          "Auth"
+        ]
       },
       "delete": {
         "operationId": "AuthController_revokeEmergencyKey",
-        "summary": "Revoke the emergency key",
         "parameters": [],
         "responses": {
           "204": {
             "description": ""
           }
-        }
+        },
+        "summary": "Revoke the emergency key",
+        "tags": [
+          "Auth"
+        ]
       }
     },
     "/api/v1/auth/emergency-login": {
       "post": {
         "operationId": "AuthController_emergencyLogin",
-        "summary": "Exchange the emergency key for a browser session (sets the refresh cookie)",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -284,13 +325,16 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "summary": "Exchange the emergency key for a browser session (sets the refresh cookie)",
+        "tags": [
+          "Auth"
+        ]
       }
     },
     "/api/v1/auth/identities": {
       "get": {
         "operationId": "IdentitiesController_list",
-        "summary": "Sign-in methods connected to the current user",
         "parameters": [],
         "responses": {
           "200": {
@@ -306,19 +350,26 @@
               }
             }
           }
-        }
+        },
+        "summary": "Sign-in methods connected to the current user",
+        "tags": [
+          "Identities"
+        ]
       }
     },
     "/api/v1/auth/identities/{provider}/enable": {
       "post": {
         "operationId": "IdentitiesController_enable",
-        "summary": "Allow signing in with this method",
         "parameters": [
           {
             "name": "provider",
             "required": true,
             "in": "path",
             "schema": {
+              "enum": [
+                "yandex",
+                "github"
+              ],
               "type": "string"
             }
           }
@@ -327,19 +378,26 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "summary": "Allow signing in with this method",
+        "tags": [
+          "Identities"
+        ]
       }
     },
     "/api/v1/auth/identities/{provider}/disable": {
       "post": {
         "operationId": "IdentitiesController_disable",
-        "summary": "Forbid signing in with this method (409 if it is the last enabled one)",
         "parameters": [
           {
             "name": "provider",
             "required": true,
             "in": "path",
             "schema": {
+              "enum": [
+                "yandex",
+                "github"
+              ],
               "type": "string"
             }
           }
@@ -348,19 +406,26 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "summary": "Forbid signing in with this method (409 if it is the last enabled one)",
+        "tags": [
+          "Identities"
+        ]
       }
     },
     "/api/v1/auth/identities/{provider}": {
       "delete": {
         "operationId": "IdentitiesController_unlink",
-        "summary": "Disconnect this method (409 if it is the last enabled one)",
         "parameters": [
           {
             "name": "provider",
             "required": true,
             "in": "path",
             "schema": {
+              "enum": [
+                "yandex",
+                "github"
+              ],
               "type": "string"
             }
           }
@@ -369,13 +434,16 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "summary": "Disconnect this method (409 if it is the last enabled one)",
+        "tags": [
+          "Identities"
+        ]
       }
     },
     "/api/v1/auth/2fa": {
       "get": {
         "operationId": "StepUpController_status",
-        "summary": "Is two-factor protection on, and how many recovery codes are left",
         "parameters": [],
         "responses": {
           "200": {
@@ -389,6 +457,7 @@
             }
           }
         },
+        "summary": "Is two-factor protection on, and how many recovery codes are left",
         "tags": [
           "auth"
         ]
@@ -397,7 +466,6 @@
     "/api/v1/auth/2fa/setup": {
       "post": {
         "operationId": "StepUpController_setup",
-        "summary": "Start the setup: a new secret and the otpauth:// link for a QR code",
         "parameters": [],
         "responses": {
           "201": {
@@ -411,6 +479,7 @@
             }
           }
         },
+        "summary": "Start the setup: a new secret and the otpauth:// link for a QR code",
         "tags": [
           "auth"
         ]
@@ -419,7 +488,6 @@
     "/api/v1/auth/2fa/enable": {
       "post": {
         "operationId": "StepUpController_enable",
-        "summary": "Confirm the setup with the first code; returns the recovery codes, once",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -443,6 +511,7 @@
             }
           }
         },
+        "summary": "Confirm the setup with the first code; returns the recovery codes, once",
         "tags": [
           "auth"
         ]
@@ -451,7 +520,6 @@
     "/api/v1/auth/2fa/verify": {
       "post": {
         "operationId": "StepUpController_verify",
-        "summary": "Exchange a code (or a recovery code) for a five-minute grant, sent as X-Step-Up",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -475,6 +543,7 @@
             }
           }
         },
+        "summary": "Exchange a code (or a recovery code) for a five-minute grant, sent as X-Step-Up",
         "tags": [
           "auth"
         ]
@@ -483,7 +552,6 @@
     "/api/v1/auth/2fa/disable": {
       "post": {
         "operationId": "StepUpController_disable",
-        "summary": "Turn the protection off (needs a valid code)",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -500,6 +568,7 @@
             "description": ""
           }
         },
+        "summary": "Turn the protection off (needs a valid code)",
         "tags": [
           "auth"
         ]
@@ -508,7 +577,6 @@
     "/api/v1/auth/2fa/recovery-codes": {
       "post": {
         "operationId": "StepUpController_recoveryCodes",
-        "summary": "Replace the recovery codes (needs a valid code); the new ones are returned once",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -532,6 +600,7 @@
             }
           }
         },
+        "summary": "Replace the recovery codes (needs a valid code); the new ones are returned once",
         "tags": [
           "auth"
         ]
@@ -552,7 +621,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "NotificationSettings"
+        ]
       }
     },
     "/api/v1/notification-settings": {
@@ -563,7 +635,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "NotificationSettings"
+        ]
       },
       "put": {
         "operationId": "NotificationSettingsController_update",
@@ -582,7 +657,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "NotificationSettings"
+        ]
       }
     },
     "/api/v1/users/me": {
@@ -600,7 +678,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Users"
+        ]
       }
     },
     "/api/v1/users/{id}": {
@@ -637,7 +718,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Users"
+        ]
       }
     },
     "/api/v1/chat/chats": {
@@ -669,7 +753,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Chat"
+        ]
       },
       "post": {
         "operationId": "ChatController_createChat",
@@ -695,7 +782,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Chat"
+        ]
       }
     },
     "/api/v1/chat/chats/{id}": {
@@ -732,7 +822,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Chat"
+        ]
       },
       "delete": {
         "operationId": "ChatController_removeChat",
@@ -750,7 +843,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Chat"
+        ]
       }
     },
     "/api/v1/chat/chats/{id}/run-results": {
@@ -787,7 +883,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Chat"
+        ]
       }
     },
     "/api/v1/chat/chats/{id}/messages": {
@@ -804,7 +903,7 @@
           },
           {
             "name": "updatedAfter",
-            "required": true,
+            "required": false,
             "in": "query",
             "schema": {
               "type": "string"
@@ -825,7 +924,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Chat"
+        ]
       },
       "post": {
         "operationId": "ChatController_sendMessage",
@@ -853,7 +955,10 @@
           "201": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Chat"
+        ]
       }
     },
     "/api/v1/chat/chats/{id}/attachments": {
@@ -880,7 +985,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Chat"
+        ]
       }
     },
     "/api/v1/chat/attachments/{id}/content": {
@@ -900,7 +1008,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Chat"
+        ]
       }
     },
     "/api/v1/chat/attachments/{id}": {
@@ -920,7 +1031,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Chat"
+        ]
       }
     },
     "/api/v1/chat/messages/{id}/retry": {
@@ -947,7 +1061,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Chat"
+        ]
       }
     },
     "/api/v1/chat/turns/claim": {
@@ -958,7 +1075,10 @@
           "201": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "ChatTurns"
+        ]
       }
     },
     "/api/v1/chat/turns/{messageId}/attachments/{attachmentId}": {
@@ -986,7 +1106,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "ChatTurns"
+        ]
       }
     },
     "/api/v1/chat/turns/{messageId}/progress": {
@@ -1016,7 +1139,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "ChatTurns"
+        ]
       }
     },
     "/api/v1/chat/turns/{messageId}/complete": {
@@ -1053,7 +1179,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "ChatTurns"
+        ]
       }
     },
     "/api/v1/chat/turns/{messageId}/fail": {
@@ -1090,7 +1219,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "ChatTurns"
+        ]
       }
     },
     "/api/v1/chat/tools": {
@@ -1108,7 +1240,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "ChatTools"
+        ]
       }
     },
     "/api/v1/chat/tools/call": {
@@ -1136,7 +1271,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "ChatTools"
+        ]
       }
     },
     "/api/v1/contexts": {
@@ -1157,7 +1295,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Context"
+        ]
       },
       "post": {
         "operationId": "ContextController_create",
@@ -1183,7 +1324,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Context"
+        ]
       }
     },
     "/api/v1/contexts/{id}": {
@@ -1210,7 +1354,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Context"
+        ]
       },
       "patch": {
         "operationId": "ContextController_update",
@@ -1245,7 +1392,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Context"
+        ]
       },
       "delete": {
         "operationId": "ContextController_remove",
@@ -1263,7 +1413,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Context"
+        ]
       }
     },
     "/api/v1/storage": {
@@ -1293,11 +1446,11 @@
             "required": false,
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "outbound",
                 "result"
-              ],
-              "type": "string"
+              ]
             }
           }
         ],
@@ -1315,7 +1468,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Storage"
+        ]
       },
       "post": {
         "operationId": "StorageController_upload",
@@ -1341,7 +1497,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Storage"
+        ]
       }
     },
     "/api/v1/storage/{id}/download": {
@@ -1361,7 +1520,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Storage"
+        ]
       }
     },
     "/api/v1/storage/{id}": {
@@ -1381,7 +1543,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Storage"
+        ]
       }
     },
     "/api/v1/storage/{id}/peek": {
@@ -1401,7 +1566,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Storage"
+        ]
       }
     },
     "/api/v1/worker/jobs": {
@@ -1447,7 +1615,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       },
       "post": {
         "operationId": "WorkerController_create",
@@ -1473,7 +1644,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       },
       "delete": {
         "operationId": "WorkerController_clearFinished",
@@ -1493,7 +1667,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       }
     },
     "/api/v1/worker/jobs/claim": {
@@ -1514,7 +1691,10 @@
           "201": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       }
     },
     "/api/v1/worker/jobs/heartbeat": {
@@ -1535,7 +1715,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       }
     },
     "/api/v1/worker/jobs/usage": {
@@ -1556,7 +1739,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       }
     },
     "/api/v1/worker/jobs/history": {
@@ -1576,7 +1762,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       }
     },
     "/api/v1/worker/jobs/failure-summary": {
@@ -1603,7 +1792,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       }
     },
     "/api/v1/worker/jobs/{id}": {
@@ -1638,7 +1830,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       },
       "delete": {
         "operationId": "WorkerController_remove",
@@ -1656,7 +1851,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       }
     },
     "/api/v1/worker/jobs/{id}/cancel-state": {
@@ -1676,7 +1874,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       }
     },
     "/api/v1/worker/jobs/{id}/parcel": {
@@ -1696,7 +1897,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       }
     },
     "/api/v1/worker/jobs/{id}/result/download": {
@@ -1716,7 +1920,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       }
     },
     "/api/v1/worker/jobs/{id}/cancel": {
@@ -1753,7 +1960,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       }
     },
     "/api/v1/worker/jobs/{id}/extend": {
@@ -1790,7 +2000,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       }
     },
     "/api/v1/worker/jobs/{id}/start-now": {
@@ -1817,7 +2030,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       }
     },
     "/api/v1/worker/jobs/{id}/retry": {
@@ -1854,7 +2070,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       }
     },
     "/api/v1/worker/jobs/{id}/status": {
@@ -1891,7 +2110,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       }
     },
     "/api/v1/worker/jobs/{id}/questions": {
@@ -1921,7 +2143,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       }
     },
     "/api/v1/worker/jobs/{id}/logs": {
@@ -1951,7 +2176,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       }
     },
     "/api/v1/worker/jobs/{id}/result": {
@@ -1978,7 +2206,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       }
     },
     "/api/v1/worker/jobs/{id}/partial-result": {
@@ -1998,7 +2229,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Worker"
+        ]
       }
     },
     "/api/v1/worker/claude-credentials": {
@@ -2019,7 +2253,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "ClaudeCredentials"
+        ]
       },
       "post": {
         "operationId": "ClaudeCredentialsController_create",
@@ -2045,7 +2282,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "ClaudeCredentials"
+        ]
       }
     },
     "/api/v1/worker/claude-credentials/{id}": {
@@ -2082,7 +2322,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "ClaudeCredentials"
+        ]
       },
       "delete": {
         "operationId": "ClaudeCredentialsController_remove",
@@ -2100,7 +2343,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "ClaudeCredentials"
+        ]
       }
     },
     "/api/v1/worker/provider-credentials": {
@@ -2121,7 +2367,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "ProviderCredentials"
+        ]
       },
       "post": {
         "operationId": "ProviderCredentialsController_create",
@@ -2147,7 +2396,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "ProviderCredentials"
+        ]
       }
     },
     "/api/v1/worker/provider-credentials/{id}": {
@@ -2167,7 +2419,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "ProviderCredentials"
+        ]
       }
     },
     "/api/v1/worker/status": {
@@ -2185,7 +2440,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "WorkerStatus"
+        ]
       }
     },
     "/api/v1/workers": {
@@ -2206,7 +2464,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Workers"
+        ]
       },
       "post": {
         "operationId": "WorkersController_create",
@@ -2232,7 +2493,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Workers"
+        ]
       }
     },
     "/api/v1/workers/enroll": {
@@ -2260,7 +2524,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Workers"
+        ]
       }
     },
     "/api/v1/workers/me/config": {
@@ -2287,7 +2554,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Workers"
+        ]
       }
     },
     "/api/v1/workers/legacy/{name}": {
@@ -2307,7 +2577,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Workers"
+        ]
       }
     },
     "/api/v1/workers/{id}": {
@@ -2344,7 +2617,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Workers"
+        ]
       },
       "delete": {
         "operationId": "WorkersController_remove",
@@ -2369,7 +2645,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Workers"
+        ]
       }
     },
     "/api/v1/workers/{id}/enroll-code": {
@@ -2396,7 +2675,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Workers"
+        ]
       }
     },
     "/api/v1/workers/{id}/refresh-limits": {
@@ -2416,7 +2698,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Workers"
+        ]
       }
     },
     "/api/v1/questions": {
@@ -2425,7 +2710,7 @@
         "parameters": [
           {
             "name": "archived",
-            "required": true,
+            "required": false,
             "in": "query",
             "schema": {
               "type": "string"
@@ -2446,7 +2731,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Questions"
+        ]
       }
     },
     "/api/v1/questions/{id}": {
@@ -2483,7 +2771,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Questions"
+        ]
       },
       "delete": {
         "operationId": "QuestionsController_remove",
@@ -2501,7 +2792,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Questions"
+        ]
       }
     },
     "/api/v1/questions/cards/{taskKey}": {
@@ -2521,7 +2815,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Questions"
+        ]
       }
     },
     "/api/v1/questions/cards/{taskKey}/context": {
@@ -2541,7 +2838,10 @@
           "201": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Questions"
+        ]
       }
     },
     "/api/v1/vpn/status": {
@@ -2559,7 +2859,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Vpn"
+        ]
       }
     },
     "/api/v1/vpn/sync": {
@@ -2580,7 +2883,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Vpn"
+        ]
       }
     },
     "/api/v1/vpn/worker-secrets": {
@@ -2601,7 +2907,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Vpn"
+        ]
       }
     },
     "/api/v1/vpn/provision": {
@@ -2622,7 +2931,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Vpn"
+        ]
       }
     },
     "/api/v1/vpn/connections": {
@@ -2643,7 +2955,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "VpnConnections"
+        ]
       },
       "post": {
         "operationId": "VpnConnectionsController_create",
@@ -2669,7 +2984,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "VpnConnections"
+        ]
       }
     },
     "/api/v1/vpn/connections/{id}": {
@@ -2706,7 +3024,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "VpnConnections"
+        ]
       },
       "delete": {
         "operationId": "VpnConnectionsController_remove",
@@ -2724,7 +3045,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "VpnConnections"
+        ]
       }
     },
     "/api/v1/vpn/connections/{id}/activate": {
@@ -2744,7 +3068,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "VpnConnections"
+        ]
       }
     },
     "/api/v1/vpn/connections/{id}/status": {
@@ -2761,7 +3088,7 @@
           },
           {
             "name": "force",
-            "required": true,
+            "required": false,
             "in": "query",
             "schema": {
               "type": "string"
@@ -2779,7 +3106,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "VpnConnections"
+        ]
       }
     },
     "/api/v1/vpn/connections/{id}/connection-link": {
@@ -2799,7 +3129,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "VpnConnections"
+        ]
       }
     },
     "/api/v1/vpn/profiles": {
@@ -2820,7 +3153,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "VpnProfiles"
+        ]
       },
       "post": {
         "operationId": "VpnProfilesController_create",
@@ -2846,7 +3182,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "VpnProfiles"
+        ]
       }
     },
     "/api/v1/vpn/profiles/{id}": {
@@ -2883,7 +3222,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "VpnProfiles"
+        ]
       },
       "delete": {
         "operationId": "VpnProfilesController_revoke",
@@ -2901,7 +3243,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "VpnProfiles"
+        ]
       }
     },
     "/api/v1/vpn/profiles/{id}/entry": {
@@ -2921,7 +3266,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "VpnProfiles"
+        ]
       }
     },
     "/api/v1/vpn/profile/{token}": {
@@ -2948,7 +3296,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "VpnProfile"
+        ]
       }
     },
     "/api/v1/boards/agent/metrics": {
@@ -2969,7 +3320,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "BoardsAgent"
+        ]
       }
     },
     "/api/v1/boards/agent/nas": {
@@ -2990,7 +3344,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "BoardsAgent"
+        ]
       }
     },
     "/api/v1/boards/agent/restore-drill": {
@@ -3011,7 +3368,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "BoardsAgent"
+        ]
       }
     },
     "/api/v1/boards/agent/cloud": {
@@ -3032,7 +3392,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "BoardsAgent"
+        ]
       }
     },
     "/api/v1/boards/agent/ups": {
@@ -3053,7 +3416,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "BoardsAgent"
+        ]
       }
     },
     "/api/v1/boards/agent/router": {
@@ -3074,7 +3440,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "BoardsAgent"
+        ]
       }
     },
     "/api/v1/boards/agent/router/reboots/{id}/result": {
@@ -3104,7 +3473,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "BoardsAgent"
+        ]
       }
     },
     "/api/v1/boards/agent/report": {
@@ -3125,7 +3497,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "BoardsAgent"
+        ]
       }
     },
     "/api/v1/boards/agent/pending": {
@@ -3145,7 +3520,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "BoardsAgent"
+        ]
       }
     },
     "/api/v1/boards/agent/updates/{id}/result": {
@@ -3175,7 +3553,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "BoardsAgent"
+        ]
       }
     },
     "/api/v1/boards": {
@@ -3196,7 +3577,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Boards"
+        ]
       }
     },
     "/api/v1/boards/drift": {
@@ -3214,7 +3598,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Boards"
+        ]
       }
     },
     "/api/v1/boards/auto-update": {
@@ -3232,7 +3619,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Boards"
+        ]
       },
       "put": {
         "operationId": "BoardsController_saveAutoUpdate",
@@ -3258,7 +3648,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Boards"
+        ]
       }
     },
     "/api/v1/boards/{host}/updates": {
@@ -3278,7 +3671,10 @@
           "201": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Boards"
+        ]
       }
     },
     "/api/v1/boards/{host}/worker-update": {
@@ -3298,7 +3694,10 @@
           "201": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Boards"
+        ]
       }
     },
     "/api/v1/boards/{host}/worker-update/cancel": {
@@ -3318,7 +3717,10 @@
           "201": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Boards"
+        ]
       }
     },
     "/api/v1/boards/{host}/updates/cancel": {
@@ -3338,7 +3740,10 @@
           "201": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Boards"
+        ]
       }
     },
     "/api/v1/dashboard/nodes": {
@@ -3356,7 +3761,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Dashboard"
+        ]
       }
     },
     "/api/v1/dashboard/deploys": {
@@ -3377,7 +3785,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Dashboard"
+        ]
       }
     },
     "/api/v1/dashboard/board-metrics": {
@@ -3407,7 +3818,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Dashboard"
+        ]
       }
     },
     "/api/v1/dashboard/nas": {
@@ -3428,7 +3842,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Dashboard"
+        ]
       }
     },
     "/api/v1/dashboard/restore-drill": {
@@ -3446,7 +3863,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Dashboard"
+        ]
       }
     },
     "/api/v1/dashboard/cloud": {
@@ -3467,7 +3887,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Dashboard"
+        ]
       }
     },
     "/api/v1/dashboard/ups": {
@@ -3488,7 +3911,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Dashboard"
+        ]
       }
     },
     "/api/v1/dashboard/router": {
@@ -3509,7 +3935,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Dashboard"
+        ]
       }
     },
     "/api/v1/dashboard/backups": {
@@ -3527,7 +3956,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Dashboard"
+        ]
       }
     },
     "/api/v1/dashboard/github-connection": {
@@ -3545,7 +3977,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Dashboard"
+        ]
       },
       "put": {
         "operationId": "DashboardController_saveGithubConnection",
@@ -3571,7 +4006,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Dashboard"
+        ]
       }
     },
     "/api/v1/dashboard/github-connection/check": {
@@ -3599,7 +4037,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Dashboard"
+        ]
       }
     },
     "/api/v1/improve/status": {
@@ -3610,7 +4051,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/issues": {
@@ -3619,7 +4063,7 @@
         "parameters": [
           {
             "name": "label",
-            "required": true,
+            "required": false,
             "in": "query",
             "schema": {
               "type": "string"
@@ -3627,7 +4071,7 @@
           },
           {
             "name": "all",
-            "required": true,
+            "required": false,
             "in": "query",
             "schema": {
               "type": "string"
@@ -3635,7 +4079,7 @@
           },
           {
             "name": "fresh",
-            "required": true,
+            "required": false,
             "in": "query",
             "schema": {
               "type": "string"
@@ -3646,7 +4090,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       },
       "post": {
         "operationId": "ImproveController_createIssue",
@@ -3665,7 +4112,10 @@
           "201": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/quality": {
@@ -3692,7 +4142,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/quality/model-cards": {
@@ -3719,7 +4172,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/quality/refresh": {
@@ -3737,7 +4193,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/runs": {
@@ -3767,7 +4226,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       },
       "post": {
         "operationId": "ImproveController_startRun",
@@ -3793,7 +4255,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/runs/{id}": {
@@ -3820,7 +4285,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/prs/{number}/review": {
@@ -3840,7 +4308,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/knowledge": {
@@ -3868,7 +4339,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/pr-fix": {
@@ -3896,7 +4370,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/pr-merge": {
@@ -3917,7 +4394,10 @@
           "201": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/runs/{id}/continue": {
@@ -3944,7 +4424,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/runs/{id}/plan/approve": {
@@ -3971,7 +4454,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/runs/{id}/plan/reject": {
@@ -3998,7 +4484,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/runs/{id}/cancel": {
@@ -4025,7 +4514,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/runs/{id}/retry-publish": {
@@ -4052,7 +4544,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/analysis": {
@@ -4080,7 +4575,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/runs/batch": {
@@ -4101,7 +4599,10 @@
           "201": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/runs/{id}/start-items": {
@@ -4138,7 +4639,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/runs/{id}/items/{index}/decline": {
@@ -4183,7 +4687,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       },
       "delete": {
         "operationId": "ImproveController_restoreItem",
@@ -4216,7 +4723,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/runs/{id}/create-issues": {
@@ -4253,7 +4763,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/schedules": {
@@ -4274,7 +4787,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       },
       "post": {
         "operationId": "ImproveController_createSchedule",
@@ -4300,7 +4816,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/schedules/{id}": {
@@ -4337,7 +4856,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       },
       "delete": {
         "operationId": "ImproveController_deleteSchedule",
@@ -4355,7 +4877,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/schedules/{id}/run": {
@@ -4375,7 +4900,10 @@
           "201": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/improve/settings": {
@@ -4386,7 +4914,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       },
       "put": {
         "operationId": "ImproveController_saveSettings",
@@ -4405,7 +4936,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Improve"
+        ]
       }
     },
     "/api/v1/clients/heartbeat": {
@@ -4426,7 +4960,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Clients"
+        ]
       }
     },
     "/api/v1/clients/events": {
@@ -4447,7 +4984,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Clients"
+        ]
       }
     },
     "/api/v1/loop/control": {
@@ -4465,7 +5005,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "LoopControl"
+        ]
       }
     },
     "/api/v1/loop/control/pause": {
@@ -4493,7 +5036,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "LoopControl"
+        ]
       }
     },
     "/api/v1/loop/control/resume": {
@@ -4511,7 +5057,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "LoopControl"
+        ]
       }
     },
     "/api/v1/loop/deploys": {
@@ -4539,7 +5088,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "LoopDeploy"
+        ]
       }
     },
     "/api/v1/router/settings": {
@@ -4557,7 +5109,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Router"
+        ]
       },
       "put": {
         "operationId": "RouterController_save",
@@ -4583,7 +5138,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Router"
+        ]
       }
     },
     "/api/v1/router/preview": {
@@ -4611,7 +5169,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Router"
+        ]
       }
     },
     "/api/v1/lab/projects": {
@@ -4632,7 +5193,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Lab"
+        ]
       },
       "post": {
         "operationId": "LabController_createProject",
@@ -4658,7 +5222,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Lab"
+        ]
       }
     },
     "/api/v1/lab/projects/{id}": {
@@ -4695,7 +5262,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Lab"
+        ]
       },
       "delete": {
         "operationId": "LabController_removeProject",
@@ -4713,7 +5283,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Lab"
+        ]
       }
     },
     "/api/v1/lab/projects/{id}/check": {
@@ -4740,7 +5313,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Lab"
+        ]
       }
     },
     "/api/v1/lab/projects/{id}/issues": {
@@ -4770,7 +5346,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Lab"
+        ]
       }
     },
     "/api/v1/lab/projects/{id}/knowledge": {
@@ -4797,7 +5376,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Lab"
+        ]
       }
     },
     "/api/v1/lab/projects/{id}/knowledge/reindex": {
@@ -4832,7 +5414,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Lab"
+        ]
       }
     },
     "/api/v1/lab/projects/{id}/knowledge/ask": {
@@ -4872,7 +5457,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Lab"
+        ]
       }
     },
     "/api/v1/lab/schedules": {
@@ -4893,7 +5481,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Lab"
+        ]
       },
       "post": {
         "operationId": "LabController_createSchedule",
@@ -4919,7 +5510,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Lab"
+        ]
       }
     },
     "/api/v1/lab/schedules/{id}": {
@@ -4956,7 +5550,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Lab"
+        ]
       },
       "delete": {
         "operationId": "LabController_removeSchedule",
@@ -4974,7 +5571,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Lab"
+        ]
       }
     },
     "/api/v1/lab/schedules/{id}/run": {
@@ -4994,7 +5594,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Lab"
+        ]
       }
     },
     "/api/v1/lab/runs": {
@@ -5026,7 +5629,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Lab"
+        ]
       },
       "post": {
         "operationId": "LabController_startRun",
@@ -5052,7 +5658,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Lab"
+        ]
       }
     },
     "/api/v1/lab/runs/refresh-prs": {
@@ -5070,7 +5679,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Lab"
+        ]
       }
     },
     "/api/v1/lab/runs/{id}/cancel": {
@@ -5097,7 +5709,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Lab"
+        ]
       }
     },
     "/api/v1/lab/runs/{id}/retry-publish": {
@@ -5124,7 +5739,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Lab"
+        ]
       }
     },
     "/api/v1/lab/digests": {
@@ -5145,7 +5763,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "LabDigest"
+        ]
       },
       "post": {
         "operationId": "LabDigestController_start",
@@ -5171,7 +5792,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "LabDigest"
+        ]
       }
     },
     "/api/v1/lab/digests/settings": {
@@ -5189,7 +5813,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "LabDigest"
+        ]
       },
       "put": {
         "operationId": "LabDigestController_saveSettings",
@@ -5215,7 +5842,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "LabDigest"
+        ]
       }
     },
     "/api/v1/lab/digests/preview": {
@@ -5227,7 +5857,6 @@
             "required": true,
             "in": "query",
             "schema": {
-              "pattern": "WEEK",
               "type": "string"
             }
           },
@@ -5251,7 +5880,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "LabDigest"
+        ]
       }
     },
     "/api/v1/lab/digests/{id}": {
@@ -5278,7 +5910,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "LabDigest"
+        ]
       },
       "patch": {
         "operationId": "LabDigestController_update",
@@ -5313,7 +5948,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "LabDigest"
+        ]
       },
       "delete": {
         "operationId": "LabDigestController_remove",
@@ -5331,7 +5969,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "LabDigest"
+        ]
       }
     },
     "/api/v1/lab/digests/{id}/exported": {
@@ -5358,7 +5999,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "LabDigest"
+        ]
       }
     },
     "/api/v1/lab/digests/{id}/send": {
@@ -5385,7 +6029,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "LabDigest"
+        ]
       }
     },
     "/api/v1/secrets": {
@@ -5406,7 +6053,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Secrets"
+        ]
       },
       "post": {
         "operationId": "SecretsController_create",
@@ -5432,7 +6082,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Secrets"
+        ]
       }
     },
     "/api/v1/secrets/export": {
@@ -5450,7 +6103,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Secrets"
+        ]
       }
     },
     "/api/v1/secrets/{id}": {
@@ -5487,7 +6143,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Secrets"
+        ]
       },
       "delete": {
         "operationId": "SecretsController_remove",
@@ -5505,7 +6164,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Secrets"
+        ]
       }
     },
     "/api/v1/secrets/{id}/value": {
@@ -5525,7 +6187,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Secrets"
+        ]
       }
     },
     "/api/v1/rotation": {
@@ -5543,7 +6208,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Rotation"
+        ]
       }
     },
     "/api/v1/rotation/{key}/rotated": {
@@ -5573,7 +6241,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Rotation"
+        ]
       }
     },
     "/api/v1/boards/agent/key-check": {
@@ -5594,7 +6265,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "RotationAgent"
+        ]
       }
     },
     "/api/v1/logs": {
@@ -5606,12 +6280,12 @@
             "required": false,
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "info",
                 "warn",
                 "error"
-              ],
-              "type": "string"
+              ]
             }
           },
           {
@@ -5636,14 +6310,14 @@
             "required": false,
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "http",
                 "job",
                 "loop",
                 "integration",
                 "system"
-              ],
-              "type": "string"
+              ]
             }
           },
           {
@@ -5681,7 +6355,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Logs"
+        ]
       }
     },
     "/api/v1/logs/summary": {
@@ -5693,12 +6370,12 @@
             "required": false,
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "info",
                 "warn",
                 "error"
-              ],
-              "type": "string"
+              ]
             }
           },
           {
@@ -5723,14 +6400,14 @@
             "required": false,
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "http",
                 "job",
                 "loop",
                 "integration",
                 "system"
-              ],
-              "type": "string"
+              ]
             }
           },
           {
@@ -5765,7 +6442,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Logs"
+        ]
       }
     },
     "/api/v1/logs/export": {
@@ -5777,12 +6457,12 @@
             "required": false,
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "info",
                 "warn",
                 "error"
-              ],
-              "type": "string"
+              ]
             }
           },
           {
@@ -5807,14 +6487,14 @@
             "required": false,
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "http",
                 "job",
                 "loop",
                 "integration",
                 "system"
-              ],
-              "type": "string"
+              ]
             }
           },
           {
@@ -5842,7 +6522,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Logs"
+        ]
       }
     },
     "/api/v1/security/events": {
@@ -5863,7 +6546,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Security"
+        ]
       }
     },
     "/api/v1/security/summary": {
@@ -5874,7 +6560,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Security"
+        ]
       }
     },
     "/api/v1/boards/agent/channels": {
@@ -5895,7 +6584,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "LinksAgent"
+        ]
       }
     },
     "/api/v1/boards/agent/links": {
@@ -5916,7 +6608,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "LinksAgent"
+        ]
       }
     },
     "/api/v1/dashboard/channels": {
@@ -5934,7 +6629,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "LinksDashboard"
+        ]
       }
     },
     "/api/v1/worker/links": {
@@ -5955,25 +6653,30 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "LinksWorker"
+        ]
       }
     },
     "/api/v1/oauth/providers": {
       "get": {
         "operationId": "OauthController_providers",
-        "summary": "Sign-in providers configured on this deployment",
         "parameters": [],
         "responses": {
           "200": {
             "description": ""
           }
-        }
+        },
+        "summary": "Sign-in providers configured on this deployment",
+        "tags": [
+          "Oauth"
+        ]
       }
     },
     "/api/v1/oauth/{provider}/link": {
       "post": {
         "operationId": "OauthController_startLink",
-        "summary": "Start connecting a sign-in method to this account",
         "parameters": [
           {
             "name": "provider",
@@ -5988,7 +6691,11 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "summary": "Start connecting a sign-in method to this account",
+        "tags": [
+          "Oauth"
+        ]
       }
     },
     "/api/v1/oauth/yandex": {
@@ -5999,7 +6706,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Oauth"
+        ]
       }
     },
     "/api/v1/oauth/yandex/redirect": {
@@ -6010,7 +6720,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Oauth"
+        ]
       }
     },
     "/api/v1/oauth/github": {
@@ -6021,7 +6734,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Oauth"
+        ]
       }
     },
     "/api/v1/oauth/github/redirect": {
@@ -6032,7 +6748,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Oauth"
+        ]
       }
     },
     "/api/v1/promo/overview": {
@@ -6050,7 +6769,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       }
     },
     "/api/v1/promo/landing/stats": {
@@ -6059,7 +6781,7 @@
         "parameters": [
           {
             "name": "days",
-            "required": true,
+            "required": false,
             "in": "query",
             "schema": {
               "type": "string"
@@ -6077,7 +6799,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       }
     },
     "/api/v1/promo/posts": {
@@ -6086,7 +6811,7 @@
         "parameters": [
           {
             "name": "channel",
-            "required": true,
+            "required": false,
             "in": "query",
             "schema": {
               "type": "string"
@@ -6094,7 +6819,7 @@
           },
           {
             "name": "status",
-            "required": true,
+            "required": false,
             "in": "query",
             "schema": {
               "type": "string"
@@ -6115,7 +6840,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       },
       "post": {
         "operationId": "PromoController_createPost",
@@ -6141,7 +6869,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       }
     },
     "/api/v1/promo/posts/{id}": {
@@ -6168,7 +6899,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       },
       "patch": {
         "operationId": "PromoController_updatePost",
@@ -6203,7 +6937,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       },
       "delete": {
         "operationId": "PromoController_removePost",
@@ -6221,7 +6958,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       }
     },
     "/api/v1/promo/posts/{id}/approve": {
@@ -6248,7 +6988,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       }
     },
     "/api/v1/promo/posts/{id}/unapprove": {
@@ -6275,7 +7018,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       }
     },
     "/api/v1/promo/posts/{id}/published": {
@@ -6312,7 +7058,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       }
     },
     "/api/v1/promo/posts/{id}/publish-now": {
@@ -6339,7 +7088,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       }
     },
     "/api/v1/promo/posts/{id}/test": {
@@ -6359,7 +7111,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       }
     },
     "/api/v1/promo/telegram": {
@@ -6377,7 +7132,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       }
     },
     "/api/v1/promo/telegram/targets/{role}": {
@@ -6389,11 +7147,11 @@
             "required": true,
             "in": "path",
             "schema": {
+              "type": "string",
               "enum": [
                 "news",
                 "discussion"
-              ],
-              "type": "string"
+              ]
             }
           }
         ],
@@ -6418,7 +7176,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       },
       "delete": {
         "operationId": "PromoController_unbindTarget",
@@ -6428,11 +7189,11 @@
             "required": true,
             "in": "path",
             "schema": {
+              "type": "string",
               "enum": [
                 "news",
                 "discussion"
-              ],
-              "type": "string"
+              ]
             }
           }
         ],
@@ -6440,7 +7201,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       }
     },
     "/api/v1/promo/assets": {
@@ -6461,7 +7225,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       },
       "post": {
         "operationId": "PromoController_uploadAsset",
@@ -6477,7 +7244,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       }
     },
     "/api/v1/promo/assets/{id}/content": {
@@ -6497,7 +7267,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       }
     },
     "/api/v1/promo/assets/{id}": {
@@ -6517,7 +7290,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       }
     },
     "/api/v1/promo/landing": {
@@ -6535,7 +7311,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       }
     },
     "/api/v1/promo/landing/releases": {
@@ -6553,7 +7332,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       }
     },
     "/api/v1/promo/landing/releases/{id}/activate": {
@@ -6580,7 +7362,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       }
     },
     "/api/v1/promo/landing/releases/{id}": {
@@ -6600,7 +7385,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Promo"
+        ]
       }
     },
     "/api/v1/promo/hit": {
@@ -6628,7 +7416,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "PromoHit"
+        ]
       }
     },
     "/api/v1/purge": {
@@ -6649,7 +7440,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Purge"
+        ]
       },
       "post": {
         "operationId": "PurgeController_create",
@@ -6675,7 +7469,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Purge"
+        ]
       }
     },
     "/api/v1/purge/draft/text": {
@@ -6686,7 +7483,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Purge"
+        ]
       },
       "put": {
         "operationId": "PurgeController_saveDraft",
@@ -6705,7 +7505,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Purge"
+        ]
       }
     },
     "/api/v1/purge/{id}": {
@@ -6742,7 +7545,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Purge"
+        ]
       },
       "delete": {
         "operationId": "PurgeController_remove",
@@ -6760,7 +7566,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Purge"
+        ]
       }
     },
     "/api/v1/inbox": {
@@ -6781,7 +7590,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Inbox"
+        ]
       }
     },
     "/api/v1/usage/report": {
@@ -6808,7 +7620,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Usage"
+        ]
       }
     },
     "/api/v1/reports-release/info": {
@@ -6826,7 +7641,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "ReportsRelease"
+        ]
       }
     },
     "/api/v1/reports-release/installed": {
@@ -6844,7 +7662,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "ReportsRelease"
+        ]
       }
     },
     "/api/v1/reports-release/download": {
@@ -6855,7 +7676,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "ReportsRelease"
+        ]
       }
     },
     "/api/v1/reports-settings": {
@@ -6873,7 +7697,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "ReportsSettings"
+        ]
       },
       "put": {
         "operationId": "ReportsSettingsController_upsert",
@@ -6899,7 +7726,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "ReportsSettings"
+        ]
       },
       "delete": {
         "operationId": "ReportsSettingsController_remove",
@@ -6908,7 +7738,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "ReportsSettings"
+        ]
       }
     },
     "/api/v1/reports-settings/payload": {
@@ -6919,7 +7752,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "ReportsSettings"
+        ]
       }
     },
     "/api/v1/tasks/board": {
@@ -6937,7 +7773,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Tasks"
+        ]
       }
     },
     "/api/v1/tasks/archive": {
@@ -6958,7 +7797,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Tasks"
+        ]
       }
     },
     "/api/v1/tasks/columns": {
@@ -6979,7 +7821,10 @@
           "201": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Tasks"
+        ]
       }
     },
     "/api/v1/tasks/columns/{id}": {
@@ -7009,7 +7854,10 @@
           "200": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Tasks"
+        ]
       },
       "delete": {
         "operationId": "TasksController_deleteColumn",
@@ -7027,7 +7875,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Tasks"
+        ]
       }
     },
     "/api/v1/tasks/cards": {
@@ -7055,7 +7906,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Tasks"
+        ]
       }
     },
     "/api/v1/tasks/cards/{id}": {
@@ -7092,7 +7946,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Tasks"
+        ]
       },
       "delete": {
         "operationId": "TasksController_deleteCard",
@@ -7110,7 +7967,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Tasks"
+        ]
       }
     },
     "/api/v1/tasks/cards/{id}/move": {
@@ -7147,7 +8007,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Tasks"
+        ]
       }
     },
     "/api/v1/time/day-offs": {
@@ -7177,7 +8040,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Time"
+        ]
       },
       "post": {
         "operationId": "TimeController_create",
@@ -7203,7 +8069,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Time"
+        ]
       }
     },
     "/api/v1/time/day-offs/{id}": {
@@ -7223,7 +8092,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Time"
+        ]
       }
     },
     "/api/v1/time/reports": {
@@ -7261,7 +8133,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Time"
+        ]
       },
       "delete": {
         "operationId": "TimeController_deleteReports",
@@ -7287,7 +8162,10 @@
           "204": {
             "description": ""
           }
-        }
+        },
+        "tags": [
+          "Time"
+        ]
       }
     },
     "/api/v1/time/reports/import": {
@@ -7305,7 +8183,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Time"
+        ]
       }
     },
     "/api/v1/time/export/day-offs": {
@@ -7332,7 +8213,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "TimeExport"
+        ]
       }
     },
     "/api/v1/time/import/day-offs": {
@@ -7360,7 +8244,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "TimeImport"
+        ]
       }
     },
     "/api/v1/time/import/reports": {
@@ -7388,7 +8275,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "TimeImport"
+        ]
       }
     },
     "/api/v1/vpn/bridge-tunnel": {
@@ -7406,7 +8296,10 @@
               }
             }
           }
-        }
+        },
+        "tags": [
+          "Tunnel"
+        ]
       }
     }
   },
@@ -7500,6 +8393,7 @@
           },
           "expiresInDays": {
             "type": "number",
+            "nullable": true,
             "enum": [
               30,
               90,
@@ -7524,8 +8418,13 @@
             "type": "string"
           },
           "scope": {
-            "type": "object",
-            "nullable": true
+            "nullable": true,
+            "enum": [
+              "boards",
+              "readonly",
+              "reports-sync"
+            ],
+            "type": "string"
           },
           "token": {
             "type": "string"
@@ -7563,8 +8462,13 @@
             "type": "string"
           },
           "scope": {
-            "type": "object",
-            "nullable": true
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "boards",
+              "readonly",
+              "reports-sync"
+            ]
           },
           "createdAt": {
             "format": "date-time",
@@ -7737,7 +8641,7 @@
         "properties": {
           "quietHours": {
             "type": "string",
-            "pattern": "/^(off|\\d{1,2}:\\d{2}-\\d{1,2}:\\d{2})$/i"
+            "pattern": "^(off|\\d{1,2}:\\d{2}-\\d{1,2}:\\d{2})$"
           },
           "timezone": {
             "type": "string",
@@ -8086,11 +8990,11 @@
         "type": "object",
         "properties": {
           "kind": {
-            "type": "string",
             "enum": [
               "improve",
               "lab"
-            ]
+            ],
+            "type": "string"
           },
           "id": {
             "type": "number"
@@ -8488,7 +9392,7 @@
           "resultPublicKey": {
             "type": "string",
             "maxLength": 4000,
-            "pattern": "/-----BEGIN [A-Z ]*PUBLIC KEY-----/"
+            "pattern": "-----BEGIN [A-Z ]*PUBLIC KEY-----"
           }
         },
         "required": [
@@ -8504,10 +9408,14 @@
             "maxLength": 255
           },
           "unavailableCapabilities": {
-            "type": "string",
-            "enum": [
-              "fusion"
-            ]
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "string",
+              "enum": [
+                "fusion"
+              ]
+            }
           }
         }
       },
@@ -8726,7 +9634,7 @@
           "token": {
             "type": "string",
             "maxLength": 2000,
-            "pattern": "/^[\\x21-\\x7E]+$/"
+            "pattern": "^[\\x21-\\x7E]+$"
           }
         },
         "required": [
@@ -8740,7 +9648,7 @@
           "token": {
             "type": "string",
             "maxLength": 2000,
-            "pattern": "/^[\\x21-\\x7E]+$/"
+            "pattern": "^[\\x21-\\x7E]+$"
           }
         },
         "required": [
@@ -8754,7 +9662,13 @@
             "type": "number"
           },
           "provider": {
-            "type": "object"
+            "enum": [
+              "gpt",
+              "deepseek",
+              "qwen",
+              "custom"
+            ],
+            "type": "string"
           },
           "name": {
             "type": "string"
@@ -8771,10 +9685,20 @@
             "nullable": true
           },
           "route": {
-            "type": "object"
+            "enum": [
+              "auto",
+              "vpn",
+              "direct"
+            ],
+            "type": "string"
           },
           "authScheme": {
-            "type": "object"
+            "enum": [
+              "none",
+              "api-key",
+              "bearer"
+            ],
+            "type": "string"
           },
           "extraHeaderNames": {
             "type": "array",
@@ -8859,7 +9783,7 @@
           "baseUrl": {
             "type": "string",
             "maxLength": 500,
-            "pattern": "/^https?:\\/\\/\\S+$/"
+            "pattern": "^https?:\\/\\/\\S+$"
           },
           "model": {
             "type": "string",
@@ -8882,7 +9806,10 @@
             ]
           },
           "extraHeaders": {
-            "type": "object"
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
           },
           "timeoutSec": {
             "type": "number",
@@ -8910,6 +9837,8 @@
             "maxLength": 32
           },
           "allowedWorkerIds": {
+            "uniqueItems": true,
+            "maxItems": 100,
             "type": "array",
             "items": {
               "type": "number"
@@ -8979,13 +9908,13 @@
             }
           },
           "vpnSource": {
-            "type": "string",
             "enum": [
               "active",
               "link",
               "connection",
               "none"
-            ]
+            ],
+            "type": "string"
           },
           "capabilities": {
             "type": "array",
@@ -9009,10 +9938,21 @@
             "type": "string"
           },
           "kind": {
-            "type": "object"
+            "enum": [
+              "legacy",
+              "managed"
+            ],
+            "type": "string"
           },
           "state": {
-            "type": "object"
+            "enum": [
+              "pending",
+              "offline",
+              "idle",
+              "busy",
+              "paused"
+            ],
+            "type": "string"
           },
           "enabled": {
             "type": "boolean"
@@ -9127,6 +10067,7 @@
         "properties": {
           "models": {
             "nullable": true,
+            "minItems": 1,
             "type": "array",
             "items": {
               "type": "string",
@@ -9152,13 +10093,13 @@
             "maxLength": 4000
           },
           "vpnSource": {
-            "type": "string",
             "enum": [
               "active",
               "link",
               "connection",
               "none"
-            ]
+            ],
+            "type": "string"
           },
           "vpnConnectionId": {
             "type": "number",
@@ -9167,9 +10108,7 @@
           },
           "capabilities": {
             "type": "array",
-            "enum": [
-              "fusion"
-            ],
+            "uniqueItems": true,
             "items": {
               "type": "string",
               "enum": [
@@ -9180,7 +10119,7 @@
           "name": {
             "type": "string",
             "maxLength": 100,
-            "pattern": "/^[\\p{L}\\p{N}][\\p{L}\\p{N} ._-]*$/u"
+            "pattern": "^[\\p{L}\\p{N}][\\p{L}\\p{N} ._-]*$"
           },
           "pollIntervalSec": {
             "type": "number",
@@ -9196,7 +10135,7 @@
             "type": "string",
             "nullable": true,
             "maxLength": 500,
-            "pattern": "/^(https?:\\/\\/\\S+)?$/"
+            "pattern": "^(https?:\\/\\/\\S+)?$"
           },
           "chatEnabled": {
             "type": "boolean"
@@ -9353,10 +10292,12 @@
             "type": "object",
             "properties": {
               "claudeToken": {
-                "required": true,
                 "type": "string"
               }
-            }
+            },
+            "required": [
+              "claudeToken"
+            ]
           }
         },
         "required": [
@@ -9382,6 +10323,7 @@
         "properties": {
           "models": {
             "nullable": true,
+            "minItems": 1,
             "type": "array",
             "items": {
               "type": "string",
@@ -9407,13 +10349,13 @@
             "maxLength": 4000
           },
           "vpnSource": {
-            "type": "string",
             "enum": [
               "active",
               "link",
               "connection",
               "none"
-            ]
+            ],
+            "type": "string"
           },
           "vpnConnectionId": {
             "type": "number",
@@ -9422,9 +10364,7 @@
           },
           "capabilities": {
             "type": "array",
-            "enum": [
-              "fusion"
-            ],
+            "uniqueItems": true,
             "items": {
               "type": "string",
               "enum": [
@@ -9435,7 +10375,7 @@
           "name": {
             "type": "string",
             "maxLength": 100,
-            "pattern": "/^[\\p{L}\\p{N}][\\p{L}\\p{N} ._-]*$/u"
+            "pattern": "^[\\p{L}\\p{N}][\\p{L}\\p{N} ._-]*$"
           },
           "enabled": {
             "type": "boolean"
@@ -9454,7 +10394,7 @@
             "type": "string",
             "nullable": true,
             "maxLength": 500,
-            "pattern": "/^(https?:\\/\\/\\S+)?$/"
+            "pattern": "^(https?:\\/\\/\\S+)?$"
           },
           "chatEnabled": {
             "type": "boolean"
@@ -9636,7 +10576,11 @@
             "type": "string"
           },
           "kind": {
-            "type": "object"
+            "enum": [
+              "panel",
+              "subscription"
+            ],
+            "type": "string"
           },
           "isActive": {
             "type": "boolean"
@@ -9668,11 +10612,13 @@
           },
           "subscriptionUrl": {
             "type": "string",
-            "maxLength": 2048
+            "maxLength": 2048,
+            "format": "uri"
           },
           "panelUrl": {
             "type": "string",
-            "maxLength": 255
+            "maxLength": 255,
+            "format": "uri"
           },
           "panelApiToken": {
             "type": "string",
@@ -9681,7 +10627,7 @@
           "serverAddress": {
             "type": "string",
             "maxLength": 255,
-            "pattern": "/^(?:[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|[0-9A-Fa-f:]+)$/"
+            "pattern": "^(?:[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|[0-9A-Fa-f:]+)$"
           }
         },
         "required": [
@@ -9706,7 +10652,12 @@
             "type": "string"
           },
           "audience": {
-            "type": "object"
+            "enum": [
+              "phone",
+              "laptop",
+              "server"
+            ],
+            "type": "string"
           },
           "tokenPrefix": {
             "type": "string"
@@ -9767,7 +10718,12 @@
             "type": "string"
           },
           "audience": {
-            "type": "object"
+            "enum": [
+              "phone",
+              "laptop",
+              "server"
+            ],
+            "type": "string"
           },
           "tokenPrefix": {
             "type": "string"
@@ -9821,8 +10777,7 @@
         "type": "object",
         "properties": {
           "host": {
-            "type": "string",
-            "pattern": "HOST_PATTERN"
+            "type": "string"
           },
           "socTempC": {
             "type": "number",
@@ -9976,7 +10931,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "pattern": "/^[a-z0-9]{2,16}$/"
+            "pattern": "^[a-z0-9]{2,16}$"
           },
           "model": {
             "type": "string",
@@ -10026,8 +10981,7 @@
         "type": "object",
         "properties": {
           "host": {
-            "type": "string",
-            "pattern": "HOST_PATTERN"
+            "type": "string"
           },
           "uptimeSec": {
             "type": "number",
@@ -10047,6 +11001,7 @@
             "$ref": "#/components/schemas/NasVolumeDto"
           },
           "disks": {
+            "maxItems": 8,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/NasDiskDto"
@@ -10066,8 +11021,7 @@
         "type": "object",
         "properties": {
           "host": {
-            "type": "string",
-            "pattern": "HOST_PATTERN"
+            "type": "string"
           },
           "ok": {
             "type": "boolean"
@@ -10097,6 +11051,9 @@
           },
           "counts": {
             "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
             "nullable": true
           },
           "lastMigration": {
@@ -10184,6 +11141,7 @@
           },
           "health": {
             "type": "string",
+            "nullable": true,
             "enum": [
               "healthy",
               "unhealthy",
@@ -10251,7 +11209,7 @@
         "properties": {
           "site": {
             "type": "string",
-            "pattern": "/^[a-z0-9_-]{1,32}$/"
+            "pattern": "^[a-z0-9_-]{1,32}$"
           },
           "epoch": {
             "type": "number",
@@ -10321,8 +11279,7 @@
         "type": "object",
         "properties": {
           "host": {
-            "type": "string",
-            "pattern": "HOST_PATTERN"
+            "type": "string"
           },
           "uptimeSec": {
             "type": "number",
@@ -10347,12 +11304,14 @@
             "$ref": "#/components/schemas/CloudDiskDto"
           },
           "services": {
+            "maxItems": 60,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CloudServiceDto"
             }
           },
           "probes": {
+            "maxItems": 30,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CloudProbeDto"
@@ -10360,6 +11319,7 @@
           },
           "leader": {
             "nullable": true,
+            "type": "object",
             "allOf": [
               {
                 "$ref": "#/components/schemas/CloudLeaderDto"
@@ -10368,6 +11328,7 @@
           },
           "replication": {
             "nullable": true,
+            "type": "object",
             "allOf": [
               {
                 "$ref": "#/components/schemas/CloudReplicationDto"
@@ -10375,18 +11336,21 @@
             ]
           },
           "backups": {
+            "maxItems": 20,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CloudBackupDto"
             }
           },
           "certs": {
+            "maxItems": 20,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CloudCertDto"
             }
           },
           "exposedPorts": {
+            "maxItems": 20,
             "type": "array",
             "items": {
               "type": "number",
@@ -10414,12 +11378,11 @@
         "type": "object",
         "properties": {
           "host": {
-            "type": "string",
-            "pattern": "HOST_PATTERN"
+            "type": "string"
           },
           "status": {
             "type": "string",
-            "pattern": "/^[A-Z ]{1,40}$/"
+            "pattern": "^[A-Z ]{1,40}$"
           },
           "model": {
             "type": "string",
@@ -10477,8 +11440,7 @@
         "type": "object",
         "properties": {
           "host": {
-            "type": "string",
-            "pattern": "HOST_PATTERN"
+            "type": "string"
           },
           "reachable": {
             "type": "boolean"
@@ -10570,13 +11532,11 @@
         "properties": {
           "installed": {
             "type": "string",
-            "maxLength": 300,
-            "pattern": "INSTALLED_PATH_PATTERN"
+            "maxLength": 300
           },
           "repoPath": {
             "type": "string",
-            "maxLength": 300,
-            "pattern": "REPO_PATH_PATTERN"
+            "maxLength": 300
           },
           "status": {
             "type": "string",
@@ -10607,8 +11567,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "WORKER_CONTAINER_PATTERN"
+            "type": "string"
           },
           "image": {
             "type": "string",
@@ -10630,8 +11589,7 @@
             "type": "boolean"
           },
           "digest": {
-            "type": "string",
-            "pattern": "DIGEST_PATTERN"
+            "type": "string"
           }
         },
         "required": [
@@ -10669,6 +11627,7 @@
             "type": "boolean"
           },
           "workers": {
+            "maxItems": 8,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/BoardWorkerDto"
@@ -10678,8 +11637,7 @@
             "type": "boolean"
           },
           "workerImageLatest": {
-            "type": "string",
-            "pattern": "DIGEST_PATTERN"
+            "type": "string"
           }
         }
       },
@@ -10687,18 +11645,17 @@
         "type": "object",
         "properties": {
           "host": {
-            "type": "string",
-            "pattern": "HOST_PATTERN"
+            "type": "string"
           },
           "mainSha": {
-            "type": "string",
-            "pattern": "SHA_PATTERN"
+            "type": "string"
           },
           "agentVersion": {
             "type": "string",
             "maxLength": 32
           },
           "scripts": {
+            "maxItems": 100,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ReportedScriptDto"
@@ -10809,7 +11766,12 @@
             "type": "number"
           },
           "kind": {
-            "type": "object"
+            "enum": [
+              "analysis",
+              "issue",
+              "repair"
+            ],
+            "type": "string"
           },
           "issueNumber": {
             "type": "number",
@@ -10826,7 +11788,15 @@
             "nullable": true
           },
           "trigger": {
-            "type": "object"
+            "enum": [
+              "manual",
+              "chat",
+              "schedule",
+              "ci",
+              "conflict",
+              "escalation"
+            ],
+            "type": "string"
           },
           "scheduleId": {
             "type": "number",
@@ -10891,17 +11861,19 @@
             "type": "object",
             "properties": {
               "sha": {
-                "required": true,
                 "type": "string"
               },
               "actions": {
-                "required": true,
                 "type": "array",
                 "items": {
                   "type": "string"
                 }
               }
-            }
+            },
+            "required": [
+              "sha",
+              "actions"
+            ]
           },
           "contextId": {
             "type": "number",
@@ -10919,8 +11891,12 @@
             "nullable": true
           },
           "failureCause": {
-            "type": "object",
-            "nullable": true
+            "nullable": true,
+            "enum": [
+              "task",
+              "task-handled"
+            ],
+            "type": "string"
           },
           "finishedAt": {
             "format": "date-time",
@@ -11068,6 +12044,7 @@
             "type": "string"
           },
           "categories": {
+            "uniqueItems": true,
             "type": "array",
             "items": {
               "type": "string"
@@ -11093,6 +12070,7 @@
             "minimum": 1
           },
           "issueNumbers": {
+            "uniqueItems": true,
             "type": "array",
             "items": {
               "type": "number",
@@ -11135,14 +12113,14 @@
         "type": "object",
         "properties": {
           "reason": {
-            "type": "string",
             "enum": [
               "too-small",
               "wrong",
               "duplicate",
               "not-now",
               "already-done"
-            ]
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -11190,7 +12168,11 @@
             }
           },
           "kind": {
-            "type": "object"
+            "enum": [
+              "issues",
+              "analysis"
+            ],
+            "type": "string"
           },
           "categories": {
             "type": "string",
@@ -11273,6 +12255,8 @@
         "properties": {
           "weekdays": {
             "nullable": true,
+            "uniqueItems": true,
+            "maxItems": 7,
             "type": "array",
             "items": {
               "type": "number",
@@ -11316,16 +12300,17 @@
           },
           "label": {
             "type": "string",
-            "pattern": "/^[\\w.\\- ]{1,64}$/"
+            "pattern": "^[\\w.\\- ]{1,64}$"
           },
           "kind": {
-            "type": "string",
             "enum": [
               "issues",
               "analysis"
-            ]
+            ],
+            "type": "string"
           },
           "categories": {
+            "uniqueItems": true,
             "type": "array",
             "items": {
               "type": "string"
@@ -11504,9 +12489,13 @@
         "type": "object",
         "properties": {
           "tierModels": {
-            "type": "object"
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
           },
           "rules": {
+            "maxItems": 20,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RouterRuleDto"
@@ -11635,7 +12624,11 @@
             "type": "string"
           },
           "executor": {
-            "type": "object"
+            "enum": [
+              "any",
+              "fusion"
+            ],
+            "type": "string"
           },
           "task": {
             "type": "string"
@@ -11696,6 +12689,8 @@
         "properties": {
           "weekdays": {
             "nullable": true,
+            "uniqueItems": true,
+            "maxItems": 7,
             "type": "array",
             "items": {
               "type": "number",
@@ -11712,11 +12707,11 @@
             "minimum": 1
           },
           "executor": {
-            "type": "string",
             "enum": [
               "any",
               "fusion"
-            ]
+            ],
+            "type": "string"
           },
           "projectId": {
             "type": "number",
@@ -11782,7 +12777,11 @@
             "nullable": true
           },
           "trigger": {
-            "type": "object"
+            "enum": [
+              "manual",
+              "schedule"
+            ],
+            "type": "string"
           },
           "title": {
             "type": "string"
@@ -11798,7 +12797,11 @@
             "nullable": true
           },
           "executor": {
-            "type": "object"
+            "enum": [
+              "any",
+              "fusion"
+            ],
+            "type": "string"
           },
           "status": {
             "enum": [
@@ -11920,11 +12923,11 @@
             "minimum": 1
           },
           "executor": {
-            "type": "string",
             "enum": [
               "any",
               "fusion"
-            ]
+            ],
+            "type": "string"
           },
           "followUpOf": {
             "type": "number",
@@ -12100,8 +13103,7 @@
         "type": "object",
         "properties": {
           "weekStart": {
-            "type": "string",
-            "pattern": "WEEK"
+            "type": "string"
           },
           "includePrivate": {
             "type": "boolean"
@@ -12182,12 +13184,12 @@
           "name": {
             "type": "string",
             "maxLength": 255,
-            "pattern": "/^[A-Za-z_][A-Za-z0-9_]*$/"
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
           },
           "value": {
             "type": "string",
             "maxLength": 64000,
-            "pattern": "/^[^\\r\\n]*$/"
+            "pattern": "^[^\\r\\n]*$"
           },
           "description": {
             "type": "string",
@@ -12220,7 +13222,7 @@
         "properties": {
           "label": {
             "type": "string",
-            "pattern": "/^[A-Za-z0-9][A-Za-z0-9._ -]{0,39}$/"
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._ -]{0,39}$"
           },
           "ok": {
             "type": "boolean"
@@ -12245,10 +13247,22 @@
         "type": "object",
         "properties": {
           "level": {
-            "type": "object"
+            "type": "string",
+            "enum": [
+              "info",
+              "warn",
+              "error"
+            ]
           },
           "source": {
-            "type": "object"
+            "type": "string",
+            "enum": [
+              "http",
+              "job",
+              "loop",
+              "integration",
+              "system"
+            ]
           },
           "event": {
             "type": "string"
@@ -12291,10 +13305,34 @@
             "nullable": true
           },
           "kind": {
-            "type": "object"
+            "type": "string",
+            "enum": [
+              "burst",
+              "login",
+              "login.new_device",
+              "login.denied",
+              "login.emergency",
+              "session.revoked",
+              "key.created",
+              "key.rotated",
+              "key.revoked",
+              "key.rejected",
+              "key.new_ip",
+              "action",
+              "stepup.enabled",
+              "stepup.disabled",
+              "stepup.failed",
+              "stepup.locked",
+              "stepup.recovery_used"
+            ]
           },
           "severity": {
-            "type": "object"
+            "type": "string",
+            "enum": [
+              "info",
+              "notice",
+              "alert"
+            ]
           },
           "ip": {
             "type": "string",
@@ -12347,7 +13385,7 @@
           "key": {
             "type": "string",
             "maxLength": 255,
-            "pattern": "/^[A-Za-z0-9.:[\\]_-]{1,200}:\\d{1,5}$/"
+            "pattern": "^[A-Za-z0-9.:[\\]_-]{1,200}:\\d{1,5}$"
           },
           "result": {
             "type": "string",
@@ -12388,10 +13426,10 @@
         "type": "object",
         "properties": {
           "vantage": {
-            "type": "string",
-            "pattern": "HOST_PATTERN"
+            "type": "string"
           },
           "results": {
+            "maxItems": 60,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/LinkProbeResultDto"
@@ -12408,7 +13446,7 @@
         "properties": {
           "key": {
             "type": "string",
-            "pattern": "/^e2e:[a-z0-9_-]{1,40}$/"
+            "pattern": "^e2e:[a-z0-9_-]{1,40}$"
           },
           "result": {
             "type": "string",
@@ -12443,6 +13481,7 @@
         "type": "object",
         "properties": {
           "results": {
+            "maxItems": 10,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/E2eResultDto"
@@ -12460,7 +13499,12 @@
             "type": "number"
           },
           "channel": {
-            "type": "object"
+            "enum": [
+              "telegram",
+              "youtube",
+              "instagram"
+            ],
+            "type": "string"
           },
           "title": {
             "type": "string"
@@ -12478,7 +13522,11 @@
             }
           },
           "mode": {
-            "type": "object"
+            "enum": [
+              "auto",
+              "reminder"
+            ],
+            "type": "string"
           },
           "scheduledAt": {
             "format": "date-time",
@@ -12486,7 +13534,15 @@
             "nullable": true
           },
           "status": {
-            "type": "object"
+            "enum": [
+              "failed",
+              "draft",
+              "publishing",
+              "approved",
+              "published",
+              "reminded"
+            ],
+            "type": "string"
           },
           "externalUrl": {
             "type": "string",
@@ -12568,6 +13624,7 @@
             "maxLength": 10000
           },
           "assetIds": {
+            "maxItems": 10,
             "type": "array",
             "items": {
               "type": "number"
@@ -12590,7 +13647,7 @@
           "utmCampaign": {
             "type": "string",
             "nullable": true,
-            "pattern": "/^[A-Za-z0-9_-]{1,64}$/"
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
           }
         },
         "required": [
@@ -12607,7 +13664,8 @@
         "properties": {
           "externalUrl": {
             "type": "string",
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           }
         }
       },
@@ -12923,7 +13981,7 @@
         "properties": {
           "date": {
             "type": "string",
-            "pattern": "/^\\d{4}-\\d{2}-\\d{2}$/"
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           },
           "type": {
             "type": "string",
@@ -13040,24 +14098,28 @@
             "maximum": 2100
           },
           "holidays": {
+            "maxItems": 400,
             "type": "array",
             "items": {
               "type": "string"
             }
           },
           "shortDays": {
+            "maxItems": 400,
             "type": "array",
             "items": {
               "type": "string"
             }
           },
           "offDays": {
+            "maxItems": 400,
             "type": "array",
             "items": {
               "type": "string"
             }
           },
           "badDays": {
+            "maxItems": 400,
             "type": "array",
             "items": {
               "type": "string"
@@ -13125,6 +14187,7 @@
             "maximum": 12
           },
           "entries": {
+            "minItems": 1,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ImportReportEntryDto"

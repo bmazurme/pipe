@@ -3921,14 +3921,15 @@ export interface components {
             name: string;
             /** @enum {string} */
             scope?: "boards" | "readonly" | "reports-sync";
-            /** @enum {number} */
-            expiresInDays?: 30 | 90 | 365;
+            /** @enum {number|null} */
+            expiresInDays?: 30 | 90 | 365 | null;
         };
         CreatedApiKeyResponseDto: {
             id: number;
             name: string;
             prefix: string;
-            scope: Record<string, never> | null;
+            /** @enum {string|null} */
+            scope: "boards" | "readonly" | "reports-sync" | null;
             token: string;
             /** Format: date-time */
             expiresAt: string | null;
@@ -3939,7 +3940,8 @@ export interface components {
             id: number;
             name: string;
             prefix: string;
-            scope: Record<string, never> | null;
+            /** @enum {string|null} */
+            scope: "boards" | "readonly" | "reports-sync" | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -4183,8 +4185,7 @@ export interface components {
         };
         ClaimJobDto: {
             workerName?: string;
-            /** @enum {string} */
-            unavailableCapabilities?: "fusion";
+            unavailableCapabilities?: "fusion"[];
         };
         HeartbeatDto: {
             workerName: string;
@@ -4256,13 +4257,16 @@ export interface components {
         };
         ProviderCredentialResponseDto: {
             id: number;
-            provider: Record<string, never>;
+            /** @enum {string} */
+            provider: "gpt" | "deepseek" | "qwen" | "custom";
             name: string;
             keyHint: string;
             baseUrl: string | null;
             model: string | null;
-            route: Record<string, never>;
-            authScheme: Record<string, never>;
+            /** @enum {string} */
+            route: "auto" | "vpn" | "direct";
+            /** @enum {string} */
+            authScheme: "none" | "api-key" | "bearer";
             extraHeaderNames: string[];
             timeoutSec: number | null;
             supportsTools: boolean;
@@ -4285,7 +4289,9 @@ export interface components {
             route?: "auto" | "vpn" | "direct";
             /** @enum {string} */
             authScheme?: "bearer" | "api-key" | "none";
-            extraHeaders?: Record<string, never>;
+            extraHeaders?: {
+                [key: string]: string;
+            };
             timeoutSec?: number;
             supportsTools?: boolean;
             stream?: boolean;
@@ -4314,8 +4320,10 @@ export interface components {
             } | null;
             id: number | null;
             name: string;
-            kind: Record<string, never>;
-            state: Record<string, never>;
+            /** @enum {string} */
+            kind: "legacy" | "managed";
+            /** @enum {string} */
+            state: "pending" | "offline" | "idle" | "busy" | "paused";
             enabled: boolean;
             /** Format: date-time */
             lastSeenAt: string | null;
@@ -4348,8 +4356,7 @@ export interface components {
             /** @enum {string} */
             vpnSource?: "active" | "link" | "connection" | "none";
             vpnConnectionId?: number | null;
-            /** @enum {array} */
-            capabilities?: "fusion";
+            capabilities?: "fusion"[];
             name: string;
             pollIntervalSec?: number;
             jobTimeoutSec?: number;
@@ -4391,7 +4398,7 @@ export interface components {
             /** Format: date-time */
             limitsRefreshRequestedAt: string | null;
             limitProbe: {
-                claudeToken?: string;
+                claudeToken: string;
             };
         };
         UpdateWorkerDto: {
@@ -4401,8 +4408,7 @@ export interface components {
             /** @enum {string} */
             vpnSource?: "active" | "link" | "connection" | "none";
             vpnConnectionId?: number | null;
-            /** @enum {array} */
-            capabilities?: "fusion";
+            capabilities?: "fusion"[];
             name?: string;
             enabled?: boolean;
             pollIntervalSec?: number;
@@ -4456,7 +4462,8 @@ export interface components {
             id: number;
             name: string;
             serverAddress: string;
-            kind: Record<string, never>;
+            /** @enum {string} */
+            kind: "panel" | "subscription";
             isActive: boolean;
             standby: boolean;
             /** Format: date-time */
@@ -4464,7 +4471,9 @@ export interface components {
         };
         CreateVpnConnectionDto: {
             name: string;
+            /** Format: uri */
             subscriptionUrl?: string;
+            /** Format: uri */
             panelUrl?: string;
             panelApiToken?: string;
             serverAddress?: string;
@@ -4475,7 +4484,8 @@ export interface components {
         VpnProfileResponseDto: {
             id: number;
             label: string;
-            audience: Record<string, never>;
+            /** @enum {string} */
+            audience: "phone" | "laptop" | "server";
             tokenPrefix: string;
             /** Format: date-time */
             createdAt: string;
@@ -4492,7 +4502,8 @@ export interface components {
         CreatedVpnProfileDto: {
             id: number;
             label: string;
-            audience: Record<string, never>;
+            /** @enum {string} */
+            audience: "phone" | "laptop" | "server";
             tokenPrefix: string;
             /** Format: date-time */
             createdAt: string;
@@ -4565,7 +4576,9 @@ export interface components {
             restoreSeconds?: number | null;
             tables?: number | null;
             rows?: number | null;
-            counts?: Record<string, never> | null;
+            counts?: {
+                [key: string]: number;
+            } | null;
             lastMigration?: string | null;
             error?: string | null;
         };
@@ -4583,8 +4596,8 @@ export interface components {
             name: string;
             desired: number;
             running: number;
-            /** @enum {string} */
-            health?: "healthy" | "unhealthy" | "starting" | "none";
+            /** @enum {string|null} */
+            health?: "healthy" | "unhealthy" | "starting" | "none" | null;
             restarts24h?: number | null;
             memMb?: number | null;
             critical: boolean;
@@ -4719,12 +4732,14 @@ export interface components {
         };
         ImproveRun: {
             userId: number;
-            kind: Record<string, never>;
+            /** @enum {string} */
+            kind: "analysis" | "issue" | "repair";
             issueNumber: number | null;
             issueTitle: string;
             model: string;
             routing: Record<string, never> | null;
-            trigger: Record<string, never>;
+            /** @enum {string} */
+            trigger: "manual" | "chat" | "schedule" | "ci" | "conflict" | "escalation";
             scheduleId: number | null;
             /** @enum {string} */
             status: "preparing" | "queued" | "running" | "publishing" | "pr_open" | "no_changes" | "failed" | "cancelled" | "analyzed" | "pr_updated" | "clarifying" | "awaiting_answer" | "planning" | "awaiting_plan";
@@ -4738,14 +4753,15 @@ export interface components {
             note: string | null;
             error: string | null;
             ciHandled: {
-                sha?: string;
-                actions?: string[];
+                sha: string;
+                actions: string[];
             };
             contextId: number | null;
             plan: Record<string, never> | null;
             gateRetries: number;
             escalatedFromRunId: number | null;
-            failureCause: Record<string, never> | null;
+            /** @enum {string|null} */
+            failureCause: "task" | "task-handled" | null;
             /** Format: date-time */
             finishedAt: string | null;
             id: number;
@@ -4806,7 +4822,8 @@ export interface components {
             minute: number;
             timezone: string;
             weekdays: number[] | null;
-            kind: Record<string, never>;
+            /** @enum {string} */
+            kind: "issues" | "analysis";
             categories: string | null;
             autoCreateIssues: boolean;
             autoStartIssues: boolean;
@@ -4880,7 +4897,9 @@ export interface components {
             enabled: boolean;
         };
         RouterSettingsDto: {
-            tierModels: Record<string, never>;
+            tierModels: {
+                [key: string]: string;
+            };
             rules: components["schemas"]["RouterRuleDto"][];
         };
         RouterPreviewDto: {
@@ -4913,7 +4932,8 @@ export interface components {
             weekdays: number[] | null;
             onlyOnNewCommits: boolean;
             model: string;
-            executor: Record<string, never>;
+            /** @enum {string} */
+            executor: "any" | "fusion";
             task: string;
             contextId: number | null;
             lastRunOn: string | null;
@@ -4946,12 +4966,14 @@ export interface components {
             projectId: number | null;
             repo: string;
             scheduleId: number | null;
-            trigger: Record<string, never>;
+            /** @enum {string} */
+            trigger: "manual" | "schedule";
             title: string;
             task: string;
             model: string;
             routing: Record<string, never> | null;
-            executor: Record<string, never>;
+            /** @enum {string} */
+            executor: "any" | "fusion";
             /** @enum {string} */
             status: "preparing" | "queued" | "running" | "publishing" | "pr_open" | "pr_merged" | "pr_closed" | "issue_open" | "no_changes" | "failed" | "cancelled";
             jobId: number | null;
@@ -5059,8 +5081,10 @@ export interface components {
             error?: string | null;
         };
         AppLog: {
-            level: Record<string, never>;
-            source: Record<string, never>;
+            /** @enum {string} */
+            level: "info" | "warn" | "error";
+            /** @enum {string} */
+            source: "http" | "job" | "loop" | "integration" | "system";
             event: string;
             message: string;
             meta: string | null;
@@ -5072,8 +5096,10 @@ export interface components {
         };
         SecurityEvent: {
             userId: number | null;
-            kind: Record<string, never>;
-            severity: Record<string, never>;
+            /** @enum {string} */
+            kind: "burst" | "login" | "login.new_device" | "login.denied" | "login.emergency" | "session.revoked" | "key.created" | "key.rotated" | "key.revoked" | "key.rejected" | "key.new_ip" | "action" | "stepup.enabled" | "stepup.disabled" | "stepup.failed" | "stepup.locked" | "stepup.recovery_used";
+            /** @enum {string} */
+            severity: "info" | "notice" | "alert";
             ip: string | null;
             userAgent: string | null;
             subject: string | null;
@@ -5109,15 +5135,18 @@ export interface components {
         };
         PromoPostResponseDto: {
             id: number;
-            channel: Record<string, never>;
+            /** @enum {string} */
+            channel: "telegram" | "youtube" | "instagram";
             title: string;
             textRu: string;
             textEn: string;
             assetIds: number[];
-            mode: Record<string, never>;
+            /** @enum {string} */
+            mode: "auto" | "reminder";
             /** Format: date-time */
             scheduledAt: string | null;
-            status: Record<string, never>;
+            /** @enum {string} */
+            status: "failed" | "draft" | "publishing" | "approved" | "published" | "reminded";
             externalUrl: string | null;
             error: string | null;
             /** Format: date-time */
@@ -5146,6 +5175,7 @@ export interface components {
         };
         UpdatePromoPostDto: Record<string, never>;
         MarkPublishedDto: {
+            /** Format: uri */
             externalUrl?: string;
         };
         BindTargetDto: {
@@ -5598,7 +5628,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                provider: string;
+                provider: "yandex" | "github";
             };
             cookie?: never;
         };
@@ -5617,7 +5647,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                provider: string;
+                provider: "yandex" | "github";
             };
             cookie?: never;
         };
@@ -5636,7 +5666,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                provider: string;
+                provider: "yandex" | "github";
             };
             cookie?: never;
         };
@@ -5994,8 +6024,8 @@ export interface operations {
     };
     ChatController_listMessages: {
         parameters: {
-            query: {
-                updatedAfter: string;
+            query?: {
+                updatedAfter?: string;
             };
             header?: never;
             path: {
@@ -7313,8 +7343,8 @@ export interface operations {
     };
     QuestionsController_list: {
         parameters: {
-            query: {
-                archived: string;
+            query?: {
+                archived?: string;
             };
             header?: never;
             path?: never;
@@ -7603,8 +7633,8 @@ export interface operations {
     };
     VpnConnectionsController_getStatus: {
         parameters: {
-            query: {
-                force: string;
+            query?: {
+                force?: string;
             };
             header?: never;
             path: {
@@ -8394,10 +8424,10 @@ export interface operations {
     };
     ImproveController_issues: {
         parameters: {
-            query: {
-                label: string;
-                all: string;
-                fresh: string;
+            query?: {
+                label?: string;
+                all?: string;
+                fresh?: string;
             };
             header?: never;
             path?: never;
@@ -10352,8 +10382,8 @@ export interface operations {
     };
     PromoController_landingStats: {
         parameters: {
-            query: {
-                days: string;
+            query?: {
+                days?: string;
             };
             header?: never;
             path?: never;
@@ -10373,9 +10403,9 @@ export interface operations {
     };
     PromoController_listPosts: {
         parameters: {
-            query: {
-                channel: string;
-                status: string;
+            query?: {
+                channel?: string;
+                status?: string;
             };
             header?: never;
             path?: never;
