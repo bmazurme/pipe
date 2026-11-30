@@ -15,6 +15,7 @@ import {
 } from '../../../store/api';
 import { describeError } from '../../../utils/describe-error';
 import { MAX_ATTACHMENTS, toAttachments, type Attachment } from './attachments';
+import { leakBlockDetails } from './leak-block';
 import { ScreenshotAttachments } from './screenshot-attachments';
 
 import style from '../subscription.module.css';
@@ -41,6 +42,10 @@ function IssueStepper({ issue }: { issue: SubscriptionIssueType }) {
   // on confirm so what was reviewed is exactly what gets pushed.
   const [reviewDraft, setReviewDraft] = useState<SubscriptionDraftType | null>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  // What the push was stopped for (the leak check), kept in the review panel instead of a toast that disappears. While it is set the
+  // button says «Всё равно отправить»: pressing it again is the person's word that it is a false alarm. Anything edited afterwards
+  // drops it, so the confirmation is only ever for what was actually looked at.
+  const [leakBlock, setLeakBlock] = useState<string | null>(null);
 
   const currentIndex = issue.subscription ? STEP_ORDER.indexOf(issue.subscription.step) : -1;
   const nextIndex = currentIndex + 1;
@@ -96,6 +101,7 @@ function IssueStepper({ issue }: { issue: SubscriptionIssueType }) {
   const closeReview = () => {
     attachments.forEach((item) => item.previewUrl && URL.revokeObjectURL(item.previewUrl));
     setAttachments([]);
+    setLeakBlock(null);
     setReviewDraft(null);
   };
 
@@ -121,12 +127,23 @@ function IssueStepper({ issue }: { issue: SubscriptionIssueType }) {
           projectId: reviewDraft.projectId,
           title: reviewDraft.title,
           description: reviewDraft.description,
+          ...(leakBlock !== null ? { confirmLeaks: true } : {}),
           ...(attachments.length > 0 ? { attachments: attachments.map(({ name, base64 }) => ({ name, base64 })) } : {}),
         },
       }).unwrap();
       closeReview();
       toaster.add({ name: `subscription-${issue.iid}-ok`, theme: 'success', title: 'Посылка отправлена в bridge', autoHiding: 3000 });
     } catch (error) {
+      const message = describeError(error);
+      const blocked = leakBlockDetails(message);
+
+      // Stopped by the leak check: show what it found next to the button and let the person confirm, instead of a toast.
+      if (blocked !== null) {
+        setLeakBlock(blocked);
+
+        return;
+      }
+
       toaster.add({
         name: `subscription-${issue.iid}-error`,
         theme: 'danger',
@@ -244,13 +261,17 @@ function IssueStepper({ issue }: { issue: SubscriptionIssueType }) {
             <TextInput
               label="Заголовок"
               value={reviewDraft.title}
-              onUpdate={(title) => setReviewDraft((prev) => (prev ? { ...prev, title } : prev))}
+              onUpdate={(title) => {
+                setLeakBlock(null);
+                setReviewDraft((prev) => (prev ? { ...prev, title } : prev));
+              }}
             />
             <textarea
               className={style.templateBody}
               value={reviewDraft.description}
               onChange={(event) => {
                 const description = event.target.value;
+                setLeakBlock(null);
                 setReviewDraft((prev) => (prev ? { ...prev, description } : prev));
               }}
             />
@@ -282,12 +303,36 @@ function IssueStepper({ issue }: { issue: SubscriptionIssueType }) {
             />
           )}
 
-          <ScreenshotAttachments value={attachments} onChange={setAttachments} disabled={isPushing} />
+          {leakBlock !== null && (
+            <Alert
+              theme="danger"
+              view="filled"
+              title="Отправка остановлена: проверка на утечки что-то нашла"
+              message={(
+                <>
+                  {leakBlock ? <div className={style.leakDetails}>{leakBlock}</div> : null}
+                  <div>
+                    Найдите это место и проверьте значение. Если это не секрет (подстановка вроде <code>{'${TOKEN}'}</code>, пример, тестовая строка) —
+                    нажмите «Всё равно отправить». Если настоящий — добавьте его в словарь (Purge) и отправьте заново.
+                  </div>
+                </>
+              )}
+            />
+          )}
+
+          <ScreenshotAttachments
+            value={attachments}
+            onChange={(next) => {
+              setLeakBlock(null);
+              setAttachments(next);
+            }}
+            disabled={isPushing}
+          />
 
           <div className={style.reviewActions}>
-            <Button view="action" size="m" onClick={handleConfirmPush} loading={isPushing}>
+            <Button view={leakBlock !== null ? 'outlined-danger' : 'action'} size="m" onClick={handleConfirmPush} loading={isPushing}>
               <Icon data={ArrowUpFromLine} size={16} />
-              Подтвердить и отправить
+              {leakBlock !== null ? 'Всё равно отправить' : 'Подтвердить и отправить'}
             </Button>
             <Button view="outlined" size="m" onClick={closeReview} disabled={isPushing}>
               Отмена

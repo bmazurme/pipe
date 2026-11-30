@@ -68,6 +68,15 @@ describe('maskCredentials', () => {
   });
 });
 
+describe('scanForCredentials: password in a URL', () => {
+  it('shows the address without the password, so the person can tell a variable from a value', () => {
+    const [hit] = scanForCredentials([{ source: 'ci.sh', content: 'git clone https://oauth2:${CI_JOB_TOKEN}@gitlab.example/g/r.git' }]);
+
+    assert.deepEqual(hit, { source: 'ci.sh', line: 1, label: 'пароль в адресе', preview: 'https://oauth2:***@' });
+    assert.ok(!JSON.stringify(hit).includes('CI_JOB_TOKEN'));
+  });
+});
+
 describe('scanForCredentials', () => {
   it('says in which text and on which line each credential is, without the value', () => {
     const hits = scanForCredentials([

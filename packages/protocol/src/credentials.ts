@@ -11,6 +11,8 @@ export interface CredentialPattern {
   pattern: RegExp;
 }
 
+const URL_PASSWORD_LABEL = 'пароль в адресе';
+
 export const CREDENTIAL_PATTERNS: CredentialPattern[] = [
   { label: 'ключ Anthropic / OpenAI', pattern: /\b(?:sk-ant-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{16,})\b/g },
   { label: 'токен GitHub', pattern: /\b(?:ghp_|gho_|ghs_|github_pat_)[A-Za-z0-9_]{16,}\b/g },
@@ -20,7 +22,7 @@ export const CREDENTIAL_PATTERNS: CredentialPattern[] = [
   { label: 'JWT', pattern: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g },
   { label: 'заголовок Bearer', pattern: /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}/g },
   { label: 'приватный ключ', pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g },
-  { label: 'пароль в адресе', pattern: /\b[a-z][a-z0-9+.-]{0,20}:\/\/[^\s/@:]{1,100}:[^\s/@]{3,200}@/gi },
+  { label: URL_PASSWORD_LABEL, pattern: /\b[a-z][a-z0-9+.-]{0,20}:\/\/[^\s/@:]{1,100}:[^\s/@]{3,200}@/gi },
 ];
 
 export interface CredentialFinding {
@@ -29,7 +31,10 @@ export interface CredentialFinding {
   preview: string;
 }
 
-const preview = (value: string): string => `${value.slice(0, 4)}***`;
+// A key shows its first characters; a password in a URL would show only «http», which says nothing, so it shows the address
+// without the password: `postgres://user:***@`.
+const preview = (value: string, label: string): string =>
+  label === URL_PASSWORD_LABEL ? `${value.slice(0, value.indexOf(':', value.indexOf('//') + 2) + 1)}***@` : `${value.slice(0, 4)}***`;
 
 /** Every credential-shaped value in `text`, each reported once. */
 export function findCredentials(text: string): CredentialFinding[] {
@@ -40,7 +45,7 @@ export function findCredentials(text: string): CredentialFinding[] {
     for (const match of text.matchAll(pattern)) {
       if (seen.has(match[0])) continue;
       seen.add(match[0]);
-      found.push({ label, preview: preview(match[0]) });
+      found.push({ label, preview: preview(match[0], label) });
     }
   }
 
@@ -72,7 +77,7 @@ export function scanForCredentials(targets: Array<{ source: string; content: str
         // matchAll always sets index.
         const line = content.slice(0, match.index as number).split('\n').length;
 
-        hits.push({ source, line, label, preview: preview(match[0]) });
+        hits.push({ source, line, label, preview: preview(match[0], label) });
       }
     }
   }
