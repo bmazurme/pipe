@@ -73,16 +73,23 @@ export function sortReportRows(report: RowData[], { field, direction }: ExportSo
     });
 }
 
-// What stands at the start of a task's name in the file: the issue number (as the name is built) or the creation date.
-export type ExportIdentifier = 'number' | 'created';
+// What stands at the start of a task's name in the file: the issue number (as the name is built), the creation date, or the date with the number after it in brackets.
+export type ExportIdentifier = 'number' | 'created' | 'created-number';
 
 export const defaultExportIdentifier: ExportIdentifier = 'number';
 
-// With the date chosen, the file shows it (YYYYMMDDHHMMSS) where the issue number stood in the name.
+// With the date chosen, the file shows it (YYYYMMDDHHMMSS) where the issue number stood in the name; `created-number` keeps the number as well,
+// in brackets right after the date: `20241103090000 (1029) crm Название.`. A row with no creation date keeps its name as it is.
 export function exportedName(item: RowData, identifier: ExportIdentifier): string {
-  if (identifier !== 'created' || item.created === '') return item.name;
+  if (identifier === 'number' || item.created === '') return item.name;
 
-  return /^\s*\d+/.test(item.name) ? item.name.replace(/^\s*\d+/, item.created) : `${item.created} ${item.name}`;
+  const number = /^\s*(\d+)/.exec(item.name)?.[1];
+
+  if (identifier === 'created-number') {
+    return number ? item.name.replace(/^\s*\d+/, `${item.created} (${number})`) : `${item.created} ${item.name}`;
+  }
+
+  return number ? item.name.replace(/^\s*\d+/, item.created) : `${item.created} ${item.name}`;
 }
 
 type ExportReportParams = {
