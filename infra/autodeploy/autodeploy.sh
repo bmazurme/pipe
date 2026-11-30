@@ -25,11 +25,17 @@
 # everything a person merged. The decision is made once per release and kept (STATE_DIR/soak.txt). GitHub not answering never holds a release back:
 # the soak is a safety margin, not a gate that could lock a release out. `autodeploy.sh now` skips it for that pass; SOAK_MINUTES=0 turns it off.
 #
+# Signatures (S9): publish-images.yml signs every image keyless with cosign (the GitHub identity of THAT workflow on main). Before a release is deployed the
+# board verifies all three `stable` digests against that identity — VERIFY_SIGNATURES: `warn` (the default: a failed check is said once per release and the
+# release goes out anyway), `enforce` (a release whose images do not verify is NOT deployed, and it is retried on every pass — it is not «failed», nothing was
+# changed), `off`. Needs `cosign` on the board (install-cosign.sh pins v3.1.5, the version CI signs with). `VERIFY_SIGNATURES=warn autodeploy.sh now` is the way
+# round it for one pass when Sigstore is down and a fix must go out. A release that is already running is never re-checked.
+#
 # Database migrations run forward with the new backend and are NOT rolled back: keep them additive (a new column is
 # harmless to the old code; a dropped one is not).
 #
 # Settings (/etc/pipe-autodeploy.env, read by the unit): OWNER, REPO, API_URL, BRIDGE_DIR, STATE_DIR,
-# MAX_WAIT_SECONDS, SOAK_MINUTES, NOTIFY_CMD (run with the message as $1: deployed / rolled back), BRIDGE_API_KEY (optional: the owner's boards-only key,
+# MAX_WAIT_SECONDS, SOAK_MINUTES, VERIFY_SIGNATURES (off|warn|enforce), NOTIFY_CMD (run with the message as $1: deployed / rolled back), BRIDGE_API_KEY (optional: the owner's boards-only key,
 # the same one the board agent uses - with it every release's outcome is reported to bridge, which stops the automation when a release is
 # rolled back and tells the owner which pull requests were in it; without it nothing is reported).
 #
@@ -43,6 +49,10 @@ BRIDGE_DIR="${BRIDGE_DIR:-$HOME/bridge-pi}"
 STATE_DIR="${STATE_DIR:-$HOME/.pipe/autodeploy}"
 MAX_WAIT_SECONDS="${MAX_WAIT_SECONDS:-420}"
 SOAK_MINUTES="${SOAK_MINUTES:-30}"
+VERIFY_SIGNATURES="${VERIFY_SIGNATURES:-warn}"
+SIGN_IDENTITY="${SIGN_IDENTITY:-https://github.com/$OWNER/$REPO/.github/workflows/publish-images.yml@refs/heads/main}"
+SIGN_ISSUER="${SIGN_ISSUER:-https://token.actions.githubusercontent.com}"
+VERIFY_TIMEOUT_SECONDS="${VERIFY_TIMEOUT_SECONDS:-90}"
 IMAGES=(pipe-bridge-backend pipe-bridge-frontend pipe-worker)
 SERVICES_FILE_GLOB=(bridge-pi.yml worker-pi.yml worker-managed-pi.yml Caddyfile)
 
@@ -96,6 +106,19 @@ registry_digest() { # image → the digest of its `stable` index, or nothing
     -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
     "https://ghcr.io/v2/$OWNER/$image/manifests/stable" \
     | tr -d '\r' | awk -F': ' 'tolower($1)=="docker-content-digest"{print $2}'
+}
+
+# S9: do the three digests carry the signature CI made? Succeeds quietly; otherwise prints why, on one line, and fails. The digests are the ones `stable`
+# points at (the image index), the same thing the promote job of publish-images.yml verifies.
+verify_signatures() { # digests in IMAGES order
+  command -v cosign >/dev/null 2>&1 || { echo "cosign is not installed on this board"; return 1; }
+  local ds=("$@") i image out
+  for i in "${!IMAGES[@]}"; do
+    image="${IMAGES[$i]}"
+    out="$(timeout "$VERIFY_TIMEOUT_SECONDS" cosign verify --certificate-identity "$SIGN_IDENTITY" --certificate-oidc-issuer "$SIGN_ISSUER" \
+      "ghcr.io/$OWNER/$image@${ds[$i]}" 2>&1 >/dev/null)" \
+      || { echo "$image: $(printf '%s' "$out" | awk 'NF {last=$0} END {print substr(last, 1, 160)}')"; return 1; }
+  done
 }
 
 # The commit the last fully successful publication was made from.
@@ -181,6 +204,7 @@ if [ "${1:-}" = status ]; then
   echo "deployed:  $(cat "$STATE_DIR/deployed.txt" 2>/dev/null || echo '<nothing recorded>')"
   echo "failed:    $(cat "$STATE_DIR/failed.txt" 2>/dev/null || echo '<none>')"
   echo "published: $(release_sha 2>/dev/null || echo '<unreachable>')"
+  echo "signatures: $VERIFY_SIGNATURES$(command -v cosign >/dev/null 2>&1 || echo ' (cosign is NOT installed here)')$([ -s "$STATE_DIR/signature.txt" ] && echo "; last: $(cat "$STATE_DIR/signature.txt")")"
   if [ -s "$STATE_DIR/soak.txt" ]; then
     read -r soak_id soak_ready _ soak_prs < "$STATE_DIR/soak.txt"
     if [ "${soak_ready:-0}" -gt "$(date +%s)" ]; then echo "soak:      release $soak_id waits $(( (soak_ready - $(date +%s) + 59) / 60 )) more min (${soak_prs:--})"; else echo "soak:      none pending (last decision for release $soak_id)"; fi
@@ -192,6 +216,8 @@ fi
 # `now`: this pass does not wait for the soak.
 [ "${1:-}" != now ] || SOAK_MINUTES=0
 case "$SOAK_MINUTES" in ''|*[!0-9]*) log "SOAK_MINUTES must be a number of minutes — using 30"; SOAK_MINUTES=30;; esac
+
+case "$VERIFY_SIGNATURES" in off|warn|enforce) ;; *) log "VERIFY_SIGNATURES must be off, warn or enforce — using warn"; VERIFY_SIGNATURES=warn;; esac
 
 exec 9>"$STATE_DIR/lock"
 flock -n 9 || { log "another pass is running"; exit 0; }
@@ -245,6 +271,34 @@ fi
 
 log "new release $release_id (commit ${sha:0:8})"
 
+# --- S9: the images must carry the signature of CI (see the header). Said once per release, whatever the mode.
+sig_note=""
+if [ "$VERIFY_SIGNATURES" != off ]; then
+  sig_file="$STATE_DIR/signature.txt"
+  # shellcheck disable=SC2086
+  if why="$(verify_signatures $digests)"; then
+    sig_note=", подписи образов проверены"
+    log "the signatures of release $release_id verify"
+  else
+    told=0
+    [ "$(cut -d' ' -f1 "$sig_file" 2>/dev/null || true)" = "$release_id" ] && told=1
+    if [ "$VERIFY_SIGNATURES" = enforce ]; then
+      log "release $release_id (${sha:0:8}): signature check failed ($why) — NOT deploying"
+      if [ "$told" = 0 ]; then
+        notify "🔒 Pi: версия ${sha:0:8} НЕ развёрнута — подпись образов не проверилась ($why). Ничего не менялось; повторю на следующем проходе. Если это сбой Sigstore, а версия нужна: VERIFY_SIGNATURES=warn /usr/local/lib/pipe-autodeploy/autodeploy.sh now"
+        echo "$release_id enforce refused: $why" > "$sig_file"
+      fi
+      exit 1
+    fi
+    sig_note=", БЕЗ проверки подписей"
+    log "release $release_id (${sha:0:8}): signature check failed ($why) — deploying anyway (VERIFY_SIGNATURES=warn)"
+    if [ "$told" = 0 ]; then
+      notify "⚠️ Pi: подпись образов версии ${sha:0:8} не проверилась ($why) — развёртываю, режим warn"
+      echo "$release_id warn: $why" > "$sig_file"
+    fi
+  fi
+fi
+
 # --- the stack files of that commit
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -273,7 +327,7 @@ if [ "$deploy_failed" = 0 ] && wait_healthy; then
   if running_matches_release $digests; then
     echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/deployed.txt"
     rm -f "$STATE_DIR/failed.txt"
-    notify "✅ Pi: развёрнута версия ${sha:0:8} (релиз $release_id)"
+    notify "✅ Pi: развёрнута версия ${sha:0:8} (релиз $release_id${sig_note})"
     report_deploy deployed "$sha"
     exit 0
   fi
