@@ -147,6 +147,7 @@ function Report({ report, offDays }: { report: RowData[]; offDays: number }) {
         open={isExportDialogOpen}
         onClose={() => setIsExportDialogOpen(false)}
         onExport={handleExport}
+        report={report}
       />
       {report.length === 0 ? (
         <EmptyState

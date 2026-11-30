@@ -105,15 +105,39 @@
 .exportForm {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  min-width: min(360px, 100%);
+  gap: 20px;
+  min-width: min(380px, 100%);
+}
+
+.exportSummary {
+  display: block;
+}
+
+.exportSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
 }
 
 .exportIdentifier {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin: 4px 0 0;
+  gap: 10px;
+  margin: 0;
   padding: 0;
   border: 0;
+}
+
+.exportChoice {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.exportExample {
+  display: block;
+  max-width: 100%;
+  font-family: var(--g-font-family-monospace, monospace);
 }

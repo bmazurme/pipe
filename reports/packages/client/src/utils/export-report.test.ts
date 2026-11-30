@@ -131,4 +131,24 @@ describe('exportedName', () => {
   it('puts the date in front of a name that has no number', () => {
     expect(exportedName(row('Без номера', 'Закрыта', 1, '20241103090000'), 'created')).toBe('20241103090000 Без номера');
   });
+
+  it('puts the date and, in brackets after it, the number when both are chosen', () => {
+    expect(exportedName(item, 'created-number')).toBe('20241103090000 (1029) crm Название.');
+  });
+
+  it('keeps the rest of the name untouched for the date-and-number form, even when it contains digits', () => {
+    expect(exportedName(row('1029 crm 2024 план 7', 'Закрыта', 1, '20241103090000'), 'created-number')).toBe('20241103090000 (1029) crm 2024 план 7');
+  });
+
+  it('keeps the number when the issue has no creation date, in the date-and-number form too', () => {
+    expect(exportedName(row('1029 crm Название.', 'Закрыта', 1), 'created-number')).toBe('1029 crm Название.');
+  });
+
+  it('puts the date in front of a name that has no number, with nothing in brackets', () => {
+    expect(exportedName(row('Без номера', 'Закрыта', 1, '20241103090000'), 'created-number')).toBe('20241103090000 Без номера');
+  });
+
+  it('tolerates leading spaces before the number', () => {
+    expect(exportedName(row('  1029 crm Название.', 'Закрыта', 1, '20241103090000'), 'created-number')).toBe('20241103090000 (1029) crm Название.');
+  });
 });
