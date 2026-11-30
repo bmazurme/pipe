@@ -102,11 +102,18 @@
   }
 }
 
+.exportDialog {
+  /* the dialog never wider than the screen minus its own margins, whatever the text inside is */
+  --g-dialog-width: min(440px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+}
+
 .exportForm {
   display: flex;
   flex-direction: column;
   gap: 20px;
-  min-width: min(380px, 100%);
+  width: 100%;
+  min-width: 0;
 }
 
 .exportSummary {
@@ -123,10 +130,26 @@
 .exportIdentifier {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+/* Gravity's radio is an inline label that does not shrink: let it, so a long text wraps instead of pushing the dialog wider */
+.exportIdentifier :global(.g-radio-group__option),
+.exportIdentifier :global(.g-radio) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.exportIdentifier :global(.g-radio__content),
+.exportIdentifier :global(.g-radio__text) {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .exportChoice {
@@ -136,8 +159,14 @@
   min-width: 0;
 }
 
+/* an example is a whole task name: up to two lines, then cut, never one endless line */
 .exportExample {
-  display: block;
+  display: -webkit-box;
   max-width: 100%;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-family: var(--g-font-family-monospace, monospace);
 }
