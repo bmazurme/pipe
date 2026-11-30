@@ -16,6 +16,7 @@ ROOT="$HERE/../.."
 PIN="$(grep -h -m1 -oE 'ghcr\.io/xtls/xray-core:[^ ]+@sha256:[0-9a-f]{64}' "$ROOT/worker/Dockerfile")"
 SERVER="${1:-$PIN}"
 T="$(mktemp -d)"
+chmod 755 "$T" # the Xray image runs as an unprivileged user, which must be able to read what is mounted
 trap 'docker rm -f s9server s9client > /dev/null 2>&1; docker network rm s9net > /dev/null 2>&1; rm -rf "$T"' EXIT
 
 keys="$(docker run --rm "$SERVER" x25519 2>&1)"
@@ -39,6 +40,7 @@ writeFileSync(`${dir}/server.json`, JSON.stringify({
 }));
 JS
 node --no-warnings "$T/gen.mjs" "$(cd "$ROOT" && pwd)" "$T" "$pub" "$priv" || exit 2
+chmod 644 "$T/client.json" "$T/server.json"
 
 docker network create s9net > /dev/null
 docker run -d --name s9server --network s9net -v "$T/server.json:/c.json:ro" "$SERVER" run -c /c.json > /dev/null

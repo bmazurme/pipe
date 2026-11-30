@@ -9,7 +9,7 @@
 // Node >= 22.18 (the builders are imported as TypeScript source; they have no imports of their own).
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -72,10 +72,12 @@ function main(argv) {
   }
   return sampleConfigs().then((configs) => {
     const dir = mkdtempSync(join(tmpdir(), 'xray-check-'));
+    // the Xray image runs as an unprivileged user: a 0700 temp directory owned by this one would be unreadable inside the container (a CI runner has no Docker Desktop to hide that)
+    chmodSync(dir, 0o755);
     let failed = false;
     configs.forEach(([label, config], i) => {
       const name = `c${i}.json`;
-      writeFileSync(join(dir, name), JSON.stringify(config));
+      writeFileSync(join(dir, name), JSON.stringify(config), { mode: 0o644 });
       // --platform: whatever this machine runs; the config schema does not differ between architectures
       const r = spawnSync('docker', ['run', '--rm', '-v', `${dir}:/cfg:ro`, image, 'run', '-test', '-c', `/cfg/${name}`], { encoding: 'utf8' });
       const ok = r.status === 0 && /Configuration OK/i.test(`${r.stdout}${r.stderr}`);
