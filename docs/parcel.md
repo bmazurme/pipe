@@ -40,7 +40,12 @@ a config saved with `leakScanStrict: true` means this); `warn` never aborts
 (`leakScanStrict: false`). The default is not «abort on anything» because on
 real code the broad heuristic is mostly noise — about 2400 hostname findings
 (`res.status`, `this.logger.warn`) over 109 ordinary TypeScript files — so a
-strict default would stop every push until someone switched it off. Neither leak-scan mode runs in
+strict default would stop every push until someone switched it off. A stop in `credentials`/`all` is not
+a dead end: the first Push shows what was found (`source:line — what`, a password in a URL as `scheme://user:***@`) in the review
+panel, and the button turns into «Всё равно отправить»; pressing it again sends `confirmLeaks: true` and the server lets that one
+push through (still logging a warning). The confirmation is dropped as soon as the text or the screenshots are edited, so it is
+only ever for what was looked at, and only a literal `true` counts. This is what makes a false alarm (`https://oauth2:${TOKEN}@…`
+in a CI script) a second click instead of switching the whole check off. Neither leak-scan mode runs in
 `agent-runner`, which is deliberately dictionary-free by design (see
 sync's README) — there's no "did the dictionary miss something" question to
 ask when no dictionary is in play. Images are a separate gap: the scan is

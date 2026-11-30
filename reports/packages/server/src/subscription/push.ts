@@ -1,5 +1,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { LEAK_ABORT_MARKER } from '@reports/shared';
 import type { SubscriptionPushPayload, SubscriptionStateEntryType } from '@reports/shared';
 import { formatLeakFindings, scanForCredentials, scanForLeaks } from '@pipe/protocol';
 import type { LeakScanModeType } from '@reports/shared';
@@ -45,6 +46,8 @@ export async function pushSubscriptionIssue(
   payload: SubscriptionPushPayload,
 ): Promise<SubscriptionStateEntryType> {
   const { issueId, title: issueTitle, description: issueDescription, attachments } = payload;
+  // Only a literal true counts: the body is whatever the client sent.
+  const confirmLeaks = payload.confirmLeaks === true;
 
   const state = getIssueState(projectId, iid);
   // A migration task sends BOTH repositories — the current one under source/, the target under target/ — not a tracked project's tree.
@@ -120,10 +123,14 @@ export async function pushSubscriptionIssue(
     console.warn(`[subscription ${projectId}:${iid}] ${formatLeakFindings(leaks)}`);
 
     if (mode === 'all') {
-      throw new Error(
-        `leakScanStrict: ${leaks.length} possible leak(s) found — push aborted. ` +
-          'Switch «Проверка на утечки» on the Subscription page to «Только ключи» or «Только предупреждать» to push anyway.',
-      );
+      if (!confirmLeaks) {
+        throw new Error(
+          `${LEAK_ABORT_MARKER} ${leaks.length} possible leak(s) found — push aborted. ` +
+            'If it is a false alarm, push again with «Всё равно отправить»; or switch «Проверка на утечки» on the Subscription page to «Только ключи» or «Только предупреждать».',
+        );
+      }
+
+      console.warn(`[subscription ${projectId}:${iid}] pushed anyway: the person confirmed ${leaks.length} possible leak(s).`);
     }
   }
 
@@ -132,12 +139,14 @@ export async function pushSubscriptionIssue(
   if (mode === 'credentials') {
     const credentials = scanForCredentials(scanTargets);
 
-    if (credentials.length > 0) {
+    if (credentials.length > 0 && confirmLeaks) {
+      console.warn(`[subscription ${projectId}:${iid}] pushed anyway: the person confirmed ${credentials.length} key-shaped value(s).`);
+    } else if (credentials.length > 0) {
       const shown = credentials.slice(0, 3).map((hit) => `${hit.source}:${hit.line} — ${hit.label} (${hit.preview})`);
 
       throw new Error(
-        `leakScanStrict: found ${credentials.length} key(s) in the parcel — push aborted: ${shown.join('; ')}${credentials.length > shown.length ? '; …' : ''}. ` +
-          'Add the value to the dictionary (Purge) so it is replaced, or switch «Проверка на утечки» to «Только предупреждать».',
+        `${LEAK_ABORT_MARKER} found ${credentials.length} key(s) in the parcel — push aborted: ${shown.join('; ')}${credentials.length > shown.length ? '; …' : ''}. ` +
+          'If it is a false alarm (a variable, an example), push again with «Всё равно отправить»; if it is a real value, add it to the dictionary (Purge) so it is replaced.',
       );
     }
   }

@@ -328,7 +328,15 @@ export type SubscriptionPushPayload = {
   description: string;
   /** Files the person attached (base64): pictures travel as issue images, anything else (.msg, .json, …) as issue-attachments/. */
   attachments?: { name: string; base64: string }[];
+  /**
+   * «Всё равно отправить»: the person has seen what the leak check found and says it is not a secret (a variable in a URL, an
+   * example). The check still runs and still warns; it just does not stop this push.
+   */
+  confirmLeaks?: boolean;
 };
+
+/** Starts the error of a push the leak check stopped — the client recognises it by this and offers «Всё равно отправить». */
+export const LEAK_ABORT_MARKER = 'leakScanStrict:';
 
 export type CreateManualSubscriptionIssuePayload = {
   gitlabProjectId: string;

@@ -275,6 +275,12 @@
   padding: 0 0 0 18px;
 }
 
+.leakDetails {
+  margin-bottom: 6px;
+  font-family: var(--g-font-family-monospace);
+  overflow-wrap: anywhere;
+}
+
 .attachments {
   display: flex;
   flex-direction: column;

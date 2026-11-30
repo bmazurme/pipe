@@ -455,7 +455,7 @@ describe('handlePushSubscriptionIssue', () => {
 
   // S7: by default a push stops for a key by its shape; the broad heuristic only warns unless asked to abort ('all').
   const GITHUB_TOKEN = 'ghp_AbCdEfGhIjKlMnOpQrSt1234';
-  const pushWith = async (config: Record<string, unknown>, description: string) => {
+  const pushWith = async (config: Record<string, unknown>, description: string, extra: Record<string, unknown> = {}) => {
     const { dir } = initTrackedProject('173');
     setSubscriptionConfig({
       trackedProjects: [{ gitlabProjectId: '173', path: dir, include: ['**/*.ts'] }],
@@ -480,7 +480,7 @@ describe('handlePushSubscriptionIssue', () => {
     }) as typeof fetch;
 
     const { res, events } = makeRes();
-    await handlePushSubscriptionIssue(makeReq({ projectId: '173', iid: '6' }, { issueId: '1', title: 't', description }), res);
+    await handlePushSubscriptionIssue(makeReq({ projectId: '173', iid: '6' }, { issueId: '1', title: 't', description, ...extra }), res);
 
     return { events: events(), storageCalled, step: getIssueState('173', '6')?.step };
   };
@@ -493,6 +493,33 @@ describe('handlePushSubscriptionIssue', () => {
     expect(JSON.stringify(events)).not.toContain('AbCdEf');
     expect(storageCalled).toBe(false);
     expect(step).toBe('init');
+  });
+
+  it('names a password in a URL by its address, not by «http***», so a line like ${TOKEN} can be recognised as a false alarm', async () => {
+    const { events } = await pushWith({}, 'git clone https://oauth2:${CI_JOB_TOKEN}@gitlab.example/g/r.git');
+
+    expect(String(aborted(events)?.data)).toMatch(/пароль в адресе \(https:\/\/oauth2:\*\*\*@\)/);
+    expect(JSON.stringify(events)).not.toContain('CI_JOB_TOKEN');
+  });
+
+  it('the push is only stopped, not forbidden: with the confirmation («Всё равно отправить») the same parcel goes', async () => {
+    const stopped = await pushWith({}, 'git clone https://oauth2:${CI_JOB_TOKEN}@gitlab.example/g/r.git');
+    const sent = await pushWith({}, 'git clone https://oauth2:${CI_JOB_TOKEN}@gitlab.example/g/r.git', { confirmLeaks: true });
+
+    expect(String(aborted(stopped.events)?.data)).toMatch(/^leakScanStrict: found 1 key/);
+    expect(stopped.storageCalled).toBe(false);
+    expect(aborted(sent.events)).toBeUndefined();
+    expect(sent.storageCalled).toBe(true);
+  });
+
+  it("the confirmation also covers mode 'all', and only a literal true counts", async () => {
+    const stopped = await pushWith({ leakScanMode: 'all' }, 'Contact me at leaked@example.com', { confirmLeaks: 'true' });
+    const sent = await pushWith({ leakScanMode: 'all' }, 'Contact me at leaked@example.com', { confirmLeaks: true });
+
+    expect(aborted(stopped.events)).toBeDefined();
+    expect(stopped.storageCalled).toBe(false);
+    expect(aborted(sent.events)).toBeUndefined();
+    expect(sent.storageCalled).toBe(true);
   });
 
   it('by default only warns about an email, which the broad heuristic finds', async () => {
