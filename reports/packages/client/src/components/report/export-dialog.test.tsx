@@ -35,7 +35,7 @@ describe('ExportDialog', () => {
     await renderDialog(onExport);
     await userEvent.click(screen.getAllByRole('combobox')[0]);
     await userEvent.click(await screen.findByRole('option', { name: 'Наименование задачи' }));
-    await userEvent.click(screen.getByRole('radio', { name: 'По возрастанию' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Возрастание' }));
     await userEvent.click(screen.getByRole('button', { name: 'Выгрузить' }));
 
     expect(onExport).toHaveBeenCalledWith({ sort: { field: 'name', direction: 'asc' }, identifier: 'number' });
@@ -82,9 +82,9 @@ describe('ExportDialog', () => {
 
     await renderDialog(onExport);
 
-    expect(screen.getByRole('radio', { name: 'По убыванию' })).toBeChecked();
-    await userEvent.click(screen.getByRole('radio', { name: 'По возрастанию' }));
-    expect(screen.getByRole('radio', { name: 'По убыванию' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Убывание' })).toBeChecked();
+    await userEvent.click(screen.getByRole('radio', { name: 'Возрастание' }));
+    expect(screen.getByRole('radio', { name: 'Убывание' })).not.toBeChecked();
     await userEvent.click(screen.getByRole('button', { name: 'Выгрузить' }));
 
     expect(onExport).toHaveBeenCalledWith({ sort: { field: 'time', direction: 'asc' }, identifier: 'number' });

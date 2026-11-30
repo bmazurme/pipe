@@ -24,8 +24,8 @@ const fieldOptions: { value: ExportSortField; content: string }[] = [
 ];
 
 const directionOptions: { value: ExportSortDirection; content: string }[] = [
-  { value: 'asc', content: 'По возрастанию' },
-  { value: 'desc', content: 'По убыванию' },
+  { value: 'asc', content: 'Возрастание' },
+  { value: 'desc', content: 'Убывание' },
 ];
 
 const identifierOptions: { value: ExportIdentifier; title: string }[] = [
@@ -73,7 +73,7 @@ function ExportDialog({ open, onClose, onExport, report = [] }: Props) {
   const nothingToExport = report.length > 0 && tracked.length === 0;
 
   return (
-    <Dialog open={open} onClose={onClose} size="s">
+    <Dialog open={open} onClose={onClose} size="s" className={reportStyle.exportDialog}>
       <DialogHeader caption="Выгрузка в Excel" />
       <DialogBody>
         <div className={reportStyle.exportForm}>
@@ -121,7 +121,7 @@ function ExportDialog({ open, onClose, onExport, report = [] }: Props) {
                 <RadioGroup.Option key={option.value} value={option.value} content={
                   <span className={reportStyle.exportChoice}>
                     <span>{option.title}</span>
-                    <Text variant="caption-2" color="secondary" ellipsis className={reportStyle.exportExample}>
+                    <Text variant="caption-2" color="secondary" className={reportStyle.exportExample}>
                       {exportedName(example, option.value)}
                     </Text>
                   </span>
