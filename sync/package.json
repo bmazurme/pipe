@@ -20,7 +20,7 @@
   "dependencies": {
     "@pipe/protocol": "*",
     "adm-zip": "^0.6.0",
-    "commander": "^12.1.0",
+    "commander": "^15.1.0",
     "undici": "^8.13.1"
   },
   "devDependencies": {
