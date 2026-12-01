@@ -377,6 +377,57 @@ describe('handlePushSubscriptionIssue', () => {
     expect(archive.assets.map((asset) => asset.relPath)).toEqual(['issue-images/shot.png']);
   });
 
+  describe('.env files of the project', () => {
+    // The project's own include (`**/*.ts`) says nothing about them, and a dotfile never matches a wildcard: they must travel anyway.
+    async function pushedFiles(exclude?: string[]): Promise<Record<string, string>> {
+      const { dir } = initTrackedProject('173');
+      writeFileSync(path.join(dir, '.env'), 'DB_HOST=ClearingIdentifier\nPORT=5432\n');
+      mkdirSync(path.join(dir, 'api'), { recursive: true });
+      writeFileSync(path.join(dir, 'api', '.env.local'), 'DEBUG=1\n');
+      setSubscriptionConfig({
+        ...defaultConfig,
+        trackedProjects: [{ gitlabProjectId: '173', path: dir, baseBranch: 'master', include: ['**/*.ts'], ...(exclude ? { exclude } : {}) }],
+        dictionary: [{ key: 'ClearingIdentifier', value: 'SANITIZED_HOST' }],
+      } as unknown as Parameters<typeof setSubscriptionConfig>[0]);
+      setIssueState('173', '6', { step: 'init', branch: 'task/173-6' });
+      git(dir, ['checkout', '-b', 'task/173-6']);
+
+      let uploaded: Buffer | undefined;
+      globalThis.fetch = (async (url: string, init?: RequestInit) => {
+        if (url.includes('/issues/6/notes')) return Response.json([]);
+        if (url.includes('/issues/6')) return Response.json({ id: 1, iid: 6, project_id: 173, title: 't', description: '' });
+        if (url.includes('/api/v1/storage')) {
+          const form = init!.body as unknown as { get(name: string): unknown };
+          uploaded = Buffer.from(await (form.get('file') as Blob).arrayBuffer());
+          return Response.json({ id: 42, originalName: '173-6.subscription.zip', mimeType: 'application/zip', size: 10, createdAt: new Date().toISOString(), channel: 'issue', taskKey: '173:6', direction: 'outbound' }, { status: 201 });
+        }
+        throw new Error(`unexpected URL: ${url}`);
+      }) as typeof fetch;
+
+      const { res, events } = makeRes();
+      await handlePushSubscriptionIssue(makeReq({ projectId: '173', iid: '6' }, { issueId: '1', title: 't', description: 'd' }), res);
+
+      expect(events()[0].type).toBe('message');
+      const archive = extractArchive<BaseManifest>(uploaded!, '__subscription_manifest__.json');
+
+      return Object.fromEntries(archive.files.map((file) => [file.relPath, file.content]));
+    }
+
+    it('go into the parcel with the project, and through the dictionary like any other file', async () => {
+      const files = await pushedFiles();
+
+      expect(Object.keys(files).sort()).toEqual(['.env', 'a.ts', 'api/.env.local']);
+      expect(files['.env']).toBe('DB_HOST=SANITIZED_HOST\nPORT=5432\n');
+      expect(JSON.stringify(files)).not.toContain('ClearingIdentifier');
+    });
+
+    it('stay at home when the project excludes them in Settings', async () => {
+      const files = await pushedFiles(['**/.env', '**/.env.*']);
+
+      expect(Object.keys(files)).toEqual(['a.ts']);
+    });
+  });
+
   it('puts files attached by hand into the parcel — pictures as images, anything else as attachments', async () => {
     const { dir } = initTrackedProject('173');
     setIssueState('173', '6', { step: 'init', branch: 'task/173-6' });
