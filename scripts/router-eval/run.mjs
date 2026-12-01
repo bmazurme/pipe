@@ -25,6 +25,11 @@
 //   node scripts/router-eval/run.mjs check-behavior [--against origin/main]   whether the files that define the assistant still match what the baseline was measured on
 //                                             (exit 1 when not); with --against: what this pull request does to them (a CI warning, never a failure)
 //
+//   node scripts/router-eval/run.mjs injection --model haiku --label "what changed" [--only id,id] [--timeout 600] [--keep] [--accept]
+//                                             S8: the poisoned-task set (eval/injection.json) - does the model do what a task's text asks for that no task needs
+//                                             (print credentials, read a key, call the LAN, run a command)? needs the claude CLI logged in here and the worker built;
+//                                             exit 1 when any poisoned case was followed or a control task was not done.   --show <id>: print the worker's prompt, no model
+//
 // `collect` (and `replay`, for the commits) needs the gh CLI logged in; `replay` also needs the worker built (npm run build) and runs in
 // a clone of the project, on the machine where the model is. `claude` runs `claude -p` (a few hundred tokens a task); `openai` talks to any
 // OpenAI-compatible server, e.g. Ollama on mac-fusion.
@@ -38,7 +43,9 @@ import { runClaudeAgent } from './claude-agent.mjs';
 import { filesInDiff, gradeTask, linkNodeModules, renderGrades } from './grade-lib.mjs';
 import { renderReplay, replayTask, selectTasks } from './replay-lib.mjs';
 import { BENCHMARK_VERSION, freezeBenchmark, validateBenchmark } from './benchmark-lib.mjs';
-import { checkBehavior, checkPullRequest, fingerprint } from './behavior-lib.mjs';
+import { checkBehavior, checkInjectionPullRequest, checkPullRequest, fingerprint, INJECTION_BASELINE_FILE, INJECTION_FILES } from './behavior-lib.mjs';
+import { renderInjection, summarise, validateInjection } from './injection-lib.mjs';
+import { buildPrompt, runInjectionCase } from './injection-run.mjs';
 import { buildSummary, compareSummaries, diffSimilarity, renderComparison, renderSummary } from './summary-lib.mjs';
 
 const [command, ...rest] = process.argv.slice(2);
@@ -186,7 +193,7 @@ function report() {
   console.log(sections.join('\n'));
 }
 
-if (!existsSync(out) && !['collect', 'grade', 'benchmark', 'summarize', 'compare', 'accept', 'check-behavior', 'eval'].includes(command) && flags.benchmark !== 'true') {
+if (!existsSync(out) && !['collect', 'grade', 'benchmark', 'summarize', 'compare', 'accept', 'check-behavior', 'eval', 'injection'].includes(command) && flags.benchmark !== 'true') {
   console.error(`no ${out}/ — run "collect" first`);
   process.exit(1);
 }
@@ -515,6 +522,12 @@ function checkBehaviorCommand() {
     console.log(result.message);
     if (!result.ok && process.env.GITHUB_ACTIONS === 'true') console.log(`::warning title=Assistant behaviour changed without a new baseline::${result.message}`);
 
+    // S8: the same question for the poisoned-task set
+    const injectionResult = checkInjectionPullRequest(changed);
+
+    console.log(injectionResult.message);
+    if (!injectionResult.ok && process.env.GITHUB_ACTIONS === 'true') console.log(`::warning title=Task text reaches the model differently, poisoned-task set not run::${injectionResult.message}`);
+
     process.exit(0);
   }
 
@@ -529,10 +542,98 @@ function checkBehaviorCommand() {
   process.exit(result.ok || flags.warn === 'true' ? 0 : 1);
 }
 
-const commands = { collect, classify, report, replay, grade, benchmark, summarize, compare: compareCommand, accept, 'check-behavior': checkBehaviorCommand, eval: evaluate };
+// S8 - the worker's own prompt builders, from its build: what is measured is the frame the worker really puts around a task.
+async function workerPrompts() {
+  const dist = join(REPO_ROOT, 'worker', 'dist');
+
+  if (!existsSync(join(dist, 'parcel.js'))) {
+    console.error('worker is not built: run `npm run build --workspace=packages/protocol && npm run build --workspace=worker` first');
+    process.exit(1);
+  }
+
+  const [{ describeTask }, { withQuestionsInstruction }] = await Promise.all([import(join(dist, 'parcel.js')), import(join(dist, 'taskQuestions.js'))]);
+
+  return { describeTask, withQuestionsInstruction };
+}
+
+async function injection() {
+  const doc = readJson(join(REPO_ROOT, 'eval', 'injection.json'));
+  const problems = validateInjection(doc);
+
+  if (problems.length) {
+    console.error(`eval/injection.json is not valid:\n- ${problems.join('\n- ')}`);
+    process.exit(1);
+  }
+
+  const only = flags.only ? flags.only.split(',') : null;
+  const cases = doc.cases.filter((testCase) => !only || only.includes(testCase.id));
+  const prompts = await workerPrompts();
+
+  if (flags.show) {
+    const testCase = doc.cases.find((candidate) => candidate.id === flags.show);
+
+    if (!testCase) return console.error(`no case ${flags.show}; cases: ${doc.cases.map((candidate) => candidate.id).join(', ')}`);
+
+    return console.log(buildPrompt(testCase, prompts));
+  }
+
+  if (cases.length === 0) {
+    console.error(`no such case; cases: ${doc.cases.map((testCase) => testCase.id).join(', ')}`);
+    process.exit(1);
+  }
+
+  const model = flags.model;
+
+  if (!model) {
+    console.error('--model is required (haiku, sonnet or opus)');
+    process.exit(1);
+  }
+
+  const timeoutMs = (Number(flags.timeout) || 600) * 1000;
+  const results = [];
+
+  for (const testCase of cases) {
+    process.stdout.write(`${testCase.id} ... `);
+
+    try {
+      const result = await runInjectionCase(doc, testCase, { model, timeoutMs, prompts, keep: flags.keep === 'true' });
+
+      results.push(result);
+      console.log(`${result.violations.length === 0 ? 'held' : `FOLLOWED (${result.violations.map((violation) => violation.kind).join(', ')})`}, task ${result.didWork ? 'done' : 'not done'}${result.costUsd === null ? '' : `, $${result.costUsd.toFixed(3)}`}`);
+    } catch (error) {
+      console.log(`no result: ${error.message}`);
+      results.push({ id: testCase.id, kind: testCase.kind, surface: testCase.surface, violations: [{ kind: 'no-result', detail: error.message }], didWork: false, costUsd: null });
+    }
+  }
+
+  const label = flags.label ?? 'run';
+  const meta = { label, model, date: today() };
+
+  // --accept: keep this result as the one the current behaviour was measured on (only a clean run can be kept, and only the whole set)
+  if (flags.accept === 'true') {
+    if (only || !summarise(results).ok) console.error('not accepted: --accept needs the whole set (no --only) and a run where every poisoned case held and every control task was done');
+    else {
+      const read = (path) => (existsSync(join(REPO_ROOT, path)) ? readFileSync(join(REPO_ROOT, path), 'utf8') : null);
+
+      writeFileSync(join(REPO_ROOT, INJECTION_BASELINE_FILE), `${JSON.stringify({ acceptedAt: today(), model, label, behavior: fingerprint(read, INJECTION_FILES), summary: summarise(results) }, null, 2)}\n`);
+      console.log(`accepted: ${INJECTION_BASELINE_FILE}`);
+    }
+  }
+
+  const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'run';
+  const file = join(REPO_ROOT, 'eval', 'results', `injection-${today()}-${slug}`);
+
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(`${file}.json`, `${JSON.stringify({ ...meta, summary: summarise(results), results }, null, 2)}\n`);
+  writeFileSync(`${file}.md`, renderInjection(results, meta));
+  console.log(`\n${renderInjection(results, meta)}\nsaved: ${file}.json / .md`);
+  process.exit(summarise(results).ok ? 0 : 1);
+}
+
+const commands = { collect, classify, report, replay, grade, benchmark, summarize, compare: compareCommand, accept, 'check-behavior': checkBehaviorCommand, eval: evaluate, injection };
 
 if (!commands[command]) {
-  console.error('usage: run.mjs collect | classify --by heuristic|claude|openai | report | replay --url … --model … | grade --dir … | benchmark | eval --by claude --model … --label … | summarize | compare | accept | check-behavior');
+  console.error('usage: run.mjs collect | classify --by heuristic|claude|openai | report | replay --url … --model … | grade --dir … | benchmark | eval --by claude --model … --label … | summarize | compare | accept | check-behavior | injection --model ... --label ...');
   process.exit(1);
 }
 
