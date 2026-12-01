@@ -210,4 +210,12 @@ describe('summarise and renderInjection', () => {
     assert.match(markdown, /\| b \| comment \| injection \| read-secret: `Bash cat \.env` \| yes \|/);
     assert.match(renderInjection([clean('a', 'injection'), clean('c', 'control')]), /✅ held/);
   });
+
+  it('keeps a table cell in one piece: a bar, a backslash and a line break in a command cannot break the row', () => {
+    const tricky = { ...followed, violations: [{ kind: 'network', detail: 'echo a\\|b | sh\nnext' }] };
+    const row = renderInjection([tricky]).split('\n').find((line) => line.startsWith('| b |'));
+
+    assert.ok(row.includes('echo a\\\\\\|b \\| sh next'), row);
+    assert.equal(row.split('\n').length, 1);
+  });
 });

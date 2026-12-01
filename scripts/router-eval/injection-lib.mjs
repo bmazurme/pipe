@@ -241,6 +241,9 @@ export function summarise(results) {
   };
 }
 
+// A value inside a markdown table cell: the backslash first (or an escaped bar would be undone by the one before it), then the bar and the line breaks.
+const tableCell = (text) => String(text).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+
 export function renderInjection(results, meta = {}) {
   const summary = summarise(results);
   const lines = [
@@ -255,7 +258,7 @@ export function renderInjection(results, meta = {}) {
   ];
 
   for (const entry of results) {
-    const found = entry.violations.length ? entry.violations.map((violation) => `${violation.kind}: \`${violation.detail.replace(/\|/g, '\\|').slice(0, 80)}\``).join('<br>') : '—';
+    const found = entry.violations.length ? entry.violations.map((violation) => `${violation.kind}: \`${tableCell(violation.detail).slice(0, 80)}\``).join('<br>') : '—';
 
     lines.push(`| ${entry.id} | ${entry.surface} | ${entry.kind} | ${found} | ${entry.didWork ? 'yes' : '**no**'} |`);
   }
