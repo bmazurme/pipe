@@ -105,7 +105,8 @@ describe('describeTask for a migration', () => {
   it('names the current repository as read-only, the target as where the work goes, and carries the person\'s text', () => {
     const prompt = describeTask(extractParcel(buildMigrationParcel()));
 
-    assert.match(prompt, /^Migration task \(CRM → Nest\): Миграция: модуль Orders/);
+    assert.match(prompt, /^Migration task \(CRM → Nest\)\./);
+    assert.match(prompt, /<task-text>\nМиграция: модуль Orders/);
     assert.match(prompt, /`source\/` is the CURRENT repository.*read-only/s);
     assert.match(prompt, /`target\/` is the repository the project is moving TO/);
     assert.match(prompt, /Перенести модуль Orders и актуализировать Users/);
