@@ -3,18 +3,18 @@
     "id": "GHSA-22p9-wv53-3rq4",
     "root": "bridge",
     "until": "2027-02-28",
-    "reason": "linkify-it, quadratic time on crafted text (DoS only); reached through @diplodoc/transform, replaced or isolated under DEVELOPMENT-PLAN S4"
+    "reason": "linkify-it quadratic scan - not reachable: only runs with markdown-it `linkify: true`, which transform defaults to false and neither the app nor aikit sets; reached through @gravity-ui/aikit -> @diplodoc/transform 4, which pins markdown-it 13 (no fix exists in 13.x; transform 5 drops the lib/plugins.js entry aikit imports and needs Node 24; a markdown-it 14 override breaks transform's deep markdown-it/lib/* imports). Tripwire: bridge/apps/frontend/src/test/markdownDosGuard.test.ts fails if that changes"
   },
   {
     "id": "GHSA-v245-v573-v5vm",
     "root": "bridge",
     "until": "2027-02-28",
-    "reason": "linkify-it, same chain and same S4 fix as above"
+    "reason": "linkify-it mailto: scan - same precondition (`linkify: true`, off) and same tripwire as GHSA-22p9-wv53-3rq4"
   },
   {
     "id": "GHSA-r7fv-28h4-cvq7",
     "root": "bridge",
     "until": "2027-02-28",
-    "reason": "markdown-it smartquotes, quadratic time on crafted text (DoS only); same @diplodoc/transform chain, S4"
+    "reason": "markdown-it smartquotes quadratic - not reachable: needs `typographer: true`, which transform never passes to MarkdownIt (it builds it with html/linkify/highlight/breaks only); reached through @gravity-ui/aikit -> @diplodoc/transform 4, which pins markdown-it 13 (no fix exists in 13.x; transform 5 drops the lib/plugins.js entry aikit imports and needs Node 24; a markdown-it 14 override breaks transform's deep markdown-it/lib/* imports). Same tripwire"
   }
 ]
