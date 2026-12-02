@@ -33,6 +33,12 @@ fi
 [ -f "$OUT_DIR/config.json" ] || { echo "no $OUT_DIR/config.json — run make-config.sh first" >&2; exit 1; }
 PORT="$(port_of "$OUT_DIR/config.json")"
 
+# make-config.sh writes config.json as root, mode 600 — but the Xray image runs as an unprivileged user (65532), so the container could not read it
+# («permission denied», found on the real VM 2026-12-02). Hand the file to the image's own user; the mode stays 600.
+IMG_UID=""; [ "$DRY" = 1 ] || IMG_UID="$(docker image inspect --format '{{.Config.User}}' "$XRAY_IMAGE" 2>/dev/null || true)"; IMG_UID="${IMG_UID%%:*}"
+case "$IMG_UID" in ''|*[!0-9]*) IMG_UID=65532;; esac
+run chown "$IMG_UID:$IMG_UID" "$OUT_DIR/config.json"
+
 # The config must be valid BEFORE the old relay (if any) is replaced.
 run docker run --rm -v "$OUT_DIR/config.json:/etc/xray/config.json:ro" "$XRAY_IMAGE" run -test -config /etc/xray/config.json
 
