@@ -93,7 +93,7 @@ infra/bridge-pi/build-worker-image.sh          # on the Mac: arm64 image → gre
 ./secrets.sh set WORKER_BRIDGE_API_KEY         # bridge → Profile → Access → API keys (brk_…, shown once)
 ./secrets.sh set CLAUDE_CODE_OAUTH_TOKEN       # `claude setup-token` where you are logged in to Claude
 ./vless-to-xray.sh                              # paste your vless://… Reality link (hidden) → ~/.pipe/xray-client.json
-./deploy-worker.sh && ./deploy-worker.sh status
+./deploy-worker.sh local && ./deploy-worker.sh status        # or: ./deploy-worker.sh ghcr stable (a bare run prints the usage)
 ```
 
 **Job code isolation (`WORKER_RUN_AS`).** The worker image sets `WORKER_RUN_AS=pipe-runner` itself, so `claude --dangerously-skip-permissions` runs as a second OS user that cannot read the worker key (`credentials.json`) or the VPN config (`xray-tunnel.json`) in `/app/.worker-state` (before the image set it, the boards' containers ran job code as the worker's own user). An image from before that change needs a worker update to get it; see worker/README «Два пользователя ОС» (it also has the verification command).
@@ -147,9 +147,9 @@ If the worker's replies hang, check the tunnel first: `FINGERPRINT=firefox ./vle
 in series; direct connects to the VPN server were fine) and `firefox` passed 48 of 48. `vpn-client` also uses
 `endpoint_mode: dnsrr` — the Swarm virtual IP added no value for a single task.
 
-**No worker on this stack.** The boards' own workers are standalone containers added in the UI, so the stack's own worker is usually an unenrolled leftover that autodeploy brings back with every release. `./deploy-worker.sh --none [ghcr [tag]]` keeps only the `vpn-client` (backend's Telegram/GitHub proxy lives there) and scales the worker to 0; the choice is remembered in `~/.pipe/worker-mode` (`none`), so autodeploy's later runs keep it at 0. `--managed` or `--legacy` brings a worker back.
+**No worker on this stack.** The boards' own workers are standalone containers added in the UI, so the stack's own worker is usually an unenrolled leftover that autodeploy brings back with every release. `./deploy-worker.sh --none ghcr <tag>` keeps only the `vpn-client` (backend's Telegram/GitHub proxy lives there) and scales the worker to 0; the choice is remembered in `~/.pipe/worker-mode` (`none`), so autodeploy's later runs keep it at 0. `--managed` or `--legacy` brings a worker back.
 
-**Worker added in the UI (no secrets in the stack).** `./deploy-worker.sh --managed [ghcr [tag]]` deploys `worker-managed-pi.yml` instead:
+**Worker added in the UI (no secrets in the stack).** `./deploy-worker.sh --managed ghcr <tag>` (or `local`) deploys `worker-managed-pi.yml` instead:
 no bridge API key and no Claude token among the secrets — the worker keeps its own key in the `worker_state` volume, and its settings,
 Claude tokens and provider API keys come from bridge (Worker page → Worker'ы / Ключи). Add the worker on that page, then, from your workstation,
 `infra/bridge-pi/enroll-worker.sh <code>` hands it the one-time code (over stdin — nothing on a command line). Moving the existing worker:
@@ -244,12 +244,12 @@ Packages → the package → *Package settings* → *Danger Zone* → *Change vi
 at runtime; `VITE_API_URL` in the frontend is a public address). Then the boards pull anonymously:
 
 ```bash
-./deploy.sh ghcr [commit-sha|latest]          # backend + frontend (default tag: latest)
-./deploy-worker.sh ghcr [commit-sha|latest]   # worker
+./deploy.sh ghcr <commit-sha|stable|latest>           # backend + frontend; the tag is always named, there is no default
+./deploy-worker.sh ghcr <commit-sha|stable|latest>    # worker
 ```
 
 A sha tag is reproducible (and what to roll back to); `latest` follows the newest publication. The local-image path
-(`build-images.sh`, then `./deploy.sh local`) keeps working as the fallback when GitHub is unreachable; a bare `./deploy.sh` does nothing but print the usage — it used to deploy the local tag, and once rolled a newer release back.
+(`build-images.sh`, then `./deploy.sh local`) keeps working as the fallback when GitHub is unreachable; a bare `./deploy.sh`, `./deploy.sh ghcr` without a tag, and a bare `./deploy-worker.sh` do nothing but print the usage (R3) — the bare form used to deploy the local tag, and once rolled a newer release back, and a missing tag meant `latest`, which is not what the boards run (`stable`, after the soak).
 
 ## Operations
 

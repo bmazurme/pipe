@@ -36,7 +36,7 @@
 # worker (and a named volume for the work directory, which a read-only root needs); off by default, so it is turned on one board at a time.
 #
 # Settings (/etc/pipe-boardagent.env, mode 600): BRIDGE_API_URL (https://api.bridge.ntlstl.dev), BRIDGE_API_KEY (a boards-only API key of
-# the OWNER, brk_…), OWNER, REPO, BRANCH, STATE_DIR, BRIDGE_PI_DIR, MANIFEST_FILE, CHECK_SCRIPT, BOARD_HOST. Tests: GITHUB_API.
+# the OWNER, brk_…), OWNER, REPO, BRANCH, STATE_DIR, BRIDGE_PI_DIR, BRIDGE_PI_OWNER (uid:gid of the scripts in it; default: the directory's owner), MANIFEST_FILE, CHECK_SCRIPT, BOARD_HOST. Tests: GITHUB_API, CHOWN_CMD.
 set -uo pipefail
 
 OWNER="${OWNER:-bmazurme}"
@@ -46,10 +46,13 @@ GITHUB_API="${GITHUB_API:-https://api.github.com}"
 RAW_HOST="${RAW_HOST:-https://raw.githubusercontent.com}"
 STATE_DIR="${STATE_DIR:-/var/lib/pipe-boardagent}"
 BRIDGE_PI_DIR="${BRIDGE_PI_DIR:-/home/pi/bridge-pi}"
+# R3: who the scripts in BRIDGE_PI_DIR belong to (uid:gid). Empty = whoever owns that directory — the board's user, `pi`. CHOWN_CMD is for the tests.
+BRIDGE_PI_OWNER="${BRIDGE_PI_OWNER:-}"
+CHOWN_CMD="${CHOWN_CMD:-chown}"
 MANIFEST_FILE="${MANIFEST_FILE:-/usr/local/lib/pipe-boardagent/manifest.txt}"
 CHECK_SCRIPT="${CHECK_SCRIPT:-/usr/local/lib/pipe-scriptcheck/check-scripts.sh}"
 HOST="${BOARD_HOST:-$(hostname)}"
-AGENT_VERSION=7
+AGENT_VERSION=8
 # S1(2): add the container hardening (see the header) when a worker is recreated. Off unless the board's settings file says WORKER_HARDEN=1.
 WORKER_HARDEN="${WORKER_HARDEN:-0}"
 WORKER_HARDEN_TMP_SIZE="${WORKER_HARDEN_TMP_SIZE:-128m}"
@@ -225,6 +228,26 @@ installed_path_of() {
     return 0
   done < "$MANIFEST_FILE"
   return 1
+}
+
+# R3: who a script installed at $2 (the manifest's repo path $1) should belong to. The agent runs as root, so a file it writes is root's, and the
+# board's user can no longer overwrite it by hand: `scp` to ~/bridge-pi failed on exactly those (2026-11-25). A script of ~/bridge-pi goes to whoever
+# owns that directory (the board's user, `pi`); any other script keeps the owner it has. Prints uid:gid, or nothing when it cannot be told.
+owner_now() { stat -c %u:%g "$1" 2>/dev/null || stat -f %u:%g "$1" 2>/dev/null || true; }
+owner_for() {
+  local repo_path="$1" ref="$2"
+  case "$repo_path" in
+    infra/bridge-pi/*)
+      [ -z "$BRIDGE_PI_OWNER" ] || { printf '%s' "$BRIDGE_PI_OWNER"; return 0; }
+      [ ! -d "$BRIDGE_PI_DIR" ] || ref="$BRIDGE_PI_DIR" ;;
+  esac
+  owner_now "$ref"
+}
+# Never fatal: a script that is current and only has the wrong owner is better than an update that stopped over it.
+set_owner() { # path uid:gid
+  [ -n "$2" ] || return 0
+  [ "$(owner_now "$1")" != "$2" ] || return 0
+  "$CHOWN_CMD" "$2" "$1" 2>/dev/null || { log "could not give $1 to $2"; return 1; }
 }
 
 finish() { # ok(true|false) message
@@ -611,28 +634,39 @@ if update:
   BACKUP="$STATE_DIR/backup/$UPDATE_ID"
   mkdir -p "$BACKUP" || { finish false "cannot write $STATE_DIR"; return 0; }
   DONE=()
-  local changed=() unchanged=0 mode tmp base self_changed=()
+  local changed=() unchanged=0 mode tmp base self_changed=() own was_owned=()
   for item in "${plan[@]}"; do
     rp="${item%%|*}"; dest="${item#*|}"; base="$(basename "$rp")"
-    if cmp -s "$work/$base" "$dest"; then unchanged=$((unchanged + 1)); continue; fi
+    own="$(owner_for "$rp" "$dest")"
+    if cmp -s "$work/$base" "$dest"; then
+      unchanged=$((unchanged + 1))
+      # Already current, but root-owned from an older update or a `sudo scp`: give it back, so the next `scp` by the board's user works.
+      case "$rp" in infra/bridge-pi/*) if [ -n "$own" ] && [ "$(owner_now "$dest")" != "$own" ] && set_owner "$dest" "$own"; then was_owned+=("$base"); fi ;; esac
+      continue
+    fi
     # The agent's own files go last, through update_self (self-check, kept copy, rollback).
     case "$rp" in infra/boardagent/*) self_changed+=("$rp"); continue ;; esac
     cp -p "$dest" "$BACKUP/$(basename "$dest")" || { restore; finish false "could not back up $dest"; return 0; }
     DONE+=("$dest|$rp")
     mode="$(stat -c %a "$dest" 2>/dev/null || stat -f %Lp "$dest" 2>/dev/null || echo 755)"
     tmp="$dest.new.$$"
-    if ! cp "$work/$base" "$tmp" || ! chmod "$mode" "$tmp" || ! mv -f "$tmp" "$dest"; then rm -f "$tmp"; restore; finish false "could not install $dest — the old files are back"; return 0; fi
+    if ! cp "$work/$base" "$tmp" || ! chmod "$mode" "$tmp"; then rm -f "$tmp"; restore; finish false "could not install $dest — the old files are back"; return 0; fi
+    # The new file is made by root; it takes the owner the old one had (or ~/bridge-pi's owner) BEFORE it replaces it.
+    case "$rp" in infra/bridge-pi/*) [ "$(owner_now "$dest")" = "$own" ] || was_owned+=("$base") ;; esac
+    set_owner "$tmp" "$own" || true
+    if ! mv -f "$tmp" "$dest"; then rm -f "$tmp"; restore; finish false "could not install $dest — the old files are back"; return 0; fi
     if ! cmp -s "$work/$base" "$dest"; then restore; finish false "$dest differs from the fetched file after installing — the old files are back"; return 0; fi
     changed+=("$base")
   done
 
   local note=""
+  [ "${#was_owned[@]}" -eq 0 ] || note="; ${#was_owned[@]} script(s) in ~/bridge-pi given back to their owner (${was_owned[*]})"
   if [ "${#self_changed[@]}" -gt 0 ]; then
     if ! update_self "$work" "${self_changed[@]}"; then
       # update_self reported its own failure; the other files of the decision stay installed (they were fine).
       return 0
     fi
-    note="; the agent itself updated (${self_changed[*]##*/}), kept as agent-prev until its first run succeeds"
+    note="$note; the agent itself updated (${self_changed[*]##*/}), kept as agent-prev until its first run succeeds"
   fi
 
   finish true "${#changed[@]} installed (${changed[*]:-none}), $unchanged already current; commit ${sha:0:7}$note"

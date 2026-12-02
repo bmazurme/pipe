@@ -41,6 +41,7 @@ BRIDGE_API_URL=https://api.bridge.ntlstl.dev
 BRIDGE_API_KEY=
 # BOARD_HOST=ubuntu-red      # the name shown in bridge; default is the hostname
 # BRIDGE_PI_DIR=/home/pi/bridge-pi
+# BRIDGE_PI_OWNER=1000:1000   # who the scripts in BRIDGE_PI_DIR belong to after an update; default: the owner of that directory (pi)
 ENV
   chmod 600 /etc/pipe-boardagent.env
 fi

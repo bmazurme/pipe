@@ -98,12 +98,30 @@ dd_
 [ "$(cat "$T/code")" = 2 ] && [ ! -s "$DEPLOY_LOG" ] && grep -q 'ghcr' "$T/stderr"; check "deploy.sh with no argument: usage, exit 2, nothing deployed" $?
 dd_ latest
 [ "$(cat "$T/code")" = 2 ] && [ ! -s "$DEPLOY_LOG" ]; check "deploy.sh with an unknown word: refused, nothing deployed" $?
+dd_ ghcr
+[ "$(cat "$T/code")" = 2 ] && [ ! -s "$DEPLOY_LOG" ] && grep -q 'ghcr <tag>' "$T/stderr"; check "deploy.sh ghcr without a tag: usage, exit 2, nothing deployed (no silent «latest»)" $?
 dd_ ghcr stable
 [ "$(cat "$T/code")" = 0 ] && grep -q 'tag=stable ' "$DEPLOY_LOG"; check "deploy.sh ghcr stable: deploys that tag" $?
 dd_ local
 [ "$(cat "$T/code")" = 0 ] && grep -q 'tag=oldtag ' "$DEPLOY_LOG" && grep -q 'LOCAL images tagged oldtag' "$T/stderr"; check "deploy.sh local: deploys the local tag and says so" $?
 dd_ status
 [ "$(cat "$T/code")" = 0 ] && [ ! -s "$DEPLOY_LOG" ]; check "deploy.sh status still works without deploying" $?
+
+# deploy-worker.sh: the image source must be named too (R3) — a bare run used to take whatever local worker tag was left
+printf 'oldworker\n' > "$HOME/.pipe/worker-image-tag"
+rm -f "$mfile"
+dw
+[ "$(cat "$T/code")" = 2 ] && [ ! -s "$DEPLOY_LOG" ] && grep -q 'ghcr <tag>' "$T/stderr" && [ ! -e "$mfile" ]; check "deploy-worker with no argument: usage, exit 2, nothing deployed, no mode remembered" $?
+dw --managed
+[ "$(cat "$T/code")" = 2 ] && [ ! -s "$DEPLOY_LOG" ] && [ ! -e "$mfile" ]; check "deploy-worker --managed with no source: refused, nothing deployed, the mode is not changed" $?
+dw ghcr
+[ "$(cat "$T/code")" = 2 ] && [ ! -s "$DEPLOY_LOG" ]; check "deploy-worker ghcr without a tag: refused (no silent «latest»)" $?
+dw latest
+[ "$(cat "$T/code")" = 2 ] && [ ! -s "$DEPLOY_LOG" ]; check "deploy-worker with an unknown word: refused" $?
+dw --managed local
+[ "$(cat "$T/code")" = 0 ] && grep -q '^replicas=1 ' "$DEPLOY_LOG" && [ "$(cat "$mfile")" = managed ]; check "deploy-worker --managed local: deploys the node's own worker image, on request" $?
+dw status
+[ "$(cat "$T/code")" = 0 ] && [ ! -s "$DEPLOY_LOG" ]; check "deploy-worker status still works without deploying" $?
 
 echo; echo "passed $PASS, failed $FAILED"
 [ "$FAILED" -eq 0 ]

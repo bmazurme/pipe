@@ -2,11 +2,11 @@
 #
 # Deploys the Pi stack. Run on white (the node labelled bridge-primary), from this directory:
 #
-#   ./deploy.sh ghcr [tag]   # pulls the images from GHCR (tag: a commit sha, `stable` — what autodeploy runs — or `latest`, default latest)
+#   ./deploy.sh ghcr <tag>   # pulls the images from GHCR; the tag is always named: a commit sha, `stable` (what autodeploy runs) or `latest`
 #   ./deploy.sh local        # the images build-images.sh left on this node (the tag in ~/.pipe/image-tag): the fallback when GitHub is
 #                            # unreachable. Deliberately NOT the default: a bare run once put a months-old local tag over a newer release.
 #   ./deploy.sh status       # services, replicas, health
-# Anything else (including no argument) prints this and does nothing.
+# Anything else (no argument, or `ghcr` without a tag) prints this and does nothing.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -21,8 +21,10 @@ fi
 
 # The source of the images must be named: a bare `./deploy.sh` used to mean "whatever tag build-images.sh left here", and did put an old
 # local build over the running release (2026-11-21: about twenty minutes of a rolled-back bridge).
+# `ghcr` needs its tag too (R3): «the newest» is a guess, and `latest` is not what the board runs (`stable`, after the soak).
 case "${1:-}" in
-  ghcr|local) ;;
+  ghcr) [ -n "${2:-}" ] || { sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; } ;;
+  local) ;;
   *)
     sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
@@ -50,7 +52,7 @@ done
 RESOLVE=never
 if [ "${1:-}" = ghcr ]; then
   # Images from GitHub Container Registry (public packages — see infra/bridge-pi/README.md); the swarm resolves the tag to a digest.
-  IMAGE_TAG="${2:-latest}"
+  IMAGE_TAG="$2"
   IMAGE_BACKEND=ghcr.io/bmazurme/pipe-bridge-backend
   IMAGE_FRONTEND=ghcr.io/bmazurme/pipe-bridge-frontend
   export IMAGE_BACKEND IMAGE_FRONTEND
