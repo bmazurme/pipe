@@ -5,6 +5,7 @@ import { parseVlessLink } from '../worker/vless-link';
 import { OUTBOUND_FETCH_TIMEOUT_MS, isTimeoutError } from './outbound';
 import {
   assertPublicHttpsUrl,
+  isDirectVlessLink,
   parseSubscriptionBody,
   ParsedSubscription,
 } from './subscription';
@@ -111,12 +112,17 @@ export class SubscriptionService {
     rawUrl: string,
     label = 'подписка',
   ): Promise<ResolvedSubscription> {
-    const parsed = parseSubscriptionBody(await this.download(rawUrl, label));
+    const direct = isDirectVlessLink(rawUrl);
+    const parsed = parseSubscriptionBody(
+      direct ? rawUrl.trim() : await this.download(rawUrl, label),
+    );
     const link = parsed.links[0];
 
     if (!link) {
       throw new BadGatewayException(
-        `VPN «${label}»: в подписке нет ссылки, с которой можно поднять туннель (нужна vless:// с security=reality и tcp)${parsed.unsupported ? `; других ссылок: ${parsed.unsupported}` : ''}`,
+        direct
+          ? `VPN «${label}»: по этой ссылке туннель не поднять (нужна vless:// с security=reality и tcp)`
+          : `VPN «${label}»: в подписке нет ссылки, с которой можно поднять туннель (нужна vless:// с security=reality и tcp)${parsed.unsupported ? `; других ссылок: ${parsed.unsupported}` : ''}`,
       );
     }
 

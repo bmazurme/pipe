@@ -122,7 +122,7 @@ describe('VpnPage: connections by subscription link', () => {
       expect(bodies[1].name).toBe('api.provider.example');
     });
 
-    it('will not send a link that is not https://', async () => {
+    it('will not send a link that is neither https:// nor vless://', async () => {
       const user = userEvent.setup();
       serve();
 
@@ -131,8 +131,35 @@ describe('VpnPage: connections by subscription link', () => {
       await user.click(screen.getByText('Новое подключение'));
       await user.type(screen.getByPlaceholderText('https://провайдер.example/…#Название'), 'http://api.provider.example/sub');
 
-      expect(screen.getByText('Нужна ссылка https://…')).toBeTruthy();
+      expect(screen.getByText('Нужна ссылка https://… или vless://…')).toBeTruthy();
       expect((screen.getByRole('button', { name: 'Добавить подключение' }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('takes a single vless:// link in place of a subscription address, with the name after its #, and sends it as it is', async () => {
+      const user = userEvent.setup();
+      let body: unknown;
+      serve(async (request) => {
+        if (request.url.endsWith('/vpn/connections') && request.method === 'POST') {
+          body = JSON.parse(await request.clone().text());
+
+          return json({ id: 4, name: 'yc-relay', kind: 'subscription', serverAddress: '89.169.132.49', isActive: false, createdAt: '2026-12-02T00:00:00.000Z' });
+        }
+
+        return undefined;
+      });
+      const link = 'vless://11111111-2222-3333-4444-555555555555@89.169.132.49:8443?type=tcp&security=reality&sni=ya.ru&pbk=PUB#yc-relay';
+
+      renderPage();
+      await screen.findByText('panel-box');
+      await user.click(screen.getByText('Новое подключение'));
+      await user.type(screen.getByPlaceholderText('https://провайдер.example/…#Название'), link);
+
+      expect(screen.getByDisplayValue('yc-relay')).toBeTruthy();
+      expect(screen.queryByText('Нужна ссылка https://… или vless://…')).toBeNull();
+
+      await user.click(screen.getByText('Добавить подключение'));
+
+      await waitFor(() => expect(body).toEqual({ name: 'yc-relay', subscriptionUrl: link }));
     });
 
     it("shows bridge's reason when it could not read the link, and keeps the form", async () => {

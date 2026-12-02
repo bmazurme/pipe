@@ -51,6 +51,32 @@ describe('SubscriptionService.resolve', () => {
     expect(init.headers['User-Agent']).toBe('pipe-bridge');
   });
 
+  it('takes a single vless:// link as a subscription of one link, without asking the network', async () => {
+    const result = await service.resolve(LINK, 'relay');
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      link: LINK,
+      host: '203.0.113.9',
+      port: 443,
+      links: [LINK],
+    });
+  });
+
+  it('refuses a vless:// link a tunnel cannot run, and does not put the link into the message', async () => {
+    const bad =
+      'vless://11111111-2222-3333-4444-555555555555@203.0.113.9:443?type=ws&security=tls&sni=SECRET-SNI#x';
+    const error = (await service
+      .resolve(bad, 'relay')
+      .catch((e: unknown) => e)) as Error;
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(error).toBeInstanceOf(BadGatewayException);
+    expect(error.message).toMatch(/по этой ссылке туннель не поднять/);
+    expect(error.message).not.toContain('SECRET-SNI');
+    expect(error.message).not.toContain('11111111-2222');
+  });
+
   it('follows a redirect to another public https address', async () => {
     fetchMock
       .mockResolvedValueOnce(

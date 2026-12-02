@@ -4519,7 +4519,6 @@ export interface components {
         };
         CreateVpnConnectionDto: {
             name: string;
-            /** Format: uri */
             subscriptionUrl?: string;
             /** Format: uri */
             panelUrl?: string;

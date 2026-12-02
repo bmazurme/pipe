@@ -1,5 +1,6 @@
 import {
   assertPublicHttpsUrl,
+  isDirectVlessLink,
   parseSubscriptionBody,
   renameLink,
   subscriptionName,
@@ -123,5 +124,22 @@ describe('subscriptionName and renameLink', () => {
     expect(renameLink('vless://u@h:443?a=b', 'x')).toBe(
       'vless://u@h:443?a=b#x',
     );
+  });
+});
+
+describe('isDirectVlessLink', () => {
+  it('is true for one vless:// link, with or without surrounding whitespace', () => {
+    expect(isDirectVlessLink(reality('203.0.113.9'))).toBe(true);
+    expect(isDirectVlessLink(`  ${reality('203.0.113.9')}\n`)).toBe(true);
+    expect(isDirectVlessLink('VLESS://u@h:1?x=y')).toBe(true);
+  });
+
+  it('is false for an https address, a list of links, or anything else', () => {
+    expect(isDirectVlessLink('https://p.example/sub/x')).toBe(false);
+    expect(
+      isDirectVlessLink(`${reality('a.example')}\n${reality('b.example')}`),
+    ).toBe(false);
+    expect(isDirectVlessLink('vmess://x')).toBe(false);
+    expect(isDirectVlessLink('')).toBe(false);
   });
 });
