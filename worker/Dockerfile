@@ -62,6 +62,13 @@ RUN addgroup -S -g 101 pipe-worker && adduser -S -u 100 -G pipe-worker pipe-work
  && apk add --no-cache setpriv \
  && id -u pipe-worker | grep -qx 100 && id -u pipe-runner | grep -qx 101 && getent group pipe-jobs | grep -q ':102:'
 
+# Alpine publishes a security fix to its repositories before the official image is rebuilt on it (Trivy, #1383: OpenSSL
+# 3.5.9 -> 3.5.10 sat in the repositories while node:26-alpine still shipped r0). Take what the repositories have now; the nightly Trivy scan
+# says when this stops being enough.
+# AFTER the users above, on purpose: the upgrade brings in a system user (klogd) that takes the first free ids — 100/101, the very numbers pinned
+# above — and the build then fails (or, worse, a volume's files end up owned by the wrong account). With the users already in place it gets the next free ones.
+RUN apk upgrade --no-cache
+
 # A3: the check the worker runs on a result before it leaves (scripts/verify-changed.mjs of the job's own repository). It executes the code the model
 # just wrote, so it too runs as pipe-runner, through this one root-owned wrapper. `--probe` lets the worker tell «the image has no wrapper» from «a
 # check failed».
