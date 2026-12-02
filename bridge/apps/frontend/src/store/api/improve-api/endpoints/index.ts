@@ -264,6 +264,46 @@ export interface QualityView {
   byTier: QualityGroup[];
 }
 
+/** A5: why the owner said no, counted per reason. */
+export type ReasonCounts = Record<DeclineReason, number>;
+
+export interface ProposalCategoryFigures {
+  category: string;
+  made: number;
+  /** Filed as an issue or started. */
+  accepted: number;
+  declined: number;
+  duplicate: number;
+  /** Nothing has happened to it: it waits for the owner. */
+  pending: number;
+  declinedByReason: ReasonCounts;
+  /** accepted / (accepted + declined); null when nothing was decided. */
+  acceptedRate: number | null;
+}
+
+export type ProposalFigures = Omit<ProposalCategoryFigures, 'category'> & { byCategory: ProposalCategoryFigures[] };
+
+export interface ClosedPrView {
+  prNumber: number;
+  title: string;
+  closedAt: string | null;
+  reason: DeclineReason | null;
+}
+
+export interface ClosedFigures {
+  total: number;
+  withReason: number;
+  byReason: ReasonCounts;
+  recent: ClosedPrView[];
+}
+
+/** A5: what the owner does with the analysis proposals, and why pull requests are closed unmerged. */
+export interface ProposalsView {
+  days: number;
+  proposals: ProposalFigures;
+  closed: ClosedFigures;
+}
+
 export type CardVerdict = 'solid' | 'weak' | 'thin';
 
 /** A10: what one model closes at one size tier, from the pull requests that were started on it. */
@@ -344,6 +384,18 @@ const improveApiEndpoints = improveApi.injectEndpoints({
       query: (days) => `improve/quality?days=${days}`,
       providesTags: ['ImproveRuns'],
       transformErrorResponse: errorMessage('Не удалось загрузить показатели качества'),
+    }),
+    // A5: what the owner takes and turns down of the analysis proposals, and the reasons given for closing pull requests unmerged.
+    getImproveProposals: builder.query<ProposalsView, number>({
+      query: (days) => `improve/quality/proposals?days=${days}`,
+      providesTags: ['ImproveRuns'],
+      transformErrorResponse: errorMessage('Не удалось загрузить предложения'),
+    }),
+    // One click: why this pull request was closed without a merge (the next analysis is told), or the answer taken back.
+    setImproveCloseReason: builder.mutation<ClosedPrView, { prNumber: number; reason: DeclineReason | null }>({
+      query: ({ prNumber, reason }) => ({ url: `improve/quality/prs/${prNumber}/close-reason`, method: reason ? 'POST' : 'DELETE', body: reason ? { reason } : undefined }),
+      invalidatesTags: ['ImproveRuns'],
+      transformErrorResponse: errorMessage('Не удалось сохранить причину'),
     }),
     // A10: model cards — what each model closes at each tier, and the router's table checked against them (advice only).
     getImproveModelCards: builder.query<ModelCards, number>({
@@ -486,6 +538,8 @@ export const {
   useApproveImprovePlanMutation,
   useRejectImprovePlanMutation,
   useGetImproveQualityQuery,
+  useGetImproveProposalsQuery,
+  useSetImproveCloseReasonMutation,
   useGetImproveModelCardsQuery,
   useSaveKnowledgeMutation,
   useRefreshImproveQualityMutation,

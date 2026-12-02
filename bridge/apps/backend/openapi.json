@@ -4178,6 +4178,104 @@
         ]
       }
     },
+    "/api/v1/improve/quality/proposals": {
+      "get": {
+        "operationId": "ImproveController_proposalsView",
+        "parameters": [
+          {
+            "name": "days",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Improve"
+        ]
+      }
+    },
+    "/api/v1/improve/quality/prs/{number}/close-reason": {
+      "post": {
+        "operationId": "ImproveController_closeReason",
+        "parameters": [
+          {
+            "name": "number",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclineItemDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Improve"
+        ]
+      },
+      "delete": {
+        "operationId": "ImproveController_clearCloseReason",
+        "parameters": [
+          {
+            "name": "number",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Improve"
+        ]
+      }
+    },
     "/api/v1/improve/quality/refresh": {
       "post": {
         "operationId": "ImproveController_refreshQuality",
@@ -11759,6 +11857,24 @@
           "title"
         ]
       },
+      "DeclineItemDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "enum": [
+              "too-small",
+              "wrong",
+              "duplicate",
+              "not-now",
+              "already-done"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
       "ImproveRun": {
         "type": "object",
         "properties": {
@@ -12107,24 +12223,6 @@
         },
         "required": [
           "model"
-        ]
-      },
-      "DeclineItemDto": {
-        "type": "object",
-        "properties": {
-          "reason": {
-            "enum": [
-              "too-small",
-              "wrong",
-              "duplicate",
-              "not-now",
-              "already-done"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "reason"
         ]
       },
       "CreateIssuesDto": {

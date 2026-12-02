@@ -68,6 +68,10 @@ export class ImproveSettings {
   @Column({ type: 'smallint', default: 5 })
   dailyIssueCap: number;
 
+  // A5: the Monday (Moscow, YYYY-MM-DD) of the week the «what you do not accept» message was last handled for, so it goes out once a week.
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  lastDeclineDigestWeek: string | null;
+
   @CreateDateColumn({ type: 'timestamp' })
   createdAt: Date;
 

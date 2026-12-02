@@ -211,3 +211,15 @@ export const DECLINE_REASON_LABEL: Record<'too-small' | 'wrong' | 'duplicate' | 
   'not-now': 'Не сейчас',
   'already-done': 'Уже сделано',
 };
+
+type DeclineReasonKey = keyof typeof DECLINE_REASON_LABEL;
+const REASONS = Object.keys(DECLINE_REASON_LABEL) as DeclineReasonKey[];
+
+// «слишком мелко ×2, неверно ×1» — the reasons with a count, commonest first.
+export function reasonsText(counts: Record<DeclineReasonKey, number>): string {
+  return REASONS.filter((reason) => counts[reason] > 0)
+    .sort((a, b) => counts[b] - counts[a])
+    .map((reason) => `${DECLINE_REASON_LABEL[reason].toLowerCase()} ×${counts[reason]}`)
+    .join(', ');
+}
+
