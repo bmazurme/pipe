@@ -54,7 +54,7 @@ has its own on-demand status check and `vless://` connection link
 just the active one.
 
 A connection is either an x-ui panel (above) or a **subscription link** (`kind: 'subscription'`; added from the same form, tab «Ссылка подписки»,
-`POST /api/v1/vpn/connections` with `{ name, subscriptionUrl }`): an `https://` address a VPN provider gives out
+`POST /api/v1/vpn/connections` with `{ name, subscriptionUrl }`): an `https://` address a VPN provider gives out (or, for a server of your own such as `infra/yc-relay`, a single `vless://` Reality/tcp link in the same field — taken as a subscription of one link, nothing is fetched)
 (`https://host/<token>#Name`) that answers with a list of `vless://` links — plain text, one per line, or the same list in base64. Bridge fetches
 it (`vpn/subscription.service.ts`: https only, no private or loopback addresses, redirects re-checked, 10 s and 1 MB limits, no address in any
 error message) when the connection is added — a link it cannot read is refused with the reason — and runs with the **first** `vless://` link that

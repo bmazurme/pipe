@@ -5,12 +5,43 @@ import {
   IsUrl,
   Matches,
   MaxLength,
+  ValidateBy,
   ValidateIf,
+  ValidationOptions,
+  buildMessage,
+  isURL,
 } from 'class-validator';
+
+import { isDirectVlessLink } from '../subscription';
 
 // Two shapes: an x-ui panel (panelUrl + panelApiToken + serverAddress) or a subscription link (subscriptionUrl alone — the
 // server comes from the link). The controller rejects a body that mixes them.
 const isPanel = (dto: CreateVpnConnectionDto) => !dto.subscriptionUrl;
+
+// An https:// subscription address, or one vless:// link standing in for a subscription of its own.
+function IsSubscriptionSource(options?: ValidationOptions): PropertyDecorator {
+  return ValidateBy(
+    {
+      name: 'isSubscriptionSource',
+      validator: {
+        validate: (value: unknown) =>
+          typeof value === 'string' &&
+          (isDirectVlessLink(value) ||
+            isURL(value, {
+              protocols: ['https'],
+              require_protocol: true,
+              require_tld: true,
+            })),
+        defaultMessage: buildMessage(
+          (eachPrefix) =>
+            `${eachPrefix}$property must be an https:// address or a vless:// link`,
+          options,
+        ),
+      },
+    },
+    options,
+  );
+}
 
 export class CreateVpnConnectionDto {
   @IsString()
@@ -18,11 +49,12 @@ export class CreateVpnConnectionDto {
   @MaxLength(255)
   name: string;
 
-  // An https:// address that answers with vless:// links (v2rayN / Hiddify style). It holds the provider's token.
+  // An https:// address that answers with vless:// links (v2rayN / Hiddify style), or a single vless:// link. Either holds a
+  // secret (the provider's token, or the server's keys), so it is stored encrypted and never read back.
   @IsOptional()
   @IsString()
   @MaxLength(2048)
-  @IsUrl({ protocols: ['https'], require_protocol: true, require_tld: true })
+  @IsSubscriptionSource()
   subscriptionUrl?: string;
 
   @ValidateIf(isPanel)
