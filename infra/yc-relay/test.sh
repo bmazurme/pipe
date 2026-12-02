@@ -55,6 +55,7 @@ XRAY_X25519_CMD="printf 'PrivateKey: $PRIV\nPassword (PublicKey): $PUB\nHash32: 
 LOG="$T/calls.log"; : > "$LOG"
 for tool in docker ufw; do printf '#!/usr/bin/env bash\necho "%s $*" >> "%s"\n[ "$1" = ps ] && exit 0\nexit 0\n' "$tool" "$LOG" > "$BIN/$tool"; chmod +x "$BIN/$tool"; done
 printf '#!/usr/bin/env bash\nexit 0\n' > "$BIN/ss"; chmod +x "$BIN/ss"
+printf '#!/usr/bin/env bash\necho "chown $*" >> "%s"\n' "$LOG" > "$BIN/chown"; chmod +x "$BIN/chown"
 printf '#!/usr/bin/env bash\necho 0\n' > "$BIN/id"; chmod +x "$BIN/id"
 rm -rf "$T/out"; mk 1 > "$T/ok.txt"; gen "$T/ok.txt"
 inst() { OUT_DIR="$T/out" bash "$HERE/install.sh" "$@" > "$T/stdout" 2> "$T/err"; }
@@ -62,6 +63,7 @@ inst --dry-run; code=$?
 [ "$code" = 0 ] && grep -q "would: ufw allow 8443/tcp" "$T/stdout" && [ ! -s "$LOG" ]; check "--dry-run says what it would do and does nothing" $?
 : > "$LOG"; inst; code=$?
 [ "$code" = 0 ] && grep -q "run --rm .*run -test" "$LOG" && grep -q "run -d --name pipe-yc-relay --restart always --network host --memory 128m --cap-drop ALL" "$LOG" && grep -q "ufw allow 8443/tcp" "$LOG"; check "install: tests the config, then starts a restart-always host-network container with a memory limit and opens the port" $?
+grep -q "chown 65532:65532 $T/out/config.json" "$LOG"; check "install: hands config.json to the image's unprivileged user (65532), or the container cannot read it" $?
 python3 - "$LOG" <<'PY' 2>"$T/err"
 import sys
 lines = open(sys.argv[1]).read().splitlines()
