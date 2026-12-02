@@ -191,11 +191,23 @@ describe('LeaderService', () => {
     });
     expect(fresh.service.status()).toMatchObject({ epoch: 1, site: 'vm' });
 
-    const existing = build(ON, { epoch: 7, site: 'pi' });
+    const existing = build({ LEADER_ENFORCE: 'on' }, { epoch: 7, site: 'pi' });
 
     await existing.service.loadOwnTerm();
     expect(existing.repo.save).not.toHaveBeenCalled();
     expect(existing.service.status()).toMatchObject({ epoch: 7, site: 'pi' });
+  });
+
+  it('SITE_ID names the site, the row only gives the epoch (a row made before SITE_ID was set must not rename it)', async () => {
+    const { service } = build(ON, { epoch: 4, site: 'single' });
+
+    await service.loadOwnTerm();
+    expect(service.status()).toMatchObject({ epoch: 4, site: 'vm' });
+
+    const other = build(ON, { epoch: 4, site: 'pi' });
+
+    await other.service.loadOwnTerm();
+    expect(other.service.status()).toMatchObject({ epoch: 4, site: 'vm' });
   });
 
   it('without SITE_ID it is the only site there is: «single»', async () => {

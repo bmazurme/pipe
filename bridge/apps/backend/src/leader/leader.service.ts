@@ -82,7 +82,7 @@ export class LeaderService implements OnModuleInit {
     };
   }
 
-  // This site's own row: created on first start (epoch 1), and a row left by another site's term is not rewritten here — `promote` owns changes.
+  // This site's own term: the row is created on first start (epoch 1) and never rewritten here — `promote` owns changes.
   async loadOwnTerm(): Promise<void> {
     try {
       let row = await this.terms.findOneBy({ id: SITE_LEADER_ID });
@@ -95,7 +95,17 @@ export class LeaderService implements OnModuleInit {
         } as SiteLeader);
       }
 
-      this.own = { epoch: row.epoch, site: row.site };
+      // The site is what this process was told it is (SITE_ID); the row supplies only the term. A row made before SITE_ID was set (or by
+      // another site's term) must not rename the site the watchers and the record are compared with.
+      const configured = this.config.get<string>('SITE_ID')?.trim();
+
+      if (configured && row.site !== configured && row.site !== 'single') {
+        this.logger.warn(
+          `The term row says site ${row.site}, SITE_ID says ${configured}: the epoch ${row.epoch} is taken from the row, the site from SITE_ID.`,
+        );
+      }
+
+      this.own = { epoch: row.epoch, site: configured || row.site };
     } catch (error) {
       // A read-only standby cannot insert; its backend does not run anyway. Keep what we have.
       this.logger.warn(`Own term not read: ${(error as Error).message}`);
