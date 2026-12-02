@@ -1,8 +1,8 @@
 # Failover without split-brain: what is built and the drill (R8)
 
-Source: `CLOUD-FIRST-PLAN.md` §5.2–§5.4, Stage 5 and Stage 10. This page is what exists **in the repository** and the checklist to prove it. The switch-over
-itself (`promote`, the DNS flip, failback) is Stage 9 and is not written yet — until it is, nothing moves traffic automatically, and
-`LEADER_ENFORCE` stays off.
+Source: `CLOUD-FIRST-PLAN.md` §5.2–§5.4, Stage 5 and Stage 10. This page is what exists **in the repository** and the checklist to prove it. The DNS half of the switch-over (the leader record and the addresses) is written now — `infra/dns/` (`flip.sh`, rehearsed on a test name, see its README);
+`promote` and failback **between sites** (Stage 9 step 2) are not, because the second site they need does not exist yet. Until it does, nothing moves traffic automatically.
+(`LEADER_ENFORCE` is on at home since 2026-12-02 — see the drill entry in `docs/incidents/`.)
 
 ## Switching it on at home (step by step)
 On white the backend gets its settings from `~/.pipe/bridge.env` (`infra/bridge-pi/bridge-pi.yml` passes `SITE_ID`, `LEADER_ENFORCE`, `LEADER_TXT_NAME` through).
@@ -33,7 +33,7 @@ On the new primary, after `pg_ctl promote`:
 ```sql
 UPDATE site_leader SET epoch = epoch + 1, site = 'pi', "updatedAt" = now() WHERE id = 1;
 ```
-and the TXT record `_leader.ntlstl.dev` = `epoch=<same number>;site=pi;ts=<UTC time>` (REG.API, `infra/dns`, Stage 9). The old site sees it within about 15 s.
+and the TXT record `_leader.ntlstl.dev` = `epoch=<same number>;site=pi;ts=<UTC time>` (REG.API: `infra/dns/flip.sh <site> --epoch <that number> --apply`). The old site sees it within about 15 s **of the record reaching the name servers, which takes minutes, not seconds** (measured, `infra/dns/README.md`).
 Order matters: **the old site is fenced first (stop its stack or scale the backend to 0), then the database is promoted, then the record is written.**
 
 ## The drill (quarterly, and after any change to this code)
@@ -47,7 +47,7 @@ Do it with enforcement on **on the test pair** (or on a `flip-test` zone name vi
 6. **Two backends, one database** (the acceptance of Stage 5): start a second backend on the same database with a different `SITE_ID` and a higher epoch in the record: the first stops its schedulers within 30 s and only one site's jobs run.
 7. Write the result (date, what was seen, anything unexpected) in `docs/incidents/` as a drill entry, and the next date.
 
-The drill is **not** the same as the real failover drill (Stage 10: stack off → promote → DNS → measure RTO/RPO); that waits for Stage 9.
+The drill is **not** the same as the real failover drill (Stage 10: stack off → promote → DNS → measure RTO/RPO); that waits for the cross-site `promote` (Stage 9 step 2) and a second site.
 
 ## Known remainder (from the plan)
 A site that is alive but cut off from DNS and from our checks does not see the record; clients with a cached DNS answer may still write to it for up to the TTL (120 s).
