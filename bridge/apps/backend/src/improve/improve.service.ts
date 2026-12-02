@@ -84,6 +84,7 @@ import {
   shouldPlan,
 } from './plan';
 import { TelegramCallbackRegistry } from '../loop/telegram-callbacks';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const LOG_DIGEST_DAYS = 7;
 const LOG_DIGEST_ROWS = 300;
@@ -1461,6 +1462,7 @@ export class ImproveService implements OnModuleInit {
   // ------------------------------------------------- follow the jobs, publish
 
   @Interval(ADVANCE_EVERY_MS)
+  @LeaderOnly()
   async advance(): Promise<void> {
     if (this.advancing) return;
 

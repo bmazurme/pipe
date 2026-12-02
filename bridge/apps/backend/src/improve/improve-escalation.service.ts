@@ -24,6 +24,7 @@ import {
 import { ImproveRun, ImproveRunStatus } from './entities/improve-run.entity';
 import { ImproveSettings } from './entities/improve-settings.entity';
 import { ImproveService } from './improve.service';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const SWEEP_EVERY_MS = 60_000;
 // A failure older than this is not picked up any more: the owner has long since looked at it, and a stronger model started hours later is a surprise.
@@ -121,6 +122,7 @@ export class ImproveEscalationService {
   // ------------------------------------------------------- a failed run
 
   @Interval(SWEEP_EVERY_MS)
+  @LeaderOnly()
   async sweep(now = new Date()): Promise<void> {
     if (this.sweeping) return;
 

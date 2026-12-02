@@ -8,6 +8,7 @@ import { ImproveRun } from './entities/improve-run.entity';
 import { ImproveSettings } from './entities/improve-settings.entity';
 import { ImproveQualityService } from './improve-quality.service';
 import { declineDigest } from './proposal-stats';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const EVERY_MS = 60 * 60_000;
 // The message looks back this far: a week of decisions says little about taste, a month says more.
@@ -53,6 +54,7 @@ export class ImproveDeclineDigestService {
   }
 
   @Interval(EVERY_MS)
+  @LeaderOnly()
   async sweep(now = new Date()): Promise<number> {
     if (this.running || !ImproveDeclineDigestService.isDue(now)) return 0;
 

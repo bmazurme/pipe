@@ -28,6 +28,7 @@ import {
 } from './entities/chat-message.entity';
 import { MAX_ERROR_MESSAGE_LENGTH, MAX_PROGRESS_LENGTH } from './chat.limits';
 import { redactChatText } from '../logs/redact';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 // A turn that has been Running longer than this is assumed lost (worker died or the claim response never arrived).
 export const STALE_TURN_MS = 30 * 60 * 1000;
@@ -289,6 +290,7 @@ export class ChatService {
   // Nothing else ever leaves Running except completeTurn/failTurn, so a turn
   // whose worker died would otherwise stay "thinking" forever.
   @Interval(5 * 60 * 1000)
+  @LeaderOnly()
   async failStaleTurns(): Promise<number> {
     try {
       const cutoff = new Date(Date.now() - STALE_TURN_MS);

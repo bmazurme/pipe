@@ -53,6 +53,7 @@ import {
   selectLabSnapshot,
   taskWithSkipped,
 } from './lab-result';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const ADVANCE_EVERY_MS = 15_000;
 // A run claimed for publishing and untouched this long was lost to a restart.
@@ -538,6 +539,7 @@ export class LabRunsService {
   }
 
   @Interval(ADVANCE_EVERY_MS)
+  @LeaderOnly()
   async advance(): Promise<void> {
     if (this.advancing) return;
 

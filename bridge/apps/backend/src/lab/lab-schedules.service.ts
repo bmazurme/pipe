@@ -29,6 +29,7 @@ import { LabSchedule } from './entities/lab-schedule.entity';
 import type { LabExecutor } from './lab-executor';
 import { LabProjectsService } from './lab-projects.service';
 import { LabRunsService } from './lab-runs.service';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const SCHEDULE_TICK_MS = 60_000;
 
@@ -149,6 +150,7 @@ export class LabSchedulesService implements OnModuleInit {
   }
 
   @Interval(SCHEDULE_TICK_MS)
+  @LeaderOnly()
   async tick(now = new Date()): Promise<void> {
     if (this.ticking) return;
 

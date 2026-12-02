@@ -10,6 +10,7 @@ import { NotificationSettingsService } from './notification-settings.service';
 import { NotifyStatsService } from './notify-stats.service';
 import { buildDigests, formatLocalTime, isQuietNow } from './quiet-hours';
 import { InlineButton, TelegramService } from './telegram.service';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const FLUSH_EVERY_MS = 60_000;
 // A message held back from a burst waits at least this long, so the ones that follow join the same group message.
@@ -130,6 +131,7 @@ export class NotifyService {
   }
 
   @Interval(FLUSH_EVERY_MS)
+  @LeaderOnly()
   async flush(): Promise<void> {
     if (
       this.flushing ||

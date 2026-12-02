@@ -33,6 +33,7 @@ import {
   revertedPrNumbers,
   summarizeQuality,
 } from './quality';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const SYNC_EVERY_MS = 30 * 60_000;
 // Each pull request costs two or three GitHub calls; the backlog drains over several syncs instead of one burst.
@@ -206,6 +207,7 @@ export class ImproveQualityService {
   }
 
   @Interval(SYNC_EVERY_MS)
+  @LeaderOnly()
   async tick(): Promise<void> {
     if (!this.github.isConfigured()) return;
 
