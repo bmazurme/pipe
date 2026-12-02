@@ -183,6 +183,7 @@ jobs:
       - run: bash infra/external-surface/test.sh
       - run: bash infra/security-scan/test.sh
       - run: bash infra/leader-gate/test.sh
+      - run: bash infra/yc-relay/test.sh
       - run: node scripts/incident-summary.mjs --check
       # S9: one xray pin in both Dockerfiles, and the configs both builders emit are accepted by exactly that image (exit 2 = no docker on this runner)
       - run: node --no-warnings scripts/xray-config-check.mjs || [ $? -eq 2 ]
