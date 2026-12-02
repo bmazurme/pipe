@@ -114,7 +114,7 @@ python3 - "$T/calls/1" "$SHA" <<'PY'
 import json, sys
 body = json.loads(open(sys.argv[1]).read().split("\n", 1)[1])
 scripts = {s["repoPath"]: s["status"] for s in body["scripts"]}
-ok = (body["host"] == "ubuntu-red" and body["mainSha"] == sys.argv[2] and body["agentVersion"] == "7"
+ok = (body["host"] == "ubuntu-red" and body["mainSha"] == sys.argv[2] and body["agentVersion"] == "8"
       and scripts == {"infra/backup/uploads-pull.sh": "outdated", "infra/backup/backup.sh": "current", "infra/notify/notify-telegram": "outdated"})
 sys.exit(0 if ok else 1)
 PY
@@ -594,6 +594,42 @@ done
 fresh; EXTRA_HOSTCONFIG='{"CapAdd":["CAP_SETUID"],"SecurityOpt":["no-new-privileges:true"]}' docker_world pipe-worker-pi-red; worker_decision 41; agent apply
 run="$(grep '^run ' "$FD/log")"
 grep -q '"ok": true' <<< "$(last_result)" && grep -q -- '--cap-add SETUID' <<< "$run" && grep -q -- '--security-opt no-new-privileges' <<< "$run"; check "hardening: the CAP_ prefix and no-new-privileges:true are understood" $?
+
+
+# ---- R3: the scripts of ~/bridge-pi stay the board user's (the agent runs as root; a root-owned deploy.sh blocked the user's own `scp`)
+# A fake chown that only writes down what it was asked, and the repository's side of deploy.sh.
+mkdir -p "$T/repo/$SHA/infra/bridge-pi"
+printf '#!/usr/bin/env bash\necho deploy v2\n' > "$T/repo/$SHA/infra/bridge-pi/deploy.sh"
+printf '#!/bin/sh\nprintf "%%s %%s\\n" "$1" "$(basename "$2" | sed "s/\\.new\\..*//")" >> "$CHOWN_LOG"\n' > "$T/bin/fakechown"; chmod +x "$T/bin/fakechown"
+export CHOWN_LOG="$T/chown.log"
+r3() { : > "$CHOWN_LOG"; printf '#!/usr/bin/env bash\necho deploy v1\n' > "$T/board/bridge-pi/deploy.sh"; chmod 755 "$T/board/bridge-pi/deploy.sh"; }
+
+fresh; r3; decision 60 infra/bridge-pi/deploy.sh infra/backup/uploads-pull.sh
+CHOWN_CMD="$T/bin/fakechown" BRIDGE_PI_OWNER=4242:4343 agent apply
+[ "$(cat "$T/code")" = 0 ] && grep -q '"ok": true' <<< "$(last_result)" && grep -q 'deploy v2' "$T/board/bridge-pi/deploy.sh"; check "a bridge-pi script is installed" $?
+grep -qx '4242:4343 deploy.sh' "$CHOWN_LOG"; check "...and given to ~/bridge-pi's owner before it replaces the old one" $?
+[ "$(grep -c . "$CHOWN_LOG")" = 1 ]; check "...while a script outside ~/bridge-pi keeps its owner (no chown for it)" $?
+grep -q 'given back to their owner (deploy.sh)' <<< "$(last_result)"; check "...and the result tells the owner it was done" $?
+
+# Current already, but owned by the wrong account (an old `sudo scp`): the approved update hands it back.
+fresh; r3; cp "$T/repo/$SHA/infra/bridge-pi/deploy.sh" "$T/board/bridge-pi/deploy.sh"; : > "$CHOWN_LOG"; decision 61 infra/bridge-pi/deploy.sh
+CHOWN_CMD="$T/bin/fakechown" BRIDGE_PI_OWNER=4242:4343 agent apply
+[ "$(cat "$T/code")" = 0 ] && grep -q '"ok": true' <<< "$(last_result)" && grep -qx '4242:4343 deploy.sh' "$CHOWN_LOG" && grep -q 'given back to their owner' <<< "$(last_result)"; check "a current script with the wrong owner is handed back, not left" $?
+
+# Already the right owner: nothing to do, nothing said.
+fresh; r3; cp "$T/repo/$SHA/infra/bridge-pi/deploy.sh" "$T/board/bridge-pi/deploy.sh"; : > "$CHOWN_LOG"; decision 62 infra/bridge-pi/deploy.sh
+CHOWN_CMD="$T/bin/fakechown" BRIDGE_PI_OWNER="$(stat -c %u:%g "$T/board/bridge-pi/deploy.sh" 2>/dev/null || stat -f %u:%g "$T/board/bridge-pi/deploy.sh")" agent apply
+[ ! -s "$CHOWN_LOG" ] && ! grep -q 'given back' <<< "$(last_result)"; check "a script that already has the right owner is not touched" $?
+
+# Without BRIDGE_PI_OWNER it is the owner of the directory itself (here: whoever runs the test, so nothing differs and nothing is asked).
+fresh; r3; decision 63 infra/bridge-pi/deploy.sh
+CHOWN_CMD="$T/bin/fakechown" agent apply
+[ ! -s "$CHOWN_LOG" ] && grep -q 'deploy v2' "$T/board/bridge-pi/deploy.sh" && grep -q '"ok": true' <<< "$(last_result)"; check "by default the owner is the directory's: installed, no chown needed" $?
+
+# A chown that fails must not stop the update: the script is more important than who owns it.
+fresh; r3; decision 64 infra/bridge-pi/deploy.sh
+CHOWN_CMD=false BRIDGE_PI_OWNER=4242:4343 agent apply
+grep -q '"ok": true' <<< "$(last_result)" && grep -q 'deploy v2' "$T/board/bridge-pi/deploy.sh"; check "a failing chown does not stop the update" $?
 
 
 echo

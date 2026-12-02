@@ -7,18 +7,20 @@
 #   ./secrets.sh set WORKER_BRIDGE_API_KEY       # a personal API key made in bridge: Profile → Access → API keys (brk_…)
 #   ./secrets.sh set CLAUDE_CODE_OAUTH_TOKEN     # `claude setup-token` on a machine where you are logged in to Claude
 #   ./vless-to-xray.sh                           # paste your vless:// Reality link (hidden) → ~/.pipe/xray-client.json
-#   ./deploy-worker.sh                           # (./deploy-worker.sh status to look)
-#   ./deploy-worker.sh ghcr [tag]                # pull the worker image from GHCR instead of the node's own copy
+#   ./deploy-worker.sh ghcr <tag>                # the worker image from GHCR; the tag is always named (a commit sha, `stable`, `latest`)
+#   ./deploy-worker.sh local                     # the worker image this node already has (~/.pipe/worker-image-tag, from build-worker-image.sh)
+#   ./deploy-worker.sh status                    # to look
+#   A bare ./deploy-worker.sh prints this and does nothing: the image source is never guessed (the same rule as deploy.sh).
 #
 # A worker added in the UI needs none of the two secrets above (it enrols with a one-time code and gets its Claude tokens,
 # provider keys and settings from bridge):
-#   ./deploy-worker.sh --managed [ghcr [tag]]    # worker-managed-pi.yml: no bridge API key, no Claude token, a state volume
+#   ./deploy-worker.sh --managed ghcr <tag>      # worker-managed-pi.yml: no bridge API key, no Claude token, a state volume (or `local` instead of `ghcr <tag>`)
 #                                                # (remembered in ~/.pipe/worker-mode: later runs, autodeploy's included, stay managed;
 #                                                #  --legacy goes back to the environment-key worker)
 #   infra/bridge-pi/enroll-worker.sh <code>      # from your workstation, with the code the Worker page showed
 #
 # No worker of its own on this stack (the boards' own workers are standalone containers, and the UI is where workers are added):
-#   ./deploy-worker.sh --none [ghcr [tag]]       # keeps the vpn-client (backend's Telegram/GitHub proxy lives there), scales the worker to 0
+#   ./deploy-worker.sh --none ghcr <tag>         # keeps the vpn-client (backend's Telegram/GitHub proxy lives there), scales the worker to 0
 #                                                # (remembered in ~/.pipe/worker-mode as `none`: autodeploy's later runs keep it at 0 instead of
 #                                                #  bringing an unenrolled worker back with every release; --managed / --legacy undo it)
 #
@@ -49,7 +51,7 @@ MODE_FILE="$HOME/.pipe/worker-mode$SUFFIX"
 export TELEGRAM_PROXY_ALIAS="${TELEGRAM_PROXY_ALIAS:-vpn-client$SUFFIX}"
 
 # Which kind of worker this board runs is remembered, so the automatic deploy of a release (autodeploy calls this
-# script with no flag) redeploys the SAME kind instead of silently putting the environment-key worker back:
+# script as `ghcr stable`, with no mode flag) redeploys the SAME kind instead of silently putting the environment-key worker back:
 #   --managed → a worker added in the UI · --legacy → the older worker with a bridge API key in the environment.
 MANAGED=0
 NONE=0
@@ -73,6 +75,14 @@ if [ "${1:-}" = status ]; then
   exit 0
 fi
 
+# The image source must be named (R3): a bare run used to mean «whatever worker tag build-worker-image.sh left here».
+usage() { sed -n '3,22p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+case "${1:-}" in
+  ghcr) [ -n "${2:-}" ] || usage ;;
+  local) ;;
+  *) usage ;;
+esac
+
 # A failover to ANOTHER board is active (infra/failover labels it `failover=active`): this board must not redeploy the
 # stack — that would bring the old primary and its diverged database back next to the promoted one.
 other="$(docker node ls -q 2>/dev/null | xargs -r docker node inspect --format '{{.Description.Hostname}} {{index .Spec.Labels "failover"}}' 2>/dev/null | awk -v me="$(hostname)" '$2=="active" && $1!=me {print $1}' | head -1 || true)"
@@ -93,7 +103,7 @@ grep -qE 'VPN_SERVER_IP_HERE|CLIENT_UUID_HERE|REALITY_' "$XRAY" && { echo "$XRAY
 
 RESOLVE=never
 if [ "${1:-}" = ghcr ]; then
-  WORKER_IMAGE_TAG="${2:-latest}"
+  WORKER_IMAGE_TAG="$2"
   IMAGE_WORKER=ghcr.io/bmazurme/pipe-worker
   export IMAGE_WORKER
   RESOLVE=always

@@ -24,7 +24,9 @@ merge to main
   worker keeps it across releases. Update `deploy-worker.sh` on the board (`scp`) before relying on that.
 - **Not updated automatically, on purpose:** the shell scripts in `~/bridge-pi` (`deploy.sh`, `deploy-worker.sh`,
   `secrets.sh`) and this script. They run as the board's user; a merge to main may change what the stack runs, but
-  should not silently change what runs on the host. Changing them is a manual `scp` (rare).
+  should not silently change what runs on the host. The way to change them is the owner's button («Обновить» on the
+  Boards page, `infra/boardagent/`) or a manual `scp` (rare). The button's agent keeps them the board user's (R3: a file it
+  writes is not left root-owned, which used to block the next `scp`).
 - **Never touched:** `~/.pipe/*.env` (the secrets), volumes, Postgres, Garage, the replica on red, `postgres`/`caddy` images
   other than through the stack file.
 
