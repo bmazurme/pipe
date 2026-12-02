@@ -22,6 +22,7 @@ import { ImproveKnowledgeService } from './improve-knowledge.service';
 import { ImprovePublishService } from './improve-publish.service';
 import { ImproveScheduleService } from './improve-schedule.service';
 import { ImproveCiService } from './improve-ci.service';
+import { ImproveDeclineDigestService } from './improve-decline-digest.service';
 import { ImproveEscalationService } from './improve-escalation.service';
 import { ImproveQualityService } from './improve-quality.service';
 import { ImproveController } from './improve.controller';
@@ -57,6 +58,7 @@ import { ImproveService } from './improve.service';
     ImprovePublishService,
     ImproveHandoffService,
     ImproveQualityService,
+    ImproveDeclineDigestService,
     ImproveKnowledgeService,
   ],
 })

@@ -158,6 +158,34 @@ export class ImproveController {
     );
   }
 
+  // A5: what the owner does with the analysis proposals, by direction, and why pull requests are closed unmerged.
+  @Get('quality/proposals')
+  proposalsView(
+    @Query('days', new DefaultValuePipe(90), ParseIntPipe) days: number,
+    @CurrentUser() user: { id: number },
+  ) {
+    return this.quality.proposals(user.id, Math.min(Math.max(days, 1), 365));
+  }
+
+  // A5: one click — why this pull request was closed without a merge. The next analysis is told. DELETE takes it back.
+  @Post('quality/prs/:number/close-reason')
+  @HttpCode(HttpStatus.OK)
+  closeReason(
+    @Param('number', ParseIntPipe) prNumber: number,
+    @Body() dto: DeclineItemDto,
+    @CurrentUser() user: { id: number },
+  ) {
+    return this.quality.setCloseReason(user.id, prNumber, dto.reason);
+  }
+
+  @Delete('quality/prs/:number/close-reason')
+  clearCloseReason(
+    @Param('number', ParseIntPipe) prNumber: number,
+    @CurrentUser() user: { id: number },
+  ) {
+    return this.quality.setCloseReason(user.id, prNumber, null);
+  }
+
   // Reads GitHub again now instead of waiting for the next scheduled sync (at most 40 pull requests per call; `remaining` says how many are left).
   @Post('quality/refresh')
   @HttpCode(HttpStatus.OK)

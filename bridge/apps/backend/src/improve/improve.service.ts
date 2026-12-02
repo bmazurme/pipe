@@ -68,6 +68,7 @@ import {
   clarifyPrompt,
   shouldClarify,
 } from './clarify';
+import { ImproveOutcome } from './entities/improve-outcome.entity';
 import { ImproveSettings } from './entities/improve-settings.entity';
 import { QuestionsService } from '../questions/questions.service';
 import { MAX_REPAIRS_PER_PR, prFixBody, repairBody } from './repair';
@@ -1898,6 +1899,39 @@ export class ImproveService implements OnModuleInit {
     }
   }
 
+  // A5: issue number → why the owner closed its pull request without a merge. Best-effort: the digest is the better for it, never the worse.
+  private async closedReasons(userId: number): Promise<Map<number, string>> {
+    const reasons = new Map<number, string>();
+
+    try {
+      const closed = await this.runs.manager.find(ImproveOutcome, {
+        where: { userId, state: 'closed', closeReason: Not(IsNull()) },
+        select: { runId: true, closeReason: true },
+      });
+
+      if (closed.length === 0) return reasons;
+
+      const sources = await this.runs.find({
+        where: { id: In(closed.map((row) => row.runId)) },
+        select: { id: true, issueNumber: true },
+      });
+      const byRun = new Map(
+        closed.map((row) => [row.runId, row.closeReason as string]),
+      );
+
+      for (const source of sources) {
+        const reason = byRun.get(source.id);
+
+        if (source.issueNumber && reason)
+          reasons.set(source.issueNumber, reason);
+      }
+    } catch (error) {
+      this.logger.warn(`Closed-PR reasons skipped: ${message(error)}`);
+    }
+
+    return reasons;
+  }
+
   // Proposals from this account's past analysis runs in the directions being run now (filed, in progress, a
   // duplicate, or shown and left unfiled) — see buildProposalDigest for why this is worth sending at all.
   // Best-effort: an analysis must still run when a row's result does not parse.
@@ -1923,7 +1957,11 @@ export class ImproveService implements OnModuleInit {
         }
       }) as PastProposalItem[];
 
-      return buildProposalDigest(items, categories);
+      return buildProposalDigest(
+        items,
+        categories,
+        await this.closedReasons(userId),
+      );
     } catch (error) {
       this.logger.warn(`Proposal digest skipped: ${message(error)}`);
 

@@ -1,4 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, MoreThan, Not, Repository } from 'typeorm';
@@ -11,6 +16,15 @@ import {
 } from './entities/improve-outcome.entity';
 import { ImproveRun, ImproveRunStatus } from './entities/improve-run.entity';
 import { isStepUp } from './escalation';
+import type { AnalysisResult, DeclineReason } from './improve-shared';
+import {
+  type ClosedFigures,
+  type ClosedPrView,
+  type ProposalFigures,
+  type ProposalRow,
+  summarizeClosed,
+  summarizeProposals,
+} from './proposal-stats';
 import { buildModelCards, type ModelCards } from './model-cards';
 import {
   needsRefresh,
@@ -28,6 +42,13 @@ const STALE_AFTER_MS = 15 * 60_000;
 export interface QualitySyncResult {
   checked: number;
   remaining: number;
+}
+
+// A5: what the owner does with the proposals of the analysis, and why they close pull requests unmerged.
+export interface ProposalsView {
+  days: number;
+  proposals: ProposalFigures;
+  closed: ClosedFigures;
 }
 
 @Injectable()
@@ -81,6 +102,96 @@ export class ImproveQualityService {
     ).length;
 
     return view;
+  }
+
+  // A5: the proposals of the analysis runs of the period (accepted, declined with a reason, waiting) and the pull requests closed without a merge.
+  async proposals(userId: number, days: number): Promise<ProposalsView> {
+    const since = new Date(Date.now() - days * 24 * 60 * 60_000);
+    const analyses = await this.runs.find({
+      where: {
+        userId,
+        kind: 'analysis',
+        status: ImproveRunStatus.Analyzed,
+        createdAt: MoreThan(since),
+      },
+      select: { result: true },
+    });
+    const items = analyses.flatMap((analysis) => {
+      try {
+        const parsed = JSON.parse(analysis.result ?? '{}') as AnalysisResult;
+
+        return Array.isArray(parsed.items)
+          ? (parsed.items as ProposalRow[])
+          : [];
+      } catch {
+        return [];
+      }
+    });
+
+    // Closed without a merge; one that was closed before the date was recorded still counts (its date is unknown, not old).
+    const closed = await this.outcomes.find({
+      where: [
+        { userId, state: 'closed', closedAt: MoreThan(since) },
+        { userId, state: 'closed', closedAt: IsNull() },
+      ],
+    });
+    const titles = new Map<number, string>();
+
+    if (closed.length > 0) {
+      const sources = await this.runs.find({
+        where: { id: In(closed.map((row) => row.runId)) },
+        select: { id: true, issueTitle: true },
+      });
+
+      for (const source of sources) titles.set(source.id, source.issueTitle);
+    }
+
+    return {
+      days,
+      proposals: summarizeProposals(items),
+      closed: summarizeClosed(
+        closed.map((row) => ({
+          prNumber: row.prNumber,
+          title: titles.get(row.runId) ?? `PR #${row.prNumber}`,
+          closedAt: row.closedAt,
+          closeReason: row.closeReason,
+        })),
+      ),
+    };
+  }
+
+  // A5: the owner says why a pull request was closed without a merge (or takes it back with `null`). Only a closed one has a reason to give.
+  async setCloseReason(
+    userId: number,
+    prNumber: number,
+    reason: DeclineReason | null,
+  ): Promise<ClosedPrView> {
+    const outcome = await this.outcomes.findOne({
+      where: { userId, prNumber },
+    });
+
+    if (!outcome) throw new NotFoundException('Pull request not found');
+
+    if (outcome.state !== 'closed') {
+      throw new ConflictException(
+        'Причину можно назвать только у закрытого без слияния PR',
+      );
+    }
+
+    outcome.closeReason = reason;
+    await this.outcomes.save(outcome);
+
+    const source = await this.runs.findOne({
+      where: { id: outcome.runId },
+      select: { id: true, issueTitle: true },
+    });
+
+    return {
+      prNumber,
+      title: source?.issueTitle ?? `PR #${prNumber}`,
+      closedAt: outcome.closedAt ? outcome.closedAt.toISOString() : null,
+      reason,
+    };
   }
 
   // A10: what each model closes at each tier, and what that says about the router's table (advice only — see model-cards.ts).

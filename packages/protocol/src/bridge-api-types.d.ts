@@ -2057,6 +2057,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/improve/quality/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ImproveController_proposalsView"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/improve/quality/prs/{number}/close-reason": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ImproveController_closeReason"];
+        delete: operations["ImproveController_clearCloseReason"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/improve/quality/refresh": {
         parameters: {
             query?: never;
@@ -4730,6 +4762,10 @@ export interface components {
             model?: string;
             start?: boolean;
         };
+        DeclineItemDto: {
+            /** @enum {string} */
+            reason: "too-small" | "wrong" | "duplicate" | "not-now" | "already-done";
+        };
         ImproveRun: {
             userId: number;
             /** @enum {string} */
@@ -4806,10 +4842,6 @@ export interface components {
             contextId?: number | null;
             model: string;
             indices?: number[];
-        };
-        DeclineItemDto: {
-            /** @enum {string} */
-            reason: "too-small" | "wrong" | "duplicate" | "not-now" | "already-done";
         };
         CreateIssuesDto: {
             indices?: number[];
@@ -8492,6 +8524,73 @@ export interface operations {
             };
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+        };
+    };
+    ImproveController_proposalsView: {
+        parameters: {
+            query: {
+                days: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+        };
+    };
+    ImproveController_closeReason: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeclineItemDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+        };
+    };
+    ImproveController_clearCloseReason: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+            };
             cookie?: never;
         };
         requestBody?: never;
