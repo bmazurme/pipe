@@ -1,0 +1,77 @@
+# The sites that used to run on the cloud VM and now run on the home boards (stack `apps`): galkina (demo.ntlstl.dev) and the front of places (place.ntlstl.dev).
+# Stateless static sites — no database, no secrets. They follow the primary board (the same label bridge uses), so a failover white → red moves them too
+# (the images must be on both boards: push-images.sh does that).
+#
+# The images are built for arm64 from the sites' own repositories (README.md) and loaded onto the boards — there is no registry in between.
+# The names below are the defaults; GALKINA_IMAGE / PLACES_FRONT_IMAGE override them for a new build.
+#
+# Caddy (stack `bridge`) reaches these by service name over the shared network `apps-net`, which deploy-apps.sh creates (external, like telegram-proxy-net).
+# Ports 3006 / 3005 are published only so the sites can be checked on the LAN before Caddy is told about them.
+version: '3.8'
+
+services:
+  galkina:
+    image: ${GALKINA_IMAGE:-localhost/pipe-apps/galkina:ea97618-arm64}
+    networks: [apps-net]
+    ports:
+      - target: 3000
+        published: 3006
+        protocol: tcp
+        mode: ingress
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O- http://127.0.0.1:3000/ >/dev/null || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: '3' }
+    deploy:
+      replicas: 1
+      placement:
+        constraints: [node.labels.bridge-primary == true]
+      update_config:
+        order: start-first
+        failure_action: rollback
+        monitor: 30s
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+      resources:
+        limits: { cpus: '0.25', memory: 192M }
+
+  places-front:
+    image: ${PLACES_FRONT_IMAGE:-localhost/pipe-apps/front-places:33b1114-arm64}
+    networks: [apps-net]
+    ports:
+      - target: 80
+        published: 3005
+        protocol: tcp
+        mode: ingress
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O- http://127.0.0.1/ >/dev/null || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: '3' }
+    deploy:
+      replicas: 1
+      placement:
+        constraints: [node.labels.bridge-primary == true]
+      update_config:
+        order: start-first
+        failure_action: rollback
+        monitor: 30s
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+      resources:
+        limits: { cpus: '0.25', memory: 64M }
+
+networks:
+  apps-net:
+    external: true
