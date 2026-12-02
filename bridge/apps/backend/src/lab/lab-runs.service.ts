@@ -21,7 +21,7 @@ import { readZipball } from '../common/zip';
 import { launchIssueJob } from '../improve/issue-job';
 import { SharedAsyncCache } from '../common/shared-async-cache';
 import { ContextService } from '../context/context.service';
-import { ChannelFactsService } from '../channels/channel-facts.service';
+import { FactSourcesService } from '../facts/fact-sources.service';
 import { StorageService } from '../storage/storage.service';
 import { WORKER_CAPABILITY_LABEL } from '../worker/capabilities';
 import { JobStatus } from '../worker/entities/job.entity';
@@ -118,7 +118,7 @@ export class LabRunsService {
     private readonly contexts: ContextService,
     private readonly publisher: LabPublishService,
     private readonly router: RouterService,
-    @Optional() private readonly channelFacts?: ChannelFactsService,
+    @Optional() private readonly facts?: FactSourcesService,
   ) {}
 
   list(userId: number, limit = 50, projectId?: number): Promise<LabRun[]> {
@@ -319,8 +319,9 @@ export class LabRunsService {
         run.routing = routing;
       }
 
-      // What the task's public channels (YouTube, Instagram) show right now — the worker cannot read those sites itself.
-      const channels = await this.channelFacts?.describeFor(userId, input.task);
+      // What the task asks to know that the worker cannot read itself (A7): its public channels (YouTube, Instagram), the state of CI and of the
+      // pull requests, the Claude plan limits, the boards/releases/backup — whichever the task's words call for.
+      const factsText = await this.facts?.describeFor(userId, input.task);
 
       const { job } = await launchIssueJob(
         { storage: this.storage, workers: this.workers },
@@ -330,7 +331,7 @@ export class LabRunsService {
           task: {
             number: 'lab',
             title,
-            body: `${taskWithSkipped(input.task, snapshot.skipped)}\n\n${channels ? `${channels}\n\n` : ''}${labEnvironment(project.repo, baseBranch)}`,
+            body: `${taskWithSkipped(input.task, snapshot.skipped)}\n\n${factsText ? `${factsText}\n\n` : ''}${labEnvironment(project.repo, baseBranch)}`,
             repo: project.repo,
             baseBranch,
           },
