@@ -4,6 +4,13 @@ Source: `CLOUD-FIRST-PLAN.md` §5.2–§5.4, Stage 5 and Stage 10. This page is 
 itself (`promote`, the DNS flip, failback) is Stage 9 and is not written yet — until it is, nothing moves traffic automatically, and
 `LEADER_ENFORCE` stays off.
 
+## Switching it on at home (step by step)
+On white the backend gets its settings from `~/.pipe/bridge.env` (`infra/bridge-pi/bridge-pi.yml` passes `SITE_ID`, `LEADER_ENFORCE`, `LEADER_TXT_NAME` through).
+1. Add `SITE_ID=pi` to `~/.pipe/bridge.env` (the home site is `pi`; a cloud site would be `vm`), leave `LEADER_ENFORCE` empty, redeploy the core stack (`./deploy.sh ghcr stable`, or wait for autodeploy).
+2. `curl -s https://api.bridge.ntlstl.dev/api/v1/health/leader` → `"site":"pi"`, `"leader":true`, `"enforce":false`, `"record":null`, `"unreadable":false`. `unreadable:true` = the backend cannot reach `ns1/ns2.reg.ru` over UDP 53.
+3. Rehearse on a TEST name, never the live one: set `LEADER_TXT_NAME=_leader-test.ntlstl.dev` in `bridge.env`, redeploy, publish a TXT there `epoch=2;site=vm;ts=…` (reg.ru panel → DNS), wait ≤ 30 s → `superseded:true`, `leader:true` (enforcement is off, so it only reports). Delete the TXT → `superseded:false`.
+4. Only then follow «The drill» below with `LEADER_ENFORCE=on` on the test name, and put the live name back (remove `LEADER_TXT_NAME`) when done.
+
 ## The rule
 One leader. A site is the leader while no authoritative TXT record `_leader.ntlstl.dev` of the form `epoch=N;site=<other>;ts=…` has an epoch **higher** than the
 `epoch` in that site's own `site_leader` row. A higher epoch of another site means «you were replaced»: stop. Anything unreadable means «no verdict»:

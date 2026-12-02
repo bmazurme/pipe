@@ -111,6 +111,11 @@ services:
       # checks, Lab): set GITHUB_PROXY_URL=http://vpn-client:1080 in ~/.pipe/bridge.env to send the calls to GitHub through the same
       # VPN client. Empty (the default) = direct.
       GITHUB_PROXY_URL: ${GITHUB_PROXY_URL:-}
+      # R8 (docs/failover-drill.md): which site this is, and whether a site that the TXT record says was replaced stops. All three come from
+      # ~/.pipe/bridge.env; empty (the default) = the only site there is, nothing is ever stopped. LEADER_ENFORCE stays empty until the first drill.
+      SITE_ID: ${SITE_ID:-}
+      LEADER_ENFORCE: ${LEADER_ENFORCE:-}
+      LEADER_TXT_NAME: ${LEADER_TXT_NAME:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       # The other way out for urgent alerts when Telegram cannot be reached (it is the thing that carries every other alert): an
