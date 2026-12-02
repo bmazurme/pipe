@@ -7,6 +7,7 @@ import { AppLogService } from '../logs/app-log.service';
 import { Job, JobStatus } from './entities/job.entity';
 import { LOST_MESSAGE } from './infra-failure';
 import { logJobOutcome } from './job-outcome-log';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 // A worker handles one job at a time and only asks for the next one when it is
 // idle. So when it claims, any job still marked claimed/running under its name is
@@ -93,6 +94,7 @@ export class JobSweepService {
 
   // Backstop for jobs whose worker never returned.
   @Interval(SWEEP_EVERY_MS)
+  @LeaderOnly()
   async sweepLostJobs(): Promise<void> {
     try {
       await this.failLostJobs({}, LOST_JOB_SILENCE_MS);

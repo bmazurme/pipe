@@ -13,6 +13,7 @@ import { LinkProbe } from './entities/link-probe.entity';
 import { probeChannel } from './link-probe';
 import { assessChannels, Channel, ChannelsView } from './links';
 import { LinksAlertsService } from './links-alerts.service';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 // The vantage point bridge's own probes are filed under.
 export const BRIDGE_VANTAGE = 'bridge';
@@ -162,6 +163,7 @@ export class LinksService {
   }
 
   @Interval(PROBE_EVERY_MS)
+  @LeaderOnly()
   async tick(): Promise<void> {
     if ((process.env.LINK_PROBES ?? '').toLowerCase() === 'off' || this.probing)
       return;

@@ -34,6 +34,7 @@ import { AppLog } from '../logs/entities/app-log.entity';
 import { SecurityEvent } from '../security/entities/security-event.entity';
 import { ClientHeartbeat } from '../loop/entities/client-heartbeat.entity';
 import { DeployRecord } from '../loop/entities/deploy-record.entity';
+import { SiteLeader } from '../leader/site-leader.entity';
 import { LoopControl } from '../loop/entities/loop-control.entity';
 import { LoopEvent } from '../loop/entities/loop-event.entity';
 import { LoopRun } from '../loop/entities/loop-run.entity';
@@ -120,6 +121,7 @@ export const ENTITIES = [
   TaskCard,
   ReportsSettingsBackup,
   LoopControl,
+  SiteLeader,
   DeployRecord,
   LoopRun,
   LoopEvent,

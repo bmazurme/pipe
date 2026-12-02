@@ -11,6 +11,7 @@ import {
   TelegramCommandsService,
   TelegramUpdate,
 } from './telegram-commands.service';
+import { leaderGate } from '../leader/leader-state';
 
 const LONG_POLL_SECONDS = 25;
 // Must outlast the long poll itself, or every idle poll would be aborted.
@@ -105,6 +106,12 @@ export class TelegramPollerService
     let backoff = MIN_BACKOFF_MS;
 
     while (!this.stopped) {
+      // R8: a site that was replaced as leader must not consume the bot's updates (one getUpdates consumer per bot).
+      if (!leaderGate.allowed()) {
+        await new Promise((resolve) => setTimeout(resolve, MIN_BACKOFF_MS));
+        continue;
+      }
+
       if ((await this.pollOnce()) === null) {
         await new Promise((resolve) => setTimeout(resolve, backoff));
         backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);

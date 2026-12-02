@@ -56,4 +56,51 @@ describe('AppController health', () => {
     });
     expect(response.status).toHaveBeenCalledWith(503);
   });
+
+  describe('GET /api/v1/health/leader (R8)', () => {
+    const leaderStatus = (leader: boolean) => ({
+      site: 'vm',
+      epoch: 2,
+      enforce: true,
+      leader,
+      superseded: !leader,
+      record: null,
+      checkedAt: null,
+      unreadable: false,
+    });
+
+    it('answers 200 while this site leads', () => {
+      const response = { status: jest.fn() };
+      const controller = new AppController({} as never, undefined, {
+        status: () => leaderStatus(true),
+      } as never);
+
+      expect(controller.getLeader(response as never)).toMatchObject({
+        leader: true,
+      });
+      expect(response.status).not.toHaveBeenCalled();
+    });
+
+    it('answers 503 once it was replaced', () => {
+      const response = { status: jest.fn() };
+      const controller = new AppController({} as never, undefined, {
+        status: () => leaderStatus(false),
+      } as never);
+
+      expect(controller.getLeader(response as never)).toMatchObject({
+        leader: false,
+        superseded: true,
+      });
+      expect(response.status).toHaveBeenCalledWith(503);
+    });
+
+    it('is «the only site» when there is no leader service at all', () => {
+      const response = { status: jest.fn() };
+
+      expect(
+        new AppController({} as never).getLeader(response as never),
+      ).toMatchObject({ site: 'single', leader: true });
+      expect(response.status).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -16,6 +16,7 @@ import {
   type SecurityKind,
   type SecuritySeverity,
 } from './security-rules';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 export const RETENTION_DAYS = 365;
 // The same refused key from the same place, again and again (a client that polls with a dead key), is one line per this long.
@@ -218,6 +219,7 @@ export class SecurityEventsService {
   }
 
   @Cron(CronExpression.EVERY_DAY_AT_4AM)
+  @LeaderOnly()
   async prune(): Promise<void> {
     try {
       const result = await this.repository.delete({

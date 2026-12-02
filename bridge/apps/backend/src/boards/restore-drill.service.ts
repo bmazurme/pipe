@@ -13,6 +13,7 @@ import {
   drillAlert,
   type DrillRow,
 } from './restore-drill';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 // Enough for «the last ok one» and «the one before it» even through a run of failures, and a year of months.
 const KEEP = 24;
@@ -124,6 +125,7 @@ export class RestoreDrillService {
 
   // «Not done for more than 35 days» is the one case no report announces, so something has to look. One message a day while it stays true.
   @Interval(CHECK_EVERY_MS)
+  @LeaderOnly()
   async lateTick(): Promise<void> {
     if (Date.now() - this.lastAlertAt < ALERT_EVERY_MS) return;
 

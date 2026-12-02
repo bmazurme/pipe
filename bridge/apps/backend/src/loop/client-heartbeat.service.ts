@@ -5,6 +5,7 @@ import { LessThan, Repository } from 'typeorm';
 
 import { NotifyService } from '../telegram/notify.service';
 import { ClientHeartbeat } from './entities/client-heartbeat.entity';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 // reports heartbeats every ~15s (see its autopilot); three misses in a row
 // before declaring the contour down, so one slow poll doesn't page anyone.
@@ -36,6 +37,7 @@ export class ClientHeartbeatService {
   }
 
   @Interval(SWEEP_EVERY_MS)
+  @LeaderOnly()
   async sweep(): Promise<void> {
     try {
       const stale = await this.repository.find({

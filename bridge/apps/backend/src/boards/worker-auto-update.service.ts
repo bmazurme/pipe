@@ -18,6 +18,7 @@ import {
   validateWindow,
   workerNameOf,
 } from './worker-auto-update';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const CHECK_EVERY_MS = 5 * 60_000;
 // The board reports about hourly; an update is decided only on a report this young (the digests in it are what the decision is made from).
@@ -109,6 +110,7 @@ export class WorkerAutoUpdateService {
   }
 
   @Interval(CHECK_EVERY_MS)
+  @LeaderOnly()
   async tick(): Promise<void> {
     if (this.running) return;
 
