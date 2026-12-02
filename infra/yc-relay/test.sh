@@ -40,6 +40,23 @@ SH
 chmod +x "$BIN/curl"; echo "https://sub.example/list?token=SECRET" > "$T/url.txt"; gen "$T/url.txt"; code=$?
 py "assert len(c['outbounds'])==2" 2>"$T/err"; [ "$code" = 0 ] && ! grep -q SECRET "$T/stdout" "$T/err"; check "a subscription URL is fetched here and never echoed" $?
 
+# ---- a re-run keeps the keys (the link in bridge stays valid) unless --rotate
+PRIV2="cccccccccccccccccccccccccccccccccccccccccccc"; PUB2="dddddddddddddddddddddddddddddddddddddddddddd"
+rm -rf "$T/out"; mk 1 > "$T/a.txt"; { mk 1; mk 2; } > "$T/b.txt"
+gen "$T/a.txt"; link1="$(cat "$T/out/client-link.txt")"
+XRAY_X25519_CMD="false" gen "$T/b.txt"; code=$?   # asking xray for keys would fail here: a re-run must not even try
+[ "$code" = 0 ] && [ "$link1" = "$(cat "$T/out/client-link.txt")" ] && grep -q "KEPT — the link is the same as before" "$T/stdout"; check "re-run: keys, client id and short id are kept, the link is byte-for-byte the same" $?
+py "i=c['inbounds'][0]; assert i['streamSettings']['realitySettings']['privateKey']=='$PRIV' and len(c['outbounds'])==2" 2>"$T/err"; check "re-run: the pool is the new one, the private key the old one" $?
+PORT=9444 XRAY_X25519_CMD="false" gen "$T/b.txt"; code=$?
+[ "$code" = 0 ] && grep -q "KEPT, but the address, port, SNI or fingerprint changed" "$T/stdout" && grep -q "pbk=$PUB&" "$T/out/client-link.txt" && grep -q ":9444?" "$T/out/client-link.txt"; check "re-run with another port: keys kept, the link changes and the message says to edit bridge" $?
+XRAY_X25519_CMD="printf 'Private key: $PRIV2\nPublic key: $PUB2\n'" gen --rotate "$T/b.txt"; code=$?
+[ "$code" = 0 ] && grep -q "NEW — the link changed" "$T/stdout" && grep -q "pbk=$PUB2&" "$T/out/client-link.txt" && [ "$link1" != "$(cat "$T/out/client-link.txt")" ]; check "--rotate makes new keys and a new client id" $?
+cid="$(python3 -c "import json; print(json.load(open('$T/out/config.json'))['inbounds'][0]['settings']['clients'][0]['id'])")"
+sed -i.bak "s/$cid/00000000-0000-0000-0000-000000000000/" "$T/out/client-link.txt"
+gen "$T/b.txt"; code=$?
+[ "$code" = 0 ] && grep -q "NEW" "$T/stdout" && ! grep -q "00000000-0000-0000-0000-000000000000" "$T/out/client-link.txt" && grep -q "pbk=$PUB&" "$T/out/client-link.txt"; check "a config and a link that disagree are not trusted: new keys are made" $?
+rm -rf "$T/out"; gen --nonsense "$T/b.txt"; [ $? != 0 ] && grep -q "unknown option" "$T/err"; check "an unknown option is refused" $?
+
 # ---- refusals, and nothing written
 for case in "empty|" "garbage|hello world" "no reality|vless://u@h:1?security=tls&pbk=k&sni=s" "only vmess|vmess://abc"; do
   name="${case%%|*}"; body="${case#*|}"; rm -rf "$T/out"; printf '%s\n' "$body" > "$T/bad.txt"
@@ -75,6 +92,89 @@ check "install: the config is tested BEFORE the running relay is replaced" $?
 rm -rf "$T/out"; : > "$LOG"; inst; [ $? != 0 ] && grep -q "make-config.sh first" "$T/err" && [ ! -s "$LOG" ]; check "install: refuses without a config" $?
 gen "$T/ok.txt"; : > "$LOG"; inst --uninstall; [ $? = 0 ] && grep -q "docker rm -f pipe-yc-relay" "$LOG" && grep -q "ufw delete allow 8443/tcp" "$LOG"; check "uninstall: removes the container and closes the port" $?
 gen "$T/ok.txt"; printf '#!/usr/bin/env bash\necho "tcp LISTEN 0 4096 0.0.0.0:8443"\n' > "$BIN/ss"; : > "$LOG"; inst; [ $? != 0 ] && grep -q "already used" "$T/err"; check "install: refuses a port somebody else listens on" $?
+
+# ---- drill.sh (fake docker and curl, a real listening socket standing in for the test client's socks port)
+rm -rf "$T/out"; gen "$T/ok.txt"
+cid="$(python3 -c "import json; print(json.load(open('$T/out/config.json'))['inbounds'][0]['settings']['clients'][0]['id'])")"
+python3 -c "import socket,time; s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(); print(s.getsockname()[1], flush=True); time.sleep(120)" > "$T/port" &
+SOCK_PID=$!; disown "$SOCK_PID"; trap 'kill $SOCK_PID 2>/dev/null; rm -rf "$T"' EXIT
+for _ in $(seq 1 50); do [ -s "$T/port" ] && break; sleep 0.1; done; SOCKS_PORT="$(cat "$T/port")"
+LOG="$T/drill-calls.log"; mkdir -p "$T/codes" "$T/state"
+cat > "$BIN/docker" <<SH
+#!/usr/bin/env bash
+echo "docker \$*" >> "$LOG"
+case "\$1" in
+  ps) [ -f "$T/relay_up" ] && echo pipe-yc-relay ;;
+  run) [ -f "$T/client_fail" ] && { echo "boom" >&2; exit 1; }; cp "\$(echo "\$*" | sed -n 's/.*-v \([^:]*\):.*/\1/p')" "$T/client.copy" ;;
+esac
+exit 0
+SH
+cat > "$BIN/curl" <<SH
+#!/usr/bin/env bash
+url="\${@: -1}"; host="\${url#*://}"; host="\${host%%/*}"
+echo "curl \$host" >> "$LOG"
+cat "$T/codes/\$host" 2>/dev/null || printf 000
+SH
+cat > "$BIN/notify.sh" <<SH
+#!/usr/bin/env bash
+printf '%s\n' "\$1" >> "$T/notified"
+SH
+cat > "$BIN/date" <<SH
+#!/usr/bin/env bash
+[ "\$*" = "-u +%d" ] && [ -f "$T/first_of_month" ] && { echo 01; exit 0; }
+exec /bin/date "\$@"
+SH
+chmod +x "$BIN/docker" "$BIN/curl" "$BIN/notify.sh" "$BIN/date"
+echo 204 > "$T/codes/www.gstatic.com"; echo 404 > "$T/codes/api.anthropic.com"; : > "$T/relay_up"
+drill() { : > "$LOG"; rm -f "$T/notified"; OUT_DIR="$T/out" STATE_DIR="$T/state" CLIENT_PORT="$SOCKS_PORT" NOTIFY_CMD="$BIN/notify.sh" bash "$HERE/drill.sh" "$@" > "$T/stdout" 2> "$T/err"; }
+
+drill; code=$?
+[ "$code" = 0 ] && [ -e "$T/state/last-ok" ] && python3 -c "import json; d=json.load(open('$T/state/last.json')); assert d['ok'] is True and d['probes']=={'www.gstatic.com':'204','api.anthropic.com':'404'}" 2>"$T/err"; check "drill: a way through (204 and a 404 are both answers) → exit 0, last-ok touched, result saved" $?
+python3 - "$T/client.copy" "$cid" "$PUB" "$SOCKS_PORT" <<'PY' 2>"$T/err"
+import json, sys
+c = json.load(open(sys.argv[1])); o = c['outbounds'][0]; v = o['settings']['vnext'][0]; r = o['streamSettings']['realitySettings']
+assert v['address'] == '127.0.0.1' and v['port'] == 8443 and v['users'][0]['id'] == sys.argv[2] and v['users'][0]['flow'] == 'xtls-rprx-vision'
+assert r['publicKey'] == sys.argv[3] and r['serverName'] == 'ya.ru'
+assert c['inbounds'][0]['listen'] == '127.0.0.1' and c['inbounds'][0]['port'] == int(sys.argv[4]) and c['inbounds'][0]['protocol'] == 'socks'
+PY
+check "drill: the test client dials the relay's own link on loopback and listens on loopback only" $?
+grep -q "docker run -d --name pipe-yc-relay-drill-.* --network host --memory 128m --cap-drop ALL" "$LOG" && grep -q "docker rm -f pipe-yc-relay-drill-" "$LOG"; check "drill: the throwaway client is confined (memory, no caps) and removed afterwards" $?
+! grep -q "$cid" "$T/stdout" "$T/err" && ! grep -q "$PUB" "$T/stdout" "$T/err" && ! grep -q "$PRIV" "$T/stdout" "$T/err" "$T/state/last.json"; check "drill: no link, client id or key in the output or in the saved result" $?
+[ ! -e "$T/notified" ]; check "drill: an ordinary success sends nothing" $?
+
+: > "$T/first_of_month"; drill; [ $? = 0 ] && grep -q "ежемесячная проверка" "$T/notified"; check "drill: the first run of a month reports the success (the plan's monthly report)" $?
+rm -f "$T/first_of_month"
+
+rm -f "$T/relay_up"; rm -f "$T/state/last-ok"; drill; code=$?
+[ "$code" = 1 ] && [ ! -e "$T/state/last-ok" ] && ! grep -q "docker run" "$LOG" && grep -q "the relay container pipe-yc-relay is not running" "$T/err" && grep -q "проверка не прошла" "$T/notified"; check "drill: relay not running → exit 1, no client started, last-ok NOT touched, the owner is told" $?
+: > "$T/relay_up"
+
+echo 000 > "$T/codes/api.anthropic.com"; drill; code=$?
+[ "$code" = 1 ] && grep -q "1 of the probe addresses did not answer" "$T/err" && [ "$(grep -c 'curl api.anthropic.com' "$LOG")" = 2 ] && python3 -c "import json; d=json.load(open('$T/state/last.json')); assert d['ok'] is False and d['probes']['api.anthropic.com']=='000'" 2>"$T/err"; check "drill: a silent address fails the run, after one retry, and the result says which" $?
+echo 404 > "$T/codes/api.anthropic.com"
+
+drill; [ $? = 0 ] && grep -q "снова проходит трафик" "$T/notified"; check "drill: the first success after a failure says it recovered" $?
+
+: > "$T/client_fail"; rm -f "$T/state/last-ok"; drill; code=$?
+[ "$code" = 1 ] && grep -q "could not start the test client: boom" "$T/err" && grep -q "docker rm -f pipe-yc-relay-drill-" "$LOG" && [ ! -e "$T/state/last-ok" ]; check "drill: a client that cannot start fails the run and is still cleaned up" $?
+rm -f "$T/client_fail"
+
+drill --dry-run; [ $? = 0 ] && grep -q "would:" "$T/stdout" && ! grep -q "docker" "$LOG"; check "drill: --dry-run says what it would do and touches nothing" $?
+drill --bogus; [ $? = 2 ]; check "drill: an unknown option is refused" $?
+rm -rf "$T/out2"; OUT_DIR="$T/out2" STATE_DIR="$T/state" bash "$HERE/drill.sh" > "$T/stdout" 2> "$T/err"; [ $? = 1 ] && grep -q "no readable" "$T/err"; check "drill: no client-link.txt (not root, or no relay made) → fails with a reason" $?
+rm -f "$BIN/docker" "$BIN/curl" "$BIN/date"
+
+# ---- install-drill.sh (ROOT test hook, fake systemctl)
+printf '#!/usr/bin/env bash\necho "systemctl $*" >> "%s"\n' "$T/sysctl.log" > "$BIN/systemctl"; chmod +x "$BIN/systemctl"
+R="$T/root"; instd() { ROOT="$R" bash "$HERE/install-drill.sh" "$@" > "$T/stdout" 2> "$T/err"; }
+mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+: > "$T/sysctl.log"; instd; code=$?
+[ "$code" = 0 ] && [ -x "$R/usr/local/lib/pipe-yc-relay/drill.sh" ] && [ -f "$R/usr/local/lib/pipe-yc-relay/XRAY_IMAGE" ] && grep -q "ExecStart=/usr/local/lib/pipe-yc-relay/drill.sh" "$R/etc/systemd/system/pipe-yc-relay-drill.service" && grep -q "OnCalendar=\*-\*-\* 04:20:00" "$R/etc/systemd/system/pipe-yc-relay-drill.timer" && grep -q "enable --now pipe-yc-relay-drill.timer" "$T/sysctl.log"; check "install-drill: script, pin, service and a daily timer are in place and enabled" $?
+[ "$(mode "$R/etc/pipe-yc-relay-drill.env")" = 600 ]; check "install-drill: the settings file is mode 600" $?
+echo 'NOTIFY_CMD=/x' > "$R/etc/pipe-yc-relay-drill.env"; instd; [ "$(cat "$R/etc/pipe-yc-relay-drill.env")" = "NOTIFY_CMD=/x" ]; check "install-drill: a second run leaves the settings as they are (idempotent)" $?
+rm -rf "$R"; : > "$T/sysctl.log"; instd --dry-run; [ $? = 0 ] && [ ! -e "$R" ] && [ ! -s "$T/sysctl.log" ] && grep -q "would" "$T/stdout"; check "install-drill: --dry-run writes nothing" $?
+instd; : > "$T/sysctl.log"; instd --remove; [ $? = 0 ] && [ ! -e "$R/usr/local/lib/pipe-yc-relay" ] && [ ! -e "$R/etc/systemd/system/pipe-yc-relay-drill.timer" ] && [ -e "$R/etc/pipe-yc-relay-drill.env" ] && grep -q "disable --now pipe-yc-relay-drill.timer" "$T/sysctl.log"; check "install-drill: --remove takes the timer and files away and keeps the settings" $?
+instd --bogus; [ $? = 2 ]; check "install-drill: an unknown argument is refused" $?
 
 # ---- the image pin is the one the other Dockerfiles carry
 pin="$(sed -n 's/^FROM \(ghcr.io\/xtls\/xray-core:[^ ]*\) AS xray$/\1/p' "$HERE/../../worker/Dockerfile")"

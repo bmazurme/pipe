@@ -6,6 +6,10 @@
 #
 #   ./make-config.sh                       # paste the exit links (or the subscription URL), press Enter — nothing is shown
 #   ./make-config.sh exits.txt             # or read them from a file: vless:// links, one per line, or a subscription URL
+#   ./make-config.sh --rotate [exits.txt]  # also make NEW keys, client id and short id (the link in bridge then stops working until it is edited)
+#
+# A re-run (to change the pool of exits) KEEPS the relay's keys, client id and short id when a config and a link are already in $OUT_DIR: the
+# link in bridge stays valid, nothing to edit there. Without that, every run made a new link and silently broke the connection in bridge.
 #
 # Writes, in $OUT_DIR (default /etc/pipe-yc-relay, mode 700):
 #   config.json     the relay's Xray config (a Reality SERVER on $PORT + the pool of exits)  — mode 600, it holds the private key
@@ -28,8 +32,11 @@ XRAY_IMAGE="${XRAY_IMAGE:-$(cat "$HERE/XRAY_IMAGE")}"
 case "$PORT" in ''|*[!0-9]*) echo "PORT must be a number" >&2; exit 1;; esac
 [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ] || { echo "PORT must be 1024..65535 (443 is taken by the sites on this VM)" >&2; exit 1; }
 
-if [ -n "${1:-}" ]; then
-  INPUT="$(cat "$1")"
+ROTATE=0; FILE=""
+for a in "$@"; do case "$a" in --rotate) ROTATE=1;; -*) echo "unknown option $a" >&2; exit 1;; *) FILE="$a";; esac; done
+
+if [ -n "$FILE" ]; then
+  INPUT="$(cat "$FILE")"
 else
   printf 'exit links or subscription URL (hidden): ' >&2
   read -rs INPUT; echo >&2
@@ -46,14 +53,34 @@ fi
 umask 077
 mkdir -p "$OUT_DIR"; chmod 700 "$OUT_DIR"
 
-if [ -n "${XRAY_X25519_CMD:-}" ]; then
-  KEYS="$(bash -c "$XRAY_X25519_CMD" 2>/dev/null)" || KEYS=""
-else
-  KEYS="$(docker run --rm "$XRAY_IMAGE" x25519 2>/dev/null)" || KEYS=""
+# Keep what is already there (keys, client id, short id) unless --rotate: it is usable when the config and the link agree with each other.
+KEEP=0
+if [ "$ROTATE" = 0 ] && [ -r "$OUT_DIR/config.json" ] && [ -r "$OUT_DIR/client-link.txt" ]; then
+  OUT_DIR="$OUT_DIR" python3 - <<'PY' 2>/dev/null && KEEP=1
+import json, os, re, sys
+from urllib.parse import urlsplit, parse_qs
+d = os.environ['OUT_DIR']
+c = json.load(open(os.path.join(d, 'config.json')))['inbounds'][0]
+r = c['streamSettings']['realitySettings']
+u = urlsplit(open(os.path.join(d, 'client-link.txt')).read().strip())
+q = {k: v[0] for k, v in parse_qs(u.query).items()}
+b64 = r'[A-Za-z0-9_-]{40,50}'
+ok = (re.fullmatch(b64, r['privateKey']) and re.fullmatch(b64, q.get('pbk', '')) and u.username == c['settings']['clients'][0]['id']
+      and q.get('sid') == r['shortIds'][0] and len(q['sid']) == 16)
+sys.exit(0 if ok else 1)
+PY
 fi
-[ -n "$KEYS" ] || { echo "xray x25519 failed (is docker running and the image pullable?)" >&2; exit 1; }
+KEYS=""
+if [ "$KEEP" = 0 ]; then
+  if [ -n "${XRAY_X25519_CMD:-}" ]; then
+    KEYS="$(bash -c "$XRAY_X25519_CMD" 2>/dev/null)" || KEYS=""
+  else
+    KEYS="$(docker run --rm "$XRAY_IMAGE" x25519 2>/dev/null)" || KEYS=""
+  fi
+  [ -n "$KEYS" ] || { echo "xray x25519 failed (is docker running and the image pullable?)" >&2; exit 1; }
+fi
 
-INPUT="$INPUT" KEYS="$KEYS" PORT="$PORT" RELAY_HOST="$RELAY_HOST" SNI="$SNI" FINGERPRINT="$FINGERPRINT" OUT_DIR="$OUT_DIR" python3 - <<'PY'
+KEEP="$KEEP" INPUT="$INPUT" KEYS="$KEYS" PORT="$PORT" RELAY_HOST="$RELAY_HOST" SNI="$SNI" FINGERPRINT="$FINGERPRINT" OUT_DIR="$OUT_DIR" python3 - <<'PY'
 import base64, json, os, re, secrets, sys, uuid
 from urllib.parse import urlsplit, parse_qs, unquote, quote
 
@@ -80,21 +107,30 @@ for line in (l.strip() for l in raw.splitlines()):
 if not exits:
     sys.exit(f'no usable exit: need vless:// Reality/tcp links ({skipped} other lines skipped)')
 
-# xray x25519 prints «Private key: …» / «Public key: …» (newer builds: «PrivateKey:» / «Password (PublicKey):» / «Hash32:»).
-private = public = None
-for line in os.environ['KEYS'].splitlines():
-    key, _, value = line.partition(':')
-    key = key.strip().lower().replace(' ', '')
-    value = value.strip()
-    if key.startswith('private') and not private:
-        private = value
-    elif (key.startswith('public') or key.startswith('password')) and not public:
-        public = value
-if not (private and public and re.fullmatch(r'[A-Za-z0-9_-]{40,50}', private) and re.fullmatch(r'[A-Za-z0-9_-]{40,50}', public)):
-    sys.exit('could not read the key pair from `xray x25519`')
-
-client = str(uuid.uuid4())
-short_id = secrets.token_hex(8)
+out = os.environ['OUT_DIR']
+kept = os.environ['KEEP'] == '1'
+if kept:
+    old_cfg = json.load(open(os.path.join(out, 'config.json')))['inbounds'][0]
+    private = old_cfg['streamSettings']['realitySettings']['privateKey']
+    client = old_cfg['settings']['clients'][0]['id']
+    short_id = old_cfg['streamSettings']['realitySettings']['shortIds'][0]
+    old_link = open(os.path.join(out, 'client-link.txt')).read().strip()
+    public = {k: unquote(v[0]) for k, v in parse_qs(urlsplit(old_link).query).items()}['pbk']
+else:
+    # xray x25519 prints «Private key: …» / «Public key: …» (newer builds: «PrivateKey:» / «Password (PublicKey):» / «Hash32:»).
+    private = public = None
+    for line in os.environ['KEYS'].splitlines():
+        key, _, value = line.partition(':')
+        key = key.strip().lower().replace(' ', '')
+        value = value.strip()
+        if key.startswith('private') and not private:
+            private = value
+        elif (key.startswith('public') or key.startswith('password')) and not public:
+            public = value
+    if not (private and public and re.fullmatch(r'[A-Za-z0-9_-]{40,50}', private) and re.fullmatch(r'[A-Za-z0-9_-]{40,50}', public)):
+        sys.exit('could not read the key pair from `xray x25519`')
+    client = str(uuid.uuid4())
+    short_id = secrets.token_hex(8)
 port = int(os.environ['PORT'])
 sni = os.environ['SNI']
 fp = os.environ['FINGERPRINT']
@@ -124,11 +160,11 @@ cfg = {
         'rules': [{'type': 'field', 'inboundTag': ['in'], 'balancerTag': 'pool'}],
     },
 }
-out = os.environ['OUT_DIR']
 host = os.environ['RELAY_HOST']
 link = (f'vless://{client}@{host}:{port}?encryption=none&flow=xtls-rprx-vision&security=reality&sni={quote(sni)}'
         f'&fp={quote(fp)}&pbk={public}&sid={short_id}&type=tcp#yc-relay')
 
+changed = (not kept) or old_link != link
 for name, text in (('config.json', json.dumps(cfg, indent=2) + '\n'), ('client-link.txt', link + '\n')):
     path = os.path.join(out, name)
     with open(path, 'w') as f:
@@ -137,4 +173,10 @@ for name, text in (('config.json', json.dumps(cfg, indent=2) + '\n'), ('client-l
 
 print(f'wrote {out}/config.json: Reality server on :{port} (looks like {sni}), pool of {len(exits)} exit(s): ' + ', '.join(f'{h}:{p}' for h, p, _, _ in exits) + (f'; {skipped} other line(s) skipped' if skipped else ''))
 print(f'wrote {out}/client-link.txt (the link for bridge — a secret, not printed; show it with: sudo cat {out}/client-link.txt)')
+if kept and not changed:
+    print('keys and client id: KEPT — the link is the same as before, the connection in bridge stays valid')
+elif kept:
+    print('keys and client id: KEPT, but the address, port, SNI or fingerprint changed, so the link did — edit the connection in bridge (the link field)')
+else:
+    print('keys and client id: NEW — the link changed, edit the connection in bridge (the link field)')
 PY
