@@ -19,10 +19,18 @@ RUN npm ci
 
 COPY apps/backend apps/backend
 RUN npm run build -w backend
-# Only what production runs (S9): devDependencies — esbuild and its Go binary (Trivy: a CRITICAL in its Go stdlib), the compilers, linters and test
-# runners — were needed to reach dist/ above and have no business in the runtime image, which copies this node_modules out. The worker image
-# prunes the same way.
-RUN npm prune --omit=dev
+
+# What production runs, and nothing else (S9, #1383). The builder above installed every workspace with its devDependencies to reach dist/ — esbuild and its
+# Go binary (Trivy: a CRITICAL in its Go stdlib), the compilers, the linters — and the frontend's own packages (the markdown chain, ~hundreds of
+# modules a backend never loads, with two high advisories of their own). The runtime image takes node_modules from here instead: the backend workspace's
+# production dependencies and the root's, from the same lockfile.
+FROM node:26-alpine AS deps
+WORKDIR /app
+RUN npm install -g npm@11
+COPY package.json package-lock.json ./
+COPY apps/backend/package.json apps/backend/package.json
+COPY apps/frontend/package.json apps/frontend/package.json
+RUN npm ci --omit=dev --workspace=backend --include-workspace-root
 # Guarantees the path exists below even when npm hoists every backend dep to
 # the root node_modules and leaves nothing to nest here.
 RUN mkdir -p apps/backend/node_modules
@@ -30,11 +38,15 @@ RUN mkdir -p apps/backend/node_modules
 FROM node:26-alpine
 WORKDIR /app
 ENV NODE_ENV=production
+# Alpine publishes a security fix to its repositories before the official image is rebuilt on it (Trivy, #1383: OpenSSL
+# 3.5.9 -> 3.5.10 sat in the repositories while node:26-alpine still shipped r0). Take what the repositories have now; the nightly Trivy scan
+# says when this stops being enough.
+RUN apk upgrade --no-cache
 
-COPY --from=builder /app/package.json ./package.json
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/apps/backend/package.json ./apps/backend/package.json
-COPY --from=builder /app/apps/backend/node_modules ./apps/backend/node_modules
+COPY --from=deps /app/package.json ./package.json
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps /app/apps/backend/package.json ./apps/backend/package.json
+COPY --from=deps /app/apps/backend/node_modules ./apps/backend/node_modules
 COPY --from=builder /app/apps/backend/dist ./apps/backend/dist
 
 # Nest's loadPackage() swallows the real error and only ever logs "package is

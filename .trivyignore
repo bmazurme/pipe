@@ -4,3 +4,10 @@
 #
 # Always say why in a comment above the line, and give an expiry: an entry without `exp:` never comes back to be looked at. An image finding
 # is usually closed by rebuilding on a current base ("Publish images", by hand) or by a lockfile bump, not by listing it here.
+
+# xray's pion/dtls v3.1.5 (CRITICAL, GHSA-7c2r-jhm9-43vf: DTLS handshake signature scheme confusion). No Xray release carries the fix yet: v26.11.9 is the
+# latest and every release back to 26.9.30 pins v3.1.5 as an indirect dependency. The binary does not run that code: the Go linker kept only the package's
+# init — none of its handshake functions (verifyKeySignature, verifyCertificateVerify, the client and server) is in the function table — and the tunnels use
+# VLESS Reality over TCP, never DTLS. `bash infra/xray-pin/linked-code.sh` proves it for the pinned image (exit 0 = init only); run it again on every
+# bump of the pin, and drop this line as soon as an Xray release with pion/dtls >= 3.1.13 is pinned. If the script exits 1 the finding stands.
+CVE-2026-135388 exp:2027-01-31

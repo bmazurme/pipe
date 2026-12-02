@@ -30,6 +30,10 @@ COPY bridge/apps/frontend apps/frontend
 RUN npm run build -w frontend
 
 FROM nginx:alpine
+# Alpine publishes a security fix to its repositories before the official image is rebuilt on it (Trivy, #1383: OpenSSL
+# 3.5.9 -> 3.5.10 sat in the repositories while node:26-alpine still shipped r0). Take what the repositories have now; the nightly Trivy scan
+# says when this stops being enough.
+RUN apk upgrade --no-cache
 COPY --from=builder /app/bridge/apps/frontend/dist /usr/share/nginx/html
 COPY bridge/apps/frontend/nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 80
