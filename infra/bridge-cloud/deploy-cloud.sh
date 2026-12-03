@@ -4,6 +4,7 @@
 #
 #   deploy-cloud.sh init            # creates /etc/pipe-bridge-cloud.env (mode 600): the database password of bridge-pg, JWT secrets of THIS site, a placeholder encryption key
 #   deploy-cloud.sh set KEY         # stores one value read from stdin (EMAILS — the sign-in allowlist — comes from white this way; never printed)
+#   deploy-cloud.sh load-secrets    # KEY=VALUE lines on stdin (white's sign-in, Telegram, alert and GitHub values + its JWT/encryption keys, sent by switch-to-vm.sh): stored, nothing printed but the names
 #   deploy-cloud.sh check           # which keys are set (names only)
 #   deploy-cloud.sh up              # IMAGE_BACKEND and IMAGE_FRONTEND (pinned by digest) in the environment; deploys the FENCED stack
 #   deploy-cloud.sh status | down
@@ -20,10 +21,13 @@ PG_ENV="$ETC/pipe-bridge-pg.env"
 STACK=bridge
 STACK_FILE="${STACK_FILE:-$HERE/bridge-cloud.yml}"
 PG_SCRIPT="${PG_SCRIPT:-$HERE/bridge-pg.sh}"
-KNOWN=(POSTGRES_PASSWORD JWT_SECRET REFRESH_JWT_SECRET CREDENTIALS_ENC_KEY EMAILS API_HOST APP_HOST LANDING_HOST GITHUB_REPO GITHUB_BASE_BRANCH)
+# what `load-secrets` may carry over from white (everything else — the database password, SITE_ID, the Garage keys, the vpn-client proxy — is THIS site's own)
+LEADER_KEYS=(JWT_SECRET REFRESH_JWT_SECRET CREDENTIALS_ENC_KEY CREDENTIALS_ENC_KEY_CURRENT CREDENTIALS_ENC_KEY_V2 CREDENTIALS_ENC_KEY_V3 CREDENTIALS_ENC_KEY_V4 EMAILS YANDEX_ID YANDEX_SECRET GITHUB_ID GITHUB_SECRET
+  TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID ALERT_WEBHOOK_URL ALERT_WEBHOOK_TOKEN ALERT_WEBHOOK_FORMAT ALERT_SMTP_URL ALERT_EMAIL_TO ALERT_EMAIL_FROM LOOP_GITHUB_TOKEN GITHUB_WEBHOOK_SECRET GITHUB_REPO GITHUB_BASE_BRANCH)
+KNOWN=(POSTGRES_PASSWORD API_HOST APP_HOST LANDING_HOST TELEGRAM_POLLING "${LEADER_KEYS[@]}")
 REQUIRED=(POSTGRES_PASSWORD JWT_SECRET REFRESH_JWT_SECRET CREDENTIALS_ENC_KEY EMAILS)
 
-usage() { sed -n '3,11p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 [ "$(id -u)" = 0 ] || [ -n "${DEPLOY_ALLOW_NONROOT:-}" ] || { echo "run as root (sudo)" >&2; exit 1; }
 has() { [ -f "$ENV_FILE" ] && grep -q "^$1=." "$ENV_FILE"; }
 put() {
@@ -62,6 +66,23 @@ case "${1:-}" in
     [ -n "$value" ] || { echo "empty value, nothing changed" >&2; exit 1; }
     case "$value" in *[[:space:]]*) echo "value contains whitespace — the file is KEY=value lines" >&2; exit 1;; esac
     umask 077; touch "$ENV_FILE"; put "$key" "$value"; echo "$key: stored"; exit 0;;
+  load-secrets)
+    # All lines are read and judged BEFORE any key is written: one bad line stores nothing. Values are never echoed.
+    pairs=(); bad=0
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in ''|'#'*) continue;; esac
+      key="${line%%=*}"; value="${line#*=}"
+      case " ${LEADER_KEYS[*]} " in *" $key "*) ;; *) echo "REFUSED: «${key}» is not a key that may be carried over — nothing stored" >&2; bad=1; continue;; esac
+      [ -n "$value" ] || { echo "REFUSED: «${key}» has an empty value — nothing stored" >&2; bad=1; continue; }
+      case "$value" in *[[:space:]]*) echo "REFUSED: «${key}» contains whitespace (the file is KEY=value lines) — nothing stored" >&2; bad=1; continue;; esac
+      pairs+=("$key=$value")
+    done
+    [ "$bad" = 0 ] || exit 1
+    [ ${#pairs[@]} -gt 0 ] || { echo "REFUSED: no KEY=VALUE lines on stdin" >&2; exit 1; }
+    umask 077; touch "$ENV_FILE"; chmod 600 "$ENV_FILE"
+    for pair in "${pairs[@]}"; do put "${pair%%=*}" "${pair#*=}"; done
+    echo "stored ${#pairs[@]} keys: $(for pair in "${pairs[@]}"; do printf '%s ' "${pair%%=*}"; done)"
+    exit 0;;
   check)
     for k in "${REQUIRED[@]}"; do has "$k" && echo "set      $k" || echo "MISSING  $k"; done; exit 0;;
   status) docker stack services "$STACK"; docker stack ps "$STACK" --no-trunc --format '{{.Name}}\t{{.CurrentState}}\t{{.Error}}' | head -12; exit 0;;

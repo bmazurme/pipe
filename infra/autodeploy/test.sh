@@ -69,8 +69,8 @@ case "$1 $2" in
       *Version.Index*) cat "$FIX/index-$name";;
       *ContainerSpec.Image*) cat "$FIX/image-$name";;
     esac;;
-  "node ls") [ -f "$FIX/failover" ] && printf 'n1\nn2\n';;
-  "node inspect") cat "$FIX/failover" 2>/dev/null;;
+  "node ls") if [ -f "$FIX/failover" ] || [ -f "$FIX/leadersite" ]; then printf 'n1\nn2\n'; fi;;
+  "node inspect") case "$*" in *leader-site*) cat "$FIX/leadersite" 2>/dev/null;; *) cat "$FIX/failover" 2>/dev/null;; esac;;
   "service ls") cat "$FIX/replicas";;
   "service rollback") echo "$3" >> "$FIX/rollbacks";;
   *) echo "unexpected docker $*" >&2; exit 1;;
@@ -295,6 +295,18 @@ grep -q 'failover to ubuntu-red is active' "$T/out"; check "failover active else
 rm -f "$FIX/failover"
 run; check "no failover label: deploys again" $?
 [ -n "$(calls)" ]; check "no failover label: the deploy scripts ran" $?
+
+echo "# the cloud VM leads (node label leader-site)"
+fresh_swarm; rm -f "$STATE/failed.txt"; set_published 44444444dddd b8 f8 w8; files v8
+printf 'ubuntu-white vm\nubuntu-red \n' > "$FIX/leadersite"
+run; code=$?
+[ "$code" -eq 0 ] && [ -z "$(calls)" ]; check "leader-site=vm on a node: nothing is deployed (this board must not start a second leader)" $?
+grep -q 'the site «vm» leads' "$T/out"; check "leader-site=vm: it says why" $?
+printf 'ubuntu-white pi\nubuntu-red \n' > "$FIX/leadersite"
+run; [ -n "$(calls)" ]; check "leader-site=pi is the normal state: it deploys" $?
+printf 'ubuntu-white \nubuntu-red \n' > "$FIX/leadersite"
+run; [ -n "$(calls)" ]; check "no leader-site label at all: it deploys" $?
+rm -f "$FIX/leadersite"
 
 echo "# reporting to bridge"
 export BRIDGE_API_KEY=brk_test

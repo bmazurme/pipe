@@ -232,6 +232,13 @@ if [ -n "$other" ]; then
   exit 0
 fi
 
+# --- the cloud VM leads (node label leader-site, set by infra/failover/switch-to-vm.sh): this board must not bring the stack back next to it
+site_leads="$(docker node ls -q 2>/dev/null | xargs -r docker node inspect --format '{{.Description.Hostname}} {{index .Spec.Labels "leader-site"}}' 2>/dev/null | awk '$2 != "" && $2 != "pi" {print $2; exit}' || true)"
+if [ -n "$site_leads" ]; then
+  log "the site «${site_leads}» leads (leader-site) — not deploying from $(hostname)"
+  exit 0
+fi
+
 # --- what is published
 sha="$(release_sha)" || { log "GitHub unreachable — nothing done"; exit 0; }
 [ -n "$sha" ] || { log "no successful publication yet"; exit 0; }

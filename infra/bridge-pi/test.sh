@@ -68,7 +68,7 @@ run bogus
 [ "$(cat "$T/code")" = 2 ]; check "an unknown command: usage, exit 2" $?
 
 # deploy-worker.sh with a fake docker: what it asks `docker stack deploy` for, and the mode it remembers in worker-mode
-printf '#!/usr/bin/env bash\ncase "$1 $2" in\n  "stack deploy") { echo "replicas=$WORKER_REPLICAS tag=${IMAGE_TAG:-} file=$*"; echo "apps=${APPS_MODE-unset}"; } >> "$DEPLOY_LOG" ;;\n  "network inspect") [ -z "${FAKE_NO_NETWORK:-}" ] || exit 1; exit 0 ;;\n  "network create") echo "$*" >> "$NET_LOG" ;;\nesac\nexit 0\n' > "$T/bin/docker"
+printf '#!/usr/bin/env bash\ncase "$1 $2" in\n  "stack deploy") { echo "replicas=$WORKER_REPLICAS tag=${IMAGE_TAG:-} file=$*"; echo "apps=${APPS_MODE-unset}"; } >> "$DEPLOY_LOG" ;;\n  "network inspect") [ -z "${FAKE_NO_NETWORK:-}" ] || exit 1; exit 0 ;;\n  "network create") echo "$*" >> "$NET_LOG" ;;\n  "node ls") [ -z "${FAKE_LEADER_SITE+x}" ] || echo n1 ;;\n  "node inspect") echo "ubuntu-white ${FAKE_LEADER_SITE:-}" ;;\nesac\nexit 0\n' > "$T/bin/docker"
 chmod +x "$T/bin/docker"
 command -v sha256sum > /dev/null 2>&1 || { printf '#!/bin/sh\nshasum -a 256 "$@"\n' > "$T/bin/sha256sum"; chmod +x "$T/bin/sha256sum"; }
 export DEPLOY_LOG="$T/deploy.log" NET_LOG="$T/net.log"
@@ -106,6 +106,14 @@ dd_ local
 [ "$(cat "$T/code")" = 0 ] && grep -q 'tag=oldtag ' "$DEPLOY_LOG" && grep -q 'LOCAL images tagged oldtag' "$T/stderr"; check "deploy.sh local: deploys the local tag and says so" $?
 dd_ status
 [ "$(cat "$T/code")" = 0 ] && [ ! -s "$DEPLOY_LOG" ]; check "deploy.sh status still works without deploying" $?
+
+# The cloud VM leads (node label leader-site, put by infra/failover/switch-to-vm.sh): this board must not deploy a second leader
+FAKE_LEADER_SITE=vm dd_ ghcr stable
+[ "$(cat "$T/code")" = 1 ] && [ ! -s "$DEPLOY_LOG" ] && grep -q 'the site «vm» leads' "$T/stderr"; check "deploy.sh: a node labelled leader-site=vm → refused, nothing deployed, says why" $?
+FAKE_LEADER_SITE=pi dd_ ghcr stable
+[ "$(cat "$T/code")" = 0 ] && grep -q 'tag=stable ' "$DEPLOY_LOG"; check "deploy.sh: leader-site=pi is the normal state — deploys" $?
+FAKE_LEADER_SITE= dd_ ghcr stable
+[ "$(cat "$T/code")" = 0 ] && grep -q 'tag=stable ' "$DEPLOY_LOG"; check "deploy.sh: an empty leader-site label — deploys" $?
 
 # The sites that moved off the VM (stack `apps`): Caddy joins the shared network, and APPS_MODE switches their blocks on
 : > "$NET_LOG"; FAKE_NO_NETWORK=1 dd_ ghcr stable

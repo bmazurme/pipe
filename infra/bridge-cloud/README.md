@@ -124,4 +124,4 @@ The VM is x86-64, red is aarch64. PostgreSQL says a physical standby must be the
 
 ## Not here yet
 - the dashboard tile for the lag (the plan's acceptance mentions it) and Telegram alerts beyond `ALERT_CMD` of the timer;
-- Stage 8 itself (the traffic switch), and the reverse planned switch (VM leader again).
+- Stage 8 is `infra/failover/switch-to-vm.sh` (written, tested against fakes, never run for real — start with its `check`); the reverse planned switch (VM leader again) is not written.

@@ -17,7 +17,7 @@
 # What it never does: touch white's data, DNS, the leader record, the worker container, or the VM's other services. One ssh session per step to each host, none repeated by this script.
 # Run it again after a failure: before the swap nothing live was changed, and the swap rolls itself back.
 #
-# Environment: WHITE (pi@192.168.50.11), VM (bmazur@89.169.132.49), VM_SSH_OPTS («-i ~/.ssh/pipe_cloud_vm»), PUBLIC_URL, MAX_LAG_BYTES (1048576), LIB (/usr/local/lib/pipe-bridge-cloud).
+# Environment: PUBLIC_SITE_CHECK=skip (only switch-to-vm.sh: white is already stopped), WHITE (pi@192.168.50.11), VM (bmazur@89.169.132.49), VM_SSH_OPTS («-i ~/.ssh/pipe_cloud_vm»), PUBLIC_URL, MAX_LAG_BYTES (1048576), LIB (/usr/local/lib/pipe-bridge-cloud).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -57,12 +57,17 @@ epoch="${term%%|*}"; site="${term##*|}"
 say "   the database's own term: epoch $epoch, site $site; the backend is wanted at ${wanted:-?}; $(fact size | tr '|' ' ')"
 [ "$epoch" = 0 ] || die "the VM's database has its own term epoch $epoch (site $site): it has been, or is, the leader, and holds writes that exist nowhere else. It is not a copy any more — refreshing it would throw them away."
 
+if [ "${PUBLIC_SITE_CHECK:-}" = skip ]; then
+  # Only infra/failover/switch-to-vm.sh sets this: it has stopped white's backend itself (so the public name answers with no site header) and has checked the term and the record before.
+  say "   the public-name check is skipped: the caller has stopped the home's backend itself (PUBLIC_SITE_CHECK=skip)"
+else
 hdr="$(curl -s -D - -o /dev/null --max-time 10 "$PUBLIC_URL" 2>/dev/null || true)"
 case "$(printf '%s' "$hdr" | tr -d '\r' | sed -n 's/^[Xx]-[Pp]ipe-[Ss]ite: *//p' | head -1)" in
   pi) say "   the public name is answered by the home (X-Pipe-Site: pi)";;
   vm) die "the public name is answered by the VM (X-Pipe-Site: vm): the VM leads. Never refresh the leader's database.";;
   *) die "cannot tell who answers on $PUBLIC_URL (no X-Pipe-Site header) — refusing to guess who leads";;
 esac
+fi
 
 rstate="$(printf '%s' "$replica" | cut -d'|' -f3)"; rlag="$(printf '%s' "$replica" | cut -d'|' -f4)"
 [ "$rstate" = streaming ] || die "the replica on red is not streaming (state: ${rstate:-none}) — the refresh reaches red through the WAL; fix the replica first (cloud-pg.sh status / replica)"
