@@ -237,8 +237,7 @@ CS deploy; code=$?
 ord() { grep -n "$1" "$LOG" | head -1 | cut -d: -f1; }
 [ "$code" = 0 ] && [ "$(ord 'bridge-pg.sh own-term set vm 0')" -lt "$(ord 'deploy-cloud.sh init')" ] && [ "$(ord 'deploy-cloud.sh init')" -lt "$(ord 'deploy-cloud.sh up')" ] && [ "$(ord 'regru.sh query')" -lt "$(ord 'own-term set')" ]; check "cloud-stack deploy: the leader record is read first, then the term is set, then the env, then the stack — the fence exists before the backend does" $?
 grep -q "IMAGE_BACKEND='ghcr.io/o/b:stable@sha256:aaaa' IMAGE_FRONTEND='ghcr.io/o/f:stable@sha256:bbbb'" "$LOG"; check "cloud-stack deploy: the VM is given exactly the images white runs, digests included" $?
-! grep -E ' :: .*(bridge_ || stack rm .*bridge_)' "$LOG" | grep -q 'pi@' ; check "cloud-stack deploy: nothing is written on white (only reads: the record, two service inspects, the allowlist)" $?
-grep '^pi@' "$LOG" | grep -vqE 'regru.sh query|service inspect|sed -n'; [ "$?" = 1 ]; check "cloud-stack deploy: every command sent to white is a read" $?
+grep '^pi@' "$LOG" | grep -vqE 'regru.sh query|service inspect|sed -n'; [ "$?" = 1 ]; check "cloud-stack deploy: nothing is written on white — every command sent to it is a read (the record, two service inspects, the allowlist)" $?
 grep -q 'bridge-pg.sh init' "$LOG"; check "cloud-stack deploy: bridge-pg re-reads its pg_hba before the backend starts (the first real run failed without it)" $?
 FAKE_TXT='ns1.reg.ru\tepoch=1;site=pi;ts=x\nns2.reg.ru\t\n' CS deploy; [ "$?" = 1 ] && grep -q 'must both show' "$T/err" && ! grep -q 'own-term\|deploy-cloud.sh up' "$LOG"; check "cloud-stack deploy: the leader record on only one name server: refused before the term or the stack is touched" $?
 FAKE_TXT='ns1.reg.ru\t\nns2.reg.ru\t\n' CS deploy; [ "$?" = 1 ] && grep -q 'flip.sh pi --epoch 1' "$T/err"; check "cloud-stack deploy: no record at all: refused, says how to write it" $?

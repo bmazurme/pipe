@@ -11,7 +11,7 @@ bridge's own Postgres (`bridge-pg`) on the VM loaded from white, and a **test** 
 | `vm-standby.sh`, `vm-standby.yml` | on red: base backup over the tunnel, stack `bridgevm` (service `standby`, volume `vmstandby_pgdata`, 512 MB, nothing published) |
 | `vm-standby-check-install.sh` | on red: a second 5-minute timer running `infra/standby/check.sh` against `bridgevm_standby` (alerts when the WAL receiver is not streaming) |
 | `bridge-cloud.yml`, `deploy-cloud.sh`, `cloud-stack.sh` | **Stage 6**: the bridge stack on the VM (backend + frontend, fenced), its env/deploy script and the workstation driver (`deploy`, `verify`, `rehearse`) |
-| `test.sh` | 80 tests with fake wg / ufw / systemctl / docker / ssh (CI «infra scripts») |
+| `test.sh` | 79 tests with fake wg / ufw / systemctl / docker / ssh (CI «infra scripts») |
 
 **Status: done and verified on 2026-12-03** (the tunnel, `bridge-pg` on the VM loaded from white, the test replica on red, the health timer):
 - tunnel: handshake in 1 s, ping 10.77.0.1 from red answers; the cloud-side firewall let UDP 51820 from the home address through without any change;
