@@ -4,6 +4,7 @@
 #
 #   cloud-stack.sh deploy     # everything below, in order; every step refuses with a reason; safe to run again
 #   cloud-stack.sh verify     # the acceptance checks, on the VM, nothing changed
+#   cloud-stack.sh rehearse   # what the fenced stack cannot show: sign-in state, a chat, a file upload and download — on a THROWAWAY copy of the database and a throwaway backend (below)
 #   cloud-stack.sh status
 #
 # `deploy` does, in this order:
@@ -30,7 +31,8 @@ SSH_BASE=(-o BatchMode=yes -o ConnectTimeout=30)
 die() { echo "$*" >&2; exit 1; }
 vm_ssh() { # shellcheck disable=SC2086
   ssh "${SSH_BASE[@]}" $VM_SSH_OPTS "$VM" "$@"; }
-vm_retry() { local n; for n in 1 2 3 4; do if vm_ssh "$@"; then return 0; fi; [ "$n" = 4 ] || { echo "vm: attempt $n failed — again in ${RETRY_PAUSE}s" >&2; sleep "$RETRY_PAUSE"; }; done; return 1; }
+# retried only when SSH ITSELF failed (exit 255: the VM's sshd drops connections now and then) — a remote command that ran and failed is not run a second time
+vm_retry() { local n rc; for n in 1 2 3 4; do vm_ssh "$@" && return 0; rc=$?; [ "$rc" = 255 ] || return "$rc"; [ "$n" = 4 ] || { echo "vm: attempt $n failed — again in ${RETRY_PAUSE}s" >&2; sleep "$RETRY_PAUSE"; }; done; return 255; }
 white_ssh() { # shellcheck disable=SC2086
   ssh "${SSH_BASE[@]}" $WHITE_SSH_OPTS "$WHITE" "$@"; }
 
@@ -61,7 +63,7 @@ Write it first: on white, infra/dns/flip.sh pi --epoch 1 --apply (the same epoch
   echo "== 5. the images white runs, pinned by digest"
   backend="$(white_ssh "docker service inspect bridge_backend --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}'")"
   frontend="$(white_ssh "docker service inspect bridge_frontend --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}'")"
-  case "$backend$frontend" in *@sha256:*@sha256:*) ;; *) die "white's service images are not both pinned by digest: «$backend» «$frontend»";; esac
+  case "$backend$frontend" in *@sha256:*@sha256:*) ;; *) die "white's service images are not both pinned by digest: «${backend}» «${frontend}»";; esac
   echo "backend:  $backend"; echo "frontend: $frontend"
 
   echo "== 6. the old stack of this VM, then the new one"
@@ -99,8 +101,60 @@ exit $fail
 REMOTE
 }
 
+cmd_rehearse() {
+  # The fenced backend refuses every write, so the writing paths are exercised on a second, throwaway backend: the same image, an UNFENCED site `rehearsal`, a clone of the database (database
+  # bridge_rehearsal inside bridge-pg), its own uploads directory, port 3399 on the host (the VM's firewall drops it from outside), no Telegram / GitHub / OAuth secrets and a random encryption key —
+  # so nothing stored in the copy can be decrypted, and nothing leaves the VM. A session of the cloned database is made valid and a JWT is signed with the throwaway's own secret.
+  # Everything is removed at the end, also when a step fails. The real database and the fenced stack are not touched.
+  vm_retry 'bash -s' <<'REMOTE'
+set -u
+PG=bridge-pg; DB=bridge_rehearsal; NAME=bridge-rehearsal; PORT=3399
+IMG="$(sudo docker service inspect bridge_backend --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}')" || { echo "no bridge_backend service — deploy first" >&2; exit 1; }
+EF="$(umask 077; mktemp)"; UP="$(mktemp -d)"
+cleanup() { sudo docker rm -f "$NAME" >/dev/null 2>&1; sudo docker exec "$PG" dropdb -p 5433 -U bridge --if-exists "$DB" >/dev/null 2>&1; rm -rf "$EF" "$UP"; echo "(the throwaway backend, its database and its files are removed)"; }
+trap cleanup EXIT
+fail=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fail=1; }
+sudo docker exec "$PG" dropdb -p 5433 -U bridge --if-exists "$DB" >/dev/null 2>&1
+sudo docker exec "$PG" createdb -p 5433 -U bridge "$DB" || { echo "cannot create the throwaway database" >&2; exit 1; }
+sudo docker exec "$PG" sh -c "pg_dump -p 5433 -U bridge -Fc ntlstl-db | pg_restore -p 5433 -U bridge -d $DB --no-owner --no-acl" || { echo "cloning the database failed" >&2; exit 1; }
+sq() { sudo docker exec -i "$PG" psql -p 5433 -U bridge -d "$DB" -Atq -F '|' "$@" < /dev/null; }
+tbl="$(sq -c "select table_name from information_schema.tables where table_schema='public' and table_name ilike 'session%' order by 1 limit 1")"
+row="$(sq -c "update \"$tbl\" set \"revokedAt\" = null, \"expiresAt\" = now() + interval '1 day' where id = (select max(id) from \"$tbl\") returning id, \"userId\"")"
+sid="${row%%|*}"; uid="${row##*|}"
+[ -n "$sid" ] && [ -n "$uid" ] && ok "the cloned database has a usable session (user $uid)" || { bad "no session to use ($tbl)"; exit 1; }
+secret="$(openssl rand -hex 32)"
+{ sudo sed -n 's/^POSTGRES_PASSWORD=/POSTGRES_PASSWORD=/p;s/^EMAILS=/EMAILS=/p' /etc/pipe-bridge-cloud.env
+  printf 'NODE_ENV=production\nPORT=%s\nPOSTGRES_HOST=127.0.0.1\nPOSTGRES_PORT=5433\nPOSTGRES_USER=bridge\nPOSTGRES_DB=%s\nJWT_SECRET=%s\nREFRESH_JWT_SECRET=%s\nCREDENTIALS_ENC_KEY=%s\nSTORAGE_DRIVER=local\nTRUST_PROXY=uniquelocal\nSITE_ID=rehearsal\nTELEGRAM_POLLING=false\n' "$PORT" "$DB" "$secret" "$(openssl rand -hex 32)" "$(openssl rand -base64 32)"; } > "$EF"
+sudo docker run -d --name "$NAME" --network host --memory 384m --env-file "$EF" -v "$UP":/app/uploads "$IMG" >/dev/null || { echo "cannot start the throwaway backend" >&2; exit 1; }
+for i in $(seq 1 40); do [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$PORT/api/v1/health)" = 200 ] && break; sleep 3; done
+[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$PORT/api/v1/health)" = 200 ] && ok "the throwaway backend is up on the cloned database" || { bad "the throwaway backend did not come up"; sudo docker logs "$NAME" 2>&1 | tail -5; exit 1; }
+[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$PORT/api/v1/health/leader)" = 200 ] && ok "unfenced: /health/leader is 200 here (the real stack's is 503)" || bad "/health/leader is not 200 on the throwaway"
+tok="$(sudo docker run --rm --env-file "$EF" --entrypoint node "$IMG" -e "process.stdout.write(require('jsonwebtoken').sign({sub:$uid,sessionId:$sid},process.env.JWT_SECRET,{expiresIn:'15m'}))")"
+A="Authorization: Bearer $tok"
+code="$(curl -s -o /dev/null -w '%{http_code}' -H "$A" http://127.0.0.1:$PORT/api/v1/chat/chats)"; [ "$code" = 200 ] && ok "a signed-in request is accepted (the sessions of the copy work): GET chats 200" || bad "GET chats with a valid token: $code"
+[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$PORT/api/v1/chat/chats)" = 401 ] && ok "the same request without the token: 401" || bad "chats without a token did not give 401"
+chat="$(curl -s -H "$A" -H 'Content-Type: application/json' -d '{"model":"sonnet"}' http://127.0.0.1:$PORT/api/v1/chat/chats)"
+cid="$(printf '%s' "$chat" | sed -n 's/.*"id":\([0-9]*\).*/\1/p' | head -1)"
+[ -n "$cid" ] && ok "a chat is created (id $cid)" || bad "chat creation: $chat"
+[ -n "$cid" ] && [ "$(curl -s -o /dev/null -w '%{http_code}' -H "$A" http://127.0.0.1:$PORT/api/v1/chat/chats/$cid/messages)" = 200 ] && ok "the chat's messages are readable" || bad "chat messages"
+printf 'cloud rehearsal %s\n' "$(date +%s)" > "$UP.txt"
+up="$(curl -s -H "$A" -F "file=@$UP.txt" http://127.0.0.1:$PORT/api/v1/storage)"
+fid="$(printf '%s' "$up" | sed -n 's/.*"id":\([0-9]*\).*/\1/p' | head -1)"
+[ -n "$fid" ] && ok "a file is uploaded (id $fid)" || bad "upload: $up"
+if [ -n "$fid" ]; then
+  curl -s -H "$A" -o "$UP.down" http://127.0.0.1:$PORT/api/v1/storage/$fid/download
+  cmp -s "$UP.txt" "$UP.down" && ok "the file downloads byte for byte" || bad "the downloaded file differs"
+  sleep 1; [ "$(curl -s -o /dev/null -w '%{http_code}' -H "$A" http://127.0.0.1:$PORT/api/v1/storage/$fid/download)" != 200 ] && ok "and is gone after the download (the mailbox rule)" || bad "the file is still there after the download"
+fi
+rm -f "$UP.txt" "$UP.down"
+sudo docker logs "$NAME" 2>&1 | grep -qiE 'telegram.*(start|poll)' && bad "the throwaway talked to Telegram" || ok "no Telegram activity"
+exit $fail
+REMOTE
+}
+
 case "${1:-}" in
   deploy) cmd_deploy;;
+  rehearse) cmd_rehearse;;
   verify) cmd_verify;;
   status) vm_retry "sudo $LIB/deploy-cloud.sh status";;
   *) sed -n '3,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2;;

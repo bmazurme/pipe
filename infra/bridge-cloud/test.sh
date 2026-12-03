@@ -209,6 +209,45 @@ grep -q 'POSTGRES_HOST: ${POSTGRES_HOST:-10.77.0.1}' "$Y" && grep -q 'POSTGRES_P
 [ "$(grep -E 'published:' "$Y" | tr -d ' ' | sort | tr '\n' ' ')" = "published:3300 published:3305 " ]; check "bridge-cloud.yml: only 3300 and 3305 are published (where the VM's nginx vhosts already point)" $?
 grep -q 'IMAGE_BACKEND:?' "$Y" && grep -q 'IMAGE_FRONTEND:?' "$Y"; check "bridge-cloud.yml: the images are required (no default that could drift from white's)" $?
 
+# ---- cloud-stack.sh: the order and the refusals (a fake ssh that answers by who is asked and what)
+cat > "$BIN/ssh" <<'SH'
+#!/usr/bin/env bash
+host=""; for a in "$@"; do case "$a" in *@*) host="$a";; esac; done
+cmd="${@: -1}"; echo "$host :: $cmd" | cut -c1-260 >> "$LOG"
+case "$host" in
+  pi@*)
+    case "$cmd" in
+      *"regru.sh query"*) printf '%b' "${FAKE_TXT:-ns1.reg.ru\tepoch=1;site=pi;ts=x\nns2.reg.ru\tepoch=1;site=pi;ts=x\n}" ;;
+      *"service inspect bridge_backend"*) echo "${FAKE_BACKEND:-ghcr.io/o/b:stable@sha256:aaaa}" ;;
+      *"service inspect bridge_frontend"*) echo "${FAKE_FRONTEND:-ghcr.io/o/f:stable@sha256:bbbb}" ;;
+      *"sed -n"*EMAILS*) echo "a@b.c" ;;
+    esac ;;
+  *)
+    case "$cmd" in
+      *"service inspect bridge_frontend"*) echo "${FAKE_OLD_IMAGE:-}" ;;
+      *"deploy-cloud.sh check"*) [ -n "${FAKE_EMAILS_SET:-}" ] && echo "set      EMAILS" || echo "MISSING  EMAILS" ;;
+    esac ;;
+esac
+cat > /dev/null
+exit 0
+SH
+chmod +x "$BIN/ssh"
+CS() { : > "$LOG"; RETRY_PAUSE=0 bash "$HERE/cloud-stack.sh" "$@" > "$T/out" 2> "$T/err" < /dev/null; }
+CS deploy; code=$?
+ord() { grep -n "$1" "$LOG" | head -1 | cut -d: -f1; }
+[ "$code" = 0 ] && [ "$(ord 'bridge-pg.sh own-term set vm 0')" -lt "$(ord 'deploy-cloud.sh init')" ] && [ "$(ord 'deploy-cloud.sh init')" -lt "$(ord 'deploy-cloud.sh up')" ] && [ "$(ord 'regru.sh query')" -lt "$(ord 'own-term set')" ]; check "cloud-stack deploy: the leader record is read first, then the term is set, then the env, then the stack — the fence exists before the backend does" $?
+grep -q "IMAGE_BACKEND='ghcr.io/o/b:stable@sha256:aaaa' IMAGE_FRONTEND='ghcr.io/o/f:stable@sha256:bbbb'" "$LOG"; check "cloud-stack deploy: the VM is given exactly the images white runs, digests included" $?
+! grep -E ' :: .*(bridge_ || stack rm .*bridge_)' "$LOG" | grep -q 'pi@' ; check "cloud-stack deploy: nothing is written on white (only reads: the record, two service inspects, the allowlist)" $?
+grep '^pi@' "$LOG" | grep -vqE 'regru.sh query|service inspect|sed -n'; [ "$?" = 1 ]; check "cloud-stack deploy: every command sent to white is a read" $?
+grep -q 'bridge-pg.sh init' "$LOG"; check "cloud-stack deploy: bridge-pg re-reads its pg_hba before the backend starts (the first real run failed without it)" $?
+FAKE_TXT='ns1.reg.ru\tepoch=1;site=pi;ts=x\nns2.reg.ru\t\n' CS deploy; [ "$?" = 1 ] && grep -q 'must both show' "$T/err" && ! grep -q 'own-term\|deploy-cloud.sh up' "$LOG"; check "cloud-stack deploy: the leader record on only one name server: refused before the term or the stack is touched" $?
+FAKE_TXT='ns1.reg.ru\t\nns2.reg.ru\t\n' CS deploy; [ "$?" = 1 ] && grep -q 'flip.sh pi --epoch 1' "$T/err"; check "cloud-stack deploy: no record at all: refused, says how to write it" $?
+FAKE_BACKEND='ghcr.io/o/b:stable' CS deploy; [ "$?" = 1 ] && grep -q 'not both pinned by digest' "$T/err" && ! grep -q 'deploy-cloud.sh up' "$LOG"; check "cloud-stack deploy: an image of white that is not pinned by digest: refused" $?
+FAKE_OLD_IMAGE='cr.yandex/x/bridge-frontend:1@sha256:cc' CS deploy; grep -q 'docker stack rm bridge' "$LOG" && [ "$(ord 'docker stack rm bridge')" -lt "$(ord 'deploy-cloud.sh up')" ]; check "cloud-stack deploy: the OLD stack (a Yandex frontend) is removed — before the new one is deployed" $?
+FAKE_OLD_IMAGE='ghcr.io/o/f:stable@sha256:old' CS deploy; ! grep -q 'docker stack rm bridge' "$LOG" && grep -q 'deploy-cloud.sh up' "$LOG"; check "cloud-stack deploy: a stack that is already the new one is updated, not removed" $?
+FAKE_EMAILS_SET=1 CS deploy; ! grep -q 'deploy-cloud.sh set EMAILS' "$LOG"; check "cloud-stack deploy: an allowlist that is already there is not fetched from white again" $?
+CS bogus; [ "$?" = 2 ]; check "cloud-stack: no/unknown command is usage, exit 2" $?
+
 # ---- the health-check timer for the test replica
 mkdir -p "$T/ci/lib" "$T/ci/etc" "$T/ci/units" "$T/ci/fake/standby" "$T/ci/fake/bridge-cloud"
 cp "$HERE/../standby/check.sh" "$T/ci/fake/standby/"; cp "$HERE/vm-standby-check-install.sh" "$T/ci/fake/bridge-cloud/"
