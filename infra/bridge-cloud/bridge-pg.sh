@@ -9,6 +9,9 @@
 #   bridge-pg.sh standby-from <host> <port> <slot>   # failback: this VM's database becomes a STANDBY of the primary at host:port (the home, after it took the lead): the old, diverged data is kept aside,
 #                              # a new volume gets a base backup (pg_basebackup -R, the slot), and a new container `bridge-pg` starts as the standby. Refuses unless the old container is stopped by it.
 #   bridge-pg.sh own-term [set <site> <epoch>]   # this database's own term in `site_leader` (what the bridge backend compares with the leader record); `set` changes it
+#   bridge-pg.sh refresh-load  # pg_restore of a fresh dump (stdin) into a SEPARATE database «ntlstl-db_new»; the live database is not touched, a failed or truncated dump leaves nothing behind
+#   bridge-pg.sh refresh-swap  # ends the sessions of the live database, renames it to «ntlstl-db_prev_<time>» and «ntlstl-db_new» to the live name — with rollback if the second rename fails —,
+#                              # puts the live database's OWN TERM (site_leader) into the new one, and drops every older «_prev_» copy (one previous copy is kept). The caller stops the backend first
 #   bridge-pg.sh status        # container, replication, slot, size
 #
 # Why it is a separate container and not the VM's old `postgres` (D1): physical replication copies a WHOLE cluster, and that old Postgres is 13.2, shared with notes and places, and
@@ -17,14 +20,14 @@
 # docker's NAT, which would bypass the host firewall rules); the firewall lets 5433 in on the tunnel interface only (wg-node.sh).
 # pg_hba lets in: the container's own unix socket, 127.0.0.1 with a password, and the replication role from the tunnel address of red only.
 # Secrets: /etc/pipe-bridge-pg.env (root, mode 600) — the superuser password (for the bridge backend that will run on this VM) and the replication password. Never printed.
-# Environment (tests): PIPE_ETC (/etc), PG_IMAGE (postgres:16-alpine), PG_PORT (5433), PG_MEMORY (384m), WG_ADDR (10.77.0.1), RED_ADDR (10.77.0.2).
+# Environment (tests): PG_CONTAINER (bridge-pg), PIPE_ETC (/etc), PG_IMAGE (postgres:16-alpine), PG_PORT (5433), PG_MEMORY (384m), WG_ADDR (10.77.0.1), RED_ADDR (10.77.0.2).
 set -euo pipefail
 
 CMD="${1:-}"
 ETC="${PIPE_ETC:-/etc}"
 ENV_FILE="$ETC/pipe-bridge-pg.env"
 CONF_DIR="$ETC/pipe-bridge-pg"
-NAME=bridge-pg
+NAME="${PG_CONTAINER:-bridge-pg}"
 # the data volume: bridge_pg_data until a failback gave this database a new one (the name is then kept in $CONF_DIR/volume, so `init` reruns use it)
 VOLUME=bridge_pg_data
 [ -s "$CONF_DIR/volume" ] && VOLUME="$(cat "$CONF_DIR/volume")"
@@ -37,8 +40,8 @@ SLOT="${SLOT:-standby_red_vm}"
 PG_USER=bridge
 PG_DB=ntlstl-db
 
-usage() { sed -n '3,10p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-case "$CMD" in init|replication|load|counts|status|own-term|standby-from) ;; *) usage;; esac
+usage() { sed -n '3,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+case "$CMD" in init|replication|load|counts|status|own-term|standby-from|refresh-load|refresh-swap) ;; *) usage;; esac
 [ "$(id -u)" = 0 ] || [ -n "${PG_ALLOW_NONROOT:-}" ] || { echo "run as root (sudo)" >&2; exit 1; }
 
 running() { [ -n "$(docker ps -q -f "name=^${NAME}\$")" ]; }
@@ -47,6 +50,9 @@ exists() { [ -n "$(docker ps -aq -f "name=^${NAME}\$")" ]; }
 # part of the dump before pg_restore reads it
 psql_() { docker exec -i "$NAME" psql -v ON_ERROR_STOP=1 -p "$PORT" -U "$PG_USER" -d "$PG_DB" -Atq "$@"; }
 q_() { psql_ "$@" < /dev/null; }
+# a query in ANOTHER database of this cluster (the maintenance database `postgres` for CREATE/DROP/ALTER DATABASE)
+qdb_() { local db="$1"; shift; docker exec -i -e PGOPTIONS='-c client_min_messages=warning' "$NAME" psql -v ON_ERROR_STOP=1 -p "$PORT" -U "$PG_USER" -d "$db" -Atq "$@" < /dev/null; }
+NEWDB="${PG_DB}_new"
 envval() { sed -n "s/^$1=//p" "$ENV_FILE" | head -1; }
 
 run_container() { # volume
@@ -139,6 +145,58 @@ SQL
     install -d -m 755 "$CONF_DIR"; ( umask 022; printf '%s\n' "$newvol" > "$CONF_DIR/volume" )
     VOLUME="$newvol"; run_container "$VOLUME"
     echo "$NAME started as a STANDBY of $host:$port on $newvol (volume name kept in $CONF_DIR/volume)"
+    ;;
+  refresh-load)
+    running || { echo "$NAME is not running — init first" >&2; exit 1; }
+    live_tables="$(q_ -c "select count(*) from information_schema.tables where table_schema='public'")"
+    # room for the second copy (and the previous one kept after the swap): 2.5 x the live size and 200 MB
+    live_mb="$(q_ -c "select (pg_database_size('$PG_DB') / 1048576)::int")"
+    free_mb="$(docker exec "$NAME" df -Pm /var/lib/postgresql/data < /dev/null | awk 'NR == 2 { print $4 }')"
+    need=$(( live_mb * 5 / 2 + 200 ))
+    if [ -n "$free_mb" ] && [ "$free_mb" -lt "$need" ]; then echo "REFUSED: ${free_mb} MB free, ${need} MB needed (the live database is ${live_mb} MB and a second copy is built next to it)" >&2; exit 1; fi
+    qdb_ postgres -c "drop database if exists \"$NEWDB\" with (force)" -c "create database \"$NEWDB\" owner $PG_USER"
+    # stdin is the dump. Nothing else may read it: every other call here has /dev/null.
+    if ! docker exec -i "$NAME" pg_restore -p "$PORT" -U "$PG_USER" -d "$NEWDB" --no-owner --no-acl --exit-on-error; then
+      qdb_ postgres -c "drop database if exists \"$NEWDB\" with (force)" >/dev/null 2>&1 || true
+      echo "the restore failed (a truncated or damaged dump?) — the staging database is removed, the live one was not touched" >&2; exit 1
+    fi
+    new_tables="$(qdb_ "$NEWDB" -c "select count(*) from information_schema.tables where table_schema='public'")"
+    has_term="$(qdb_ "$NEWDB" -c "select count(*) from information_schema.tables where table_schema='public' and table_name='site_leader'")"
+    if [ "$new_tables" -lt 1 ] || [ "$has_term" != 1 ]; then
+      qdb_ postgres -c "drop database if exists \"$NEWDB\" with (force)" >/dev/null 2>&1 || true
+      echo "REFUSED: the restored database has $new_tables tables and no site_leader — not a bridge database; the staging database is removed" >&2; exit 1
+    fi
+    echo "staged: $new_tables tables in $NEWDB (the live database has $live_tables); nothing is live yet"
+    ;;
+  refresh-swap)
+    running || { echo "$NAME is not running" >&2; exit 1; }
+    [ "$(qdb_ postgres -c "select count(*) from pg_database where datname = '$NEWDB'")" = 1 ] || { echo "REFUSED: no staged database $NEWDB — run refresh-load first" >&2; exit 1; }
+    term="$(qdb_ "$PG_DB" -F '|' -c "select epoch, site from site_leader where id = 1")"
+    epoch="${term%%|*}"; site="${term##*|}"
+    printf '%s' "$epoch" | grep -Eq '^[0-9]{1,9}$' && printf '%s' "$site" | grep -Eq '^[a-z0-9_-]{1,16}$' || { echo "REFUSED: the live database has no readable own term ('$term')" >&2; exit 1; }
+    stamp="$(date -u +%Y%m%dT%H%M%S)"; prev="${PG_DB}_prev_${stamp}"
+    reopen() { qdb_ postgres -c "alter database \"$PG_DB\" with allow_connections true" >/dev/null 2>&1 || true; }
+    # the door is closed first, then the sessions that were already in end — nothing can slip in between
+    qdb_ postgres -c "alter database \"$PG_DB\" with allow_connections false" >/dev/null
+    qdb_ postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where datname in ('$PG_DB', '$NEWDB') and pid <> pg_backend_pid()" >/dev/null
+    if ! qdb_ postgres -c "alter database \"$PG_DB\" rename to \"$prev\"" >/dev/null; then reopen; echo "could not rename the live database (is something still connected?) — nothing changed" >&2; exit 1; fi
+    if ! qdb_ postgres -c "alter database \"$NEWDB\" rename to \"$PG_DB\"" >/dev/null; then
+      qdb_ postgres -c "alter database \"$prev\" rename to \"$PG_DB\"" >/dev/null; reopen
+      echo "could not rename the staged database — the live one is back under its own name, nothing changed" >&2; exit 1
+    fi
+    reopen
+    # the new database carries white's term; this one keeps its own
+    qdb_ "$PG_DB" -c "update site_leader set epoch = $epoch, site = '$site', \"updatedAt\" = now() where id = 1" >/dev/null
+    got="$(qdb_ "$PG_DB" -F '|' -c "select epoch, site from site_leader where id = 1")"
+    if [ "$got" != "$term" ]; then
+      qdb_ postgres -c "alter database \"$PG_DB\" rename to \"${PG_DB}_bad_${stamp}\"" -c "alter database \"$prev\" rename to \"$PG_DB\"" >/dev/null || true; reopen
+      echo "the term in the new database is '$got', not '$term' — swapped back; the new one is kept as ${PG_DB}_bad_${stamp}" >&2; exit 1
+    fi
+    # one previous copy is kept, older ones go
+    for old in $(qdb_ postgres -c "select datname from pg_database where datname ~ '^${PG_DB}_prev_[0-9]{8}T[0-9]{6}\$' and datname <> '$prev'"); do
+      qdb_ postgres -c "drop database \"$old\" with (force)" >/dev/null && echo "dropped the older copy $old"
+    done
+    echo "swapped: the new database is live (term $term kept); the previous one is kept as $prev"
     ;;
   own-term)
     running || { echo "$NAME is not running" >&2; exit 1; }
