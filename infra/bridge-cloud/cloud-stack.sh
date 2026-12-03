@@ -32,18 +32,21 @@ die() { echo "$*" >&2; exit 1; }
 vm_ssh() { # shellcheck disable=SC2086
   ssh "${SSH_BASE[@]}" $VM_SSH_OPTS "$VM" "$@"; }
 # retried only when SSH ITSELF failed (exit 255: the VM's sshd drops connections now and then) — a remote command that ran and failed is not run a second time
-vm_retry() { # the input (a heredoc, a file) is read ONCE and given to every attempt: a retry with an empty stdin would make «bash -s» run nothing and report success, or «tee» write an empty file
-  local n rc in; in="$(mktemp)"
-  if [ -t 0 ]; then : > "$in"; else cat > "$in"; fi
-  for n in 1 2 3 4; do vm_ssh "$@" < "$in" && { rm -f "$in"; return 0; }; rc=$?; [ "$rc" = 255 ] || { rm -f "$in"; return "$rc"; }; [ "$n" = 4 ] || { echo "vm: attempt $n failed — again in ${RETRY_PAUSE}s" >&2; sleep "$RETRY_PAUSE"; }; done
-  rm -f "$in"; return 255
+_vm_retry() { # <input file> command… — one ssh attempt, repeated only when ssh itself failed (exit 255); every attempt gets the SAME input
+  local in="$1" n rc; shift
+  for n in 1 2 3 4; do vm_ssh "$@" < "$in" && return 0; rc=$?; [ "$rc" = 255 ] || return "$rc"; [ "$n" = 4 ] || { echo "vm: attempt $n failed — again in ${RETRY_PAUSE}s" >&2; sleep "$RETRY_PAUSE"; }; done
+  return 255
+}
+vm_retry() { _vm_retry /dev/null "$@"; }   # no input: NOTHING is read from this script's stdin (a script run from a shell whose stdin never closes must not wait for it)
+vm_retry_in() { # the input (a pipe, a file, a heredoc) is read ONCE and given to every attempt: a retry with an empty stdin would make «bash -s» run nothing and report success, or «tee» write an empty file
+  local in rc; in="$(mktemp)"; cat > "$in"; _vm_retry "$in" "$@"; rc=$?; rm -f "$in"; return "$rc"
 }
 white_ssh() { # shellcheck disable=SC2086
   ssh "${SSH_BASE[@]}" $WHITE_SSH_OPTS "$WHITE" "$@"; }
 
 cmd_deploy() {
   echo "== 1. files on the VM"
-  tar -C "$HERE" -c deploy-cloud.sh bridge-cloud.yml bridge-pg.sh 2>/dev/null | vm_retry "sudo install -d -m 755 $LIB && sudo tar -x -C $LIB 2>/dev/null; sudo chmod 755 $LIB/*.sh"
+  tar -C "$HERE" -c deploy-cloud.sh bridge-cloud.yml bridge-pg.sh 2>/dev/null | vm_retry_in "sudo install -d -m 755 $LIB && sudo tar -x -C $LIB 2>/dev/null; sudo chmod 755 $LIB/*.sh"
 
   echo "== 1b. bridge-pg re-reads its pg_hba (the backend's Docker range is in it)"
   vm_retry "sudo $LIB/bridge-pg.sh init"
@@ -62,7 +65,7 @@ Write it first: on white, infra/dns/flip.sh pi --epoch 1 --apply (the same epoch
   echo "== 4. the VM's own settings (nothing of white's secrets except the sign-in allowlist)"
   vm_retry "sudo $LIB/deploy-cloud.sh init"
   if ! vm_retry "sudo $LIB/deploy-cloud.sh check" | grep -q 'set      EMAILS'; then
-    white_ssh "sed -n 's/^EMAILS=//p' ~/.pipe/bridge.env | head -1" | vm_retry "sudo $LIB/deploy-cloud.sh set EMAILS"
+    white_ssh "sed -n 's/^EMAILS=//p' ~/.pipe/bridge.env | head -1" | vm_retry_in "sudo $LIB/deploy-cloud.sh set EMAILS"
   else echo "EMAILS: already set"; fi
 
   echo "== 5. the images white runs, pinned by digest"
@@ -84,7 +87,7 @@ Write it first: on white, infra/dns/flip.sh pi --epoch 1 --apply (the same epoch
 }
 
 cmd_verify() {
-  vm_retry 'bash -s' <<'REMOTE'
+  vm_retry_in 'bash -s' <<'REMOTE'
 fail=0
 ok()  { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fail=1; }
@@ -112,7 +115,7 @@ cmd_rehearse() {
   # bridge_rehearsal inside bridge-pg), its own uploads directory, port 3399 on the host (the VM's firewall drops it from outside), no Telegram / GitHub / OAuth secrets and a random encryption key —
   # so nothing stored in the copy can be decrypted, and nothing leaves the VM. A session of the cloned database is made valid and a JWT is signed with the throwaway's own secret.
   # Everything is removed at the end, also when a step fails. The real database and the fenced stack are not touched.
-  vm_retry 'bash -s' <<'REMOTE'
+  vm_retry_in 'bash -s' <<'REMOTE'
 set -u
 PG=bridge-pg; DB=bridge_rehearsal; NAME=bridge-rehearsal; PORT=3399
 IMG="$(sudo docker service inspect bridge_backend --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}')" || { echo "no bridge_backend service — deploy first" >&2; exit 1; }

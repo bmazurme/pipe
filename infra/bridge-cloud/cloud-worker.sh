@@ -25,17 +25,20 @@ SSH_BASE=(-o BatchMode=yes -o ConnectTimeout=30)
 vm_ssh() { # shellcheck disable=SC2086
   ssh "${SSH_BASE[@]}" $VM_SSH_OPTS "$VM" "$@"; }
 # retried only when SSH itself failed (255); a command that ran and failed is not run again
-vm_retry() { # the input (a heredoc, a file) is read ONCE and given to every attempt: a retry with an empty stdin would make «bash -s» run nothing and report success, or «tee» write an empty file
-  local n rc in; in="$(mktemp)"
-  if [ -t 0 ]; then : > "$in"; else cat > "$in"; fi
-  for n in 1 2 3 4; do vm_ssh "$@" < "$in" && { rm -f "$in"; return 0; }; rc=$?; [ "$rc" = 255 ] || { rm -f "$in"; return "$rc"; }; [ "$n" = 4 ] || { echo "vm: attempt $n failed — again in ${RETRY_PAUSE}s" >&2; sleep "$RETRY_PAUSE"; }; done
-  rm -f "$in"; return 255
+_vm_retry() { # <input file> command… — one ssh attempt, repeated only when ssh itself failed (exit 255); every attempt gets the SAME input
+  local in="$1" n rc; shift
+  for n in 1 2 3 4; do vm_ssh "$@" < "$in" && return 0; rc=$?; [ "$rc" = 255 ] || return "$rc"; [ "$n" = 4 ] || { echo "vm: attempt $n failed — again in ${RETRY_PAUSE}s" >&2; sleep "$RETRY_PAUSE"; }; done
+  return 255
+}
+vm_retry() { _vm_retry /dev/null "$@"; }   # no input: NOTHING is read from this script's stdin (a script run from a shell whose stdin never closes must not wait for it)
+vm_retry_in() { # the input (a pipe, a file, a heredoc) is read ONCE and given to every attempt: a retry with an empty stdin would make «bash -s» run nothing and report success, or «tee» write an empty file
+  local in rc; in="$(mktemp)"; cat > "$in"; _vm_retry "$in" "$@"; rc=$?; rm -f "$in"; return "$rc"
 }
 
 case "${1:-}" in
   install)
-    tar -C "$HERE" -c worker-vm.sh 2>/dev/null | vm_retry "sudo install -d -m 755 $LIB && sudo tar -x -C $LIB 2>/dev/null; sudo chmod 755 $LIB/worker-vm.sh"
-    vm_retry "sudo tee /etc/systemd/system/pipe-worker-vm-fw.service >/dev/null" <<UNIT
+    tar -C "$HERE" -c worker-vm.sh 2>/dev/null | vm_retry_in "sudo install -d -m 755 $LIB && sudo tar -x -C $LIB 2>/dev/null; sudo chmod 755 $LIB/worker-vm.sh"
+    vm_retry_in "sudo tee /etc/systemd/system/pipe-worker-vm-fw.service >/dev/null" <<UNIT
 [Unit]
 Description=Firewall rules of the restricted worker's network (cloud VM, Stage 7)
 After=docker.service

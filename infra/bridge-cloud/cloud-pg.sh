@@ -28,11 +28,14 @@ SSH_BASE=(-o BatchMode=yes -o ConnectTimeout=30)
 die() { echo "$*" >&2; exit 1; }
 vm_ssh() { # shellcheck disable=SC2086
   ssh "${SSH_BASE[@]}" $VM_SSH_OPTS "$VM" "$@"; }
-vm_retry() { # the input (a heredoc, a file) is read ONCE and given to every attempt: a retry with an empty stdin would make «bash -s» run nothing and report success, or «tee» write an empty file
-  local n rc in; in="$(mktemp)"
-  if [ -t 0 ]; then : > "$in"; else cat > "$in"; fi
-  for n in 1 2 3 4; do vm_ssh "$@" < "$in" && { rm -f "$in"; return 0; }; rc=$?; [ "$rc" = 255 ] || { rm -f "$in"; return "$rc"; }; [ "$n" = 4 ] || { echo "vm: attempt $n failed — again in ${RETRY_PAUSE}s" >&2; sleep "$RETRY_PAUSE"; }; done
-  rm -f "$in"; return 255
+_vm_retry() { # <input file> command… — one ssh attempt, repeated only when ssh itself failed (exit 255); every attempt gets the SAME input
+  local in="$1" n rc; shift
+  for n in 1 2 3 4; do vm_ssh "$@" < "$in" && return 0; rc=$?; [ "$rc" = 255 ] || return "$rc"; [ "$n" = 4 ] || { echo "vm: attempt $n failed — again in ${RETRY_PAUSE}s" >&2; sleep "$RETRY_PAUSE"; }; done
+  return 255
+}
+vm_retry() { _vm_retry /dev/null "$@"; }   # no input: NOTHING is read from this script's stdin (a script run from a shell whose stdin never closes must not wait for it)
+vm_retry_in() { # the input (a pipe, a file, a heredoc) is read ONCE and given to every attempt: a retry with an empty stdin would make «bash -s» run nothing and report success, or «tee» write an empty file
+  local in rc; in="$(mktemp)"; cat > "$in"; _vm_retry "$in" "$@"; rc=$?; rm -f "$in"; return "$rc"
 }
 white_ssh() { # shellcheck disable=SC2086
   ssh "${SSH_BASE[@]}" $WHITE_SSH_OPTS "$WHITE" "$@"; }
@@ -49,7 +52,7 @@ counts_red() { printf '%s\n' "$SQL_MODE" | red_ssh 'docker exec -i $(docker ps -
 
 cmd_primary() {
   echo "== installing bridge-pg.sh on the VM"
-  vm_retry "sudo install -d -m 755 $LIB && sudo tee $LIB/bridge-pg.sh >/dev/null && sudo chmod 755 $LIB/bridge-pg.sh" < "$HERE/bridge-pg.sh"
+  vm_retry_in "sudo install -d -m 755 $LIB && sudo tee $LIB/bridge-pg.sh >/dev/null && sudo chmod 755 $LIB/bridge-pg.sh" < "$HERE/bridge-pg.sh"
   echo "== bridge-pg"; vm_retry "sudo $LIB/bridge-pg.sh init"
   echo "== replication role and slot"; vm_retry "sudo $LIB/bridge-pg.sh replication"
 }
