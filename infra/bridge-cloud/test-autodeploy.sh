@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+#
+# Tests for vm-autodeploy.sh, vm-autodeploy-install.sh and cloud-autodeploy.sh (fake docker / curl / flock / systemctl / ssh; nothing real is touched):  bash infra/bridge-cloud/test-autodeploy.sh
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+NPASS=0; NFAIL=0; BIN="$T/bin"; mkdir -p "$BIN"; export PATH="$BIN:$PATH"
+check() { if [ "$2" -eq 0 ]; then NPASS=$((NPASS + 1)); echo "ok   $1"; else NFAIL=$((NFAIL + 1)); echo "FAIL $1"; sed 's/^/     | /' "$T/out" "$T/err" 2>/dev/null | head -8; fi; }
+LOG="$T/calls.log"; export LOG
+ord() { grep -n "$1" "$LOG" | head -1 | cut -d: -f1; }
+mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+command -v python3 >/dev/null || { echo "python3 is needed"; exit 1; }
+
+# ---- fakes
+printf '#!/usr/bin/env bash\nexit 0\n' > "$BIN/flock"
+cat > "$BIN/docker" <<SH
+#!/usr/bin/env bash
+echo "docker \$*" >> "$LOG"
+S="$T/svc"
+case "\$1 \$2" in
+  "service ls") [ -f "\$S/none" ] && exit 0
+     echo "bridge_backend \$(cat \$S/running_b 2>/dev/null || echo 1)/\$(cat \$S/wanted_b 2>/dev/null || echo 1)"
+     echo "bridge_frontend 1/1"; echo "other_service 1/1" ;;
+  "service inspect") n="\$3"; case "\$n" in bridge_backend) cat "\$S/img_b";; bridge_frontend) cat "\$S/img_f";; esac ;;
+  "service update") img=""; name=""; while [ \$# -gt 0 ]; do case "\$1" in --image) img="\$2"; shift 2;; bridge_*) name="\$1"; shift;; *) shift;; esac; done
+     [ -z "\${FAKE_UPDATE_FAIL:-}" ] || exit 1
+     case "\$name" in bridge_backend) cp "\$S/img_b" "\$S/prev_b"; printf '%s' "\$img" > "\$S/img_b";; bridge_frontend) cp "\$S/img_f" "\$S/prev_f"; printf '%s' "\$img" > "\$S/img_f";; esac ;;
+  "service rollback") case "\$3" in bridge_backend) cp "\$S/prev_b" "\$S/img_b" 2>/dev/null;; bridge_frontend) cp "\$S/prev_f" "\$S/img_f" 2>/dev/null;; esac ;;
+esac
+exit 0
+SH
+cat > "$BIN/curl" <<SH
+#!/usr/bin/env bash
+url=""; for a in "\$@"; do case "\$a" in http*) url="\$a";; esac; done
+echo "curl \$url" >> "$LOG"
+case "\$url" in
+  https://ghcr.io/token*) echo '{"token":"t"}' ;;
+  https://ghcr.io/v2/*/manifests/stable) img="\$(echo "\$url" | sed 's|.*/\\(pipe-[a-z-]*\\)/manifests.*|\\1|')"; printf 'HTTP/2 200\r\ndocker-content-digest: sha256:%s-%s\r\n\r\n' "\$img" "\$(cat $T/ver)" ;;
+  *"/actions/workflows/publish-images.yml/runs"*) [ -n "\${FAKE_GH_DOWN:-}" ] && exit 22; echo '{"workflow_runs":[{"head_sha":"abcdef0123456789abcdef0123456789abcdef01"}]}' ;;
+  */compare/*|*/commits/*) cat "$T/commits.json" 2>/dev/null || echo '{"commits":[]}' ;;
+  */issues/7) echo '{"labels":[{"name":"loop"},{"name":"risk:high"}]}' ;;
+  http://127.0.0.1:3300/api/v1/health) [ -n "\${FAKE_UNHEALTHY:-}" ] && exit 22; echo '{"database":true}' ;;
+  http://127.0.0.1:3300/api/v1/health/leader) if [ -n "\${FAKE_LEADER_TRUE:-}" ]; then echo '{"leader":true}'; else echo '{"leader":false}'; fi ;;
+  http://127.0.0.1:3305/) : ;;
+esac
+exit 0
+SH
+chmod +x "$BIN/flock" "$BIN/docker" "$BIN/curl"
+# bridge-pg.sh stub: this database's own term
+mkdir -p "$T/lib" "$T/svc" "$T/state"; printf '#!/usr/bin/env bash\ncat "%s/term"\n' "$T" > "$T/lib/bridge-pg.sh"; chmod +x "$T/lib/bridge-pg.sh"; echo "0|vm" > "$T/term"
+SHA8=abcdef01
+digests() { echo "sha256:pipe-bridge-backend-$(cat "$T/ver")" "sha256:pipe-bridge-frontend-$(cat "$T/ver")"; }
+reset() { rm -rf "$T/state"; mkdir -p "$T/state"; rm -f "$T/svc/none" "$T/commits.json"; echo "0|vm" > "$T/term"; echo v1 > "$T/ver"; printf 'ghcr.io/o/pipe-bridge-backend:stable@sha256:old-b' > "$T/svc/img_b"; printf 'ghcr.io/o/pipe-bridge-frontend:stable@sha256:old-f' > "$T/svc/img_f"; echo 1 > "$T/svc/wanted_b"; echo 1 > "$T/svc/running_b"; : > "$LOG"; }
+AD() { STATE_DIR="$T/state" LIB="$T/lib" MAX_WAIT_SECONDS=2 POLL_SECONDS=1 SETTLE_SECONDS=0 VERIFY_SIGNATURES="${VERIFY_SIGNATURES:-off}" SOAK_MINUTES="${SOAK_MINUTES:-0}" bash "$HERE/vm-autodeploy.sh" "$@" > "$T/out" 2> "$T/err" < /dev/null; }
+updates() { grep -c 'docker service update' "$LOG" | tr -d ' '; }
+
+# ---- nothing to do
+reset; : > "$T/svc/none"; AD; code=$?; [ "$code" = 0 ] && grep -q 'no stack' "$T/out" && [ "$(updates)" = 0 ]; check "no stack «bridge» on the VM yet: nothing done (cloud-stack.sh deploys the first one)" $?
+reset; echo 0 > "$T/svc/wanted_b"; AD; [ "$?" = 0 ] && grep -q 'wanted at 0 replicas' "$T/out" && [ "$(updates)" = 0 ] && ! grep -q ghcr.io "$LOG"; check "bridge_backend wanted at 0 (fenced / following the home): not deploying, GHCR is not even asked" $?
+reset; FAKE_GH_DOWN=1 AD; [ "$?" = 0 ] && grep -q 'GitHub unreachable' "$T/out" && [ "$(updates)" = 0 ]; check "GitHub unreachable: nothing done, nothing changed" $?
+
+# ---- up to date: what runs is the published release
+reset; set -- $(digests); printf 'ghcr.io/o/pipe-bridge-backend:stable@%s' "$1" > "$T/svc/img_b"; printf 'ghcr.io/o/pipe-bridge-frontend:stable@%s' "$2" > "$T/svc/img_f"
+AD; code=$?
+[ "$code" = 0 ] && [ "$(updates)" = 0 ] && grep -q "^$SHA8 " "$T/state/version" && [ -f "$T/state/last-current" ] && grep -q "$SHA8" "$T/state/deployed.txt"; check "up to date (deployed by hand or from white's digests): recorded, the version file says the commit, «last-current» is touched, no update" $?
+AD; [ "$?" = 0 ] && [ "$(updates)" = 0 ] && [ -z "$(cat "$T/out")" ]; check "a second pass says nothing and changes nothing" $?
+
+# ---- a new release
+reset; AD; code=$?
+set -- $(digests)
+[ "$code" = 0 ] && [ "$(updates)" = 2 ] && grep -q "docker service update --with-registry-auth --image ghcr.io/bmazurme/pipe-bridge-backend:stable@$1 --detach=true bridge_backend" "$LOG" && grep -q "pipe-bridge-frontend:stable@$2 --detach=true bridge_frontend" "$LOG"; check "a new release: backend and frontend are updated IN PLACE to the published digests (pinned), with the registry auth" $?
+[ "$(ord 'bridge_backend$')" -lt "$(ord 'bridge_frontend$')" ] 2>/dev/null; check "the backend first, then the frontend" $?
+! grep -q 'stack deploy' "$LOG"; check "the stack file is NOT reapplied (the fence lives there and changes only through cloud-stack.sh)" $?
+grep -q "$SHA8" "$T/state/deployed.txt" && grep -q "^$SHA8 " "$T/state/version" && [ -f "$T/state/last-current" ]; check "success: deployed.txt, the version file and «last-current» are written" $?
+grep -q 'deployed (still fenced, healthy)' "$T/state/alerts.log"; check "success is logged for the owner (alerts.log)" $?
+! grep -q 'loop/deploys' "$LOG"; check "nothing is reported to bridge's «Releases» tile (it has no notion of a site and a rolled-back report would PAUSE the automation)" $?
+! grep -qE 'pipe-worker-vm|worker-vm.sh' "$LOG"; check "the worker container is not touched (replacing it would kill a running job)" $?
+
+# ---- a release that does not come up
+reset; FAKE_UNHEALTHY=1 AD; code=$?
+[ "$code" = 1 ] && grep -q 'docker service rollback bridge_backend' "$LOG" && grep -q 'docker service rollback bridge_frontend' "$LOG" && [ -s "$T/state/failed.txt" ] && [ ! -f "$T/state/last-current" ] && grep -q 'rolled back' "$T/state/alerts.log"; check "unhealthy: both services rolled back, the release remembered as failed, the alert logged, and «last-current» is NOT touched (the drift shows)" $?
+grep -q 'ghcr.io/o/pipe-bridge-backend:stable@sha256:old-b' "$T/svc/img_b"; check "after the rollback the previous images are what runs" $?
+AD; [ "$?" = 0 ] && grep -q 'already failed here' "$T/out" && [ "$(updates)" = 2 ]; check "the same failed release is not tried again on the next pass" $?
+echo v2 > "$T/ver"; AD; [ "$(updates)" -ge 4 ]; check "a NEWER release is tried" $?
+reset; FAKE_UPDATE_FAIL=1 AD; [ "$?" = 1 ] && grep -q 'docker service rollback' "$LOG" && [ -s "$T/state/failed.txt" ]; check "a service update that fails outright: rolled back, remembered" $?
+
+# ---- the safety no other deploy has: the fence
+reset; FAKE_LEADER_TRUE=1 AD; code=$?
+[ "$code" = 1 ] && grep -q 'ROLLED BACK' "$T/state/alerts.log" && grep -q 'claim leadership' "$T/state/alerts.log" && grep -q 'docker service rollback bridge_backend' "$LOG" && [ -s "$T/state/failed.txt" ] && ! grep -q "$SHA8" "$T/state/deployed.txt" 2>/dev/null; check "a release that makes the standby VM say leader:true while its term is epoch 0 is ROLLED BACK and never «deployed»" $?
+reset; echo "4|vm" > "$T/term"; FAKE_LEADER_TRUE=1 AD; [ "$?" = 0 ] && grep -q "$SHA8" "$T/state/deployed.txt"; check "when the VM really leads (its term is not 0) leader:true is right and the release goes out" $?
+
+# ---- the soak (same decision as white's)
+reset; now=$(date +%s); printf '{"commits":[{"commit":{"message":"feat: x (#7)","committer":{"date":"%s"}}}]}' "$(date -u -r $((now - 60)) +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "@$((now - 60))" +%Y-%m-%dT%H:%M:%SZ)" > "$T/commits.json"
+SOAK_MINUTES=30 AD; [ "$?" = 0 ] && [ "$(updates)" = 0 ] && grep -q 'waits for its soak' "$T/state/alerts.log" && grep -q '#7(risk:high)' "$T/state/alerts.log"; check "a risky bot change merged a minute ago: the release WAITS (the VM stays in step with white), the owner is told once" $?
+SOAK_MINUTES=30 AD; [ "$(grep -c 'waits for its soak' "$T/state/alerts.log")" = 1 ]; check "…and only once" $?
+SOAK_MINUTES=30 AD now; [ "$(updates)" = 2 ]; check "now skips the soak for that pass" $?
+
+# ---- signatures
+reset; VERIFY_SIGNATURES=enforce AD; [ "$?" = 1 ] && grep -q 'NOT deployed' "$T/state/alerts.log" && [ "$(updates)" = 0 ]; check "VERIFY_SIGNATURES=enforce without cosign: NOT deployed, nothing changed" $?
+reset; VERIFY_SIGNATURES=warn AD; [ "$?" = 0 ] && grep -q 'deploying anyway' "$T/out" && [ "$(updates)" = 2 ]; check "VERIFY_SIGNATURES=warn (the default): says so and deploys" $?
+
+# ---- status
+AD status; [ "$?" = 0 ] && grep -q '^deployed:' "$T/out" && grep -q '^published:' "$T/out" && grep -q 'up to date as of' "$T/out"; check "status: deployed / failed / published / the age of «up to date»" $?
+
+# ---- the installer
+mkdir -p "$T/ins/lib" "$T/ins/etc" "$T/ins/units"
+cat > "$BIN/systemctl" <<'SH'
+#!/usr/bin/env bash
+echo "systemctl $*" >> "$LOG"
+SH
+chmod +x "$BIN/systemctl"
+printf 'BRIDGE_API_URL=https://x\nBRIDGE_API_KEY=SECRETKEY-abc\nBACKUP_FILES="bridge=/srv/backups/bridge/latest/meta.env"\n#CERT_FILES="x=/y"\n' > "$T/ins/etc/pipe-cloudagent.env"
+IN() { : > "$LOG"; PIPE_LIB="$T/ins/lib" PIPE_ETC="$T/ins/etc" PIPE_SYSTEMD="$T/ins/units" PIPE_STATE="$T/ins/state" bash "$HERE/vm-autodeploy-install.sh" > "$T/out" 2> "$T/err" < /dev/null; }
+IN; code=$?
+[ "$code" = 0 ] && [ -x "$T/ins/lib/vm-autodeploy.sh" ] && [ "$(mode "$T/ins/etc/pipe-vm-autodeploy.env")" = 600 ] && grep -q 'OnUnitActiveSec=5min' "$T/ins/units/pipe-vm-autodeploy.timer" && grep -q "ExecStart=$T/ins/lib/vm-autodeploy.sh" "$T/ins/units/pipe-vm-autodeploy.service" && grep -q 'enable --now pipe-vm-autodeploy.timer' "$LOG"; check "install: the script, a 600 env, a 5-minute timer (a oneshot service), enabled" $?
+A="$T/ins/etc/pipe-cloudagent.env"
+grep -q "^VERSION_FILE=$T/ins/state/version$" "$A" && grep -q "release=$T/ins/state/last-current" "$A" && grep -q 'bridge=/srv/backups/bridge/latest/meta.env' "$A" && grep -q 'bridge-cert=/etc/pipe-certs/bridge-names/fullchain.pem' "$A"; check "install: the Dashboard tile is told the version file, the «up to date» age and the certificate — added next to what was there" $?
+grep -q '^BRIDGE_API_KEY=SECRETKEY-abc$' "$A" && ! grep -q 'SECRETKEY' "$T/out" "$T/err" && [ "$(mode "$A")" = 600 ]; check "install: the owner's key in that file is kept, never printed, the file stays 600" $?
+cp "$A" "$T/agent_before"; IN; cmp -s "$A" "$T/agent_before" && grep -q 'left alone' "$T/out"; check "install again: nothing is added twice, the env is not overwritten" $?
+rm -f "$A"; IN; [ "$?" = 0 ] && grep -q 'not touched' "$T/out"; check "install: no cloudagent on the VM: says so and installs the timer anyway" $?
+
+# ---- the workstation driver
+cat > "$BIN/ssh" <<'SH'
+#!/usr/bin/env bash
+cmd="${@: -1}"; echo "ssh :: $cmd" | cut -c1-300 >> "$LOG"; cat > /dev/null
+SH
+chmod +x "$BIN/ssh"
+CA() { : > "$LOG"; bash "$HERE/cloud-autodeploy.sh" "$@" > "$T/out" 2> "$T/err" < /dev/null; }
+CA install; [ "$?" = 0 ] && grep -q 'vm-autodeploy-install.sh' "$LOG" && [ "$(grep -c '^ssh' "$LOG")" = 1 ]; check "cloud-autodeploy install: one ssh session, one attempt (no retry loop)" $?
+CA status; grep -q 'vm-autodeploy.sh status' "$LOG"; check "cloud-autodeploy status" $?
+CA now; grep -q 'vm-autodeploy.sh now' "$LOG"; check "cloud-autodeploy now" $?
+CA bogus; [ "$?" = 2 ]; check "cloud-autodeploy: no/unknown command is usage, exit 2" $?
+
+echo; echo "passed $NPASS, failed $NFAIL"; [ "$NFAIL" -eq 0 ]
