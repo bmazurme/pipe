@@ -81,8 +81,9 @@ case "$CMD" in
     running || { echo "$NAME is not running — start it first" >&2; exit 1; }
     IFS= read -r code || true
     case "$code" in brn_*) ;; *) echo "that does not look like an enrollment code (it starts with brn_)" >&2; exit 2;; esac
-    # the code goes to the worker process on stdin, never onto a command line
-    printf '%s\n' "$code" | docker exec -i "$NAME" node dist/enrollCli.js -
+    # the code goes to the worker process on stdin, never onto a command line. As the worker's own user: `docker exec` defaults to root, and root without capabilities (--cap-drop ALL)
+    # cannot write the 0700 state directory that belongs to pipe-worker — the first real enrolment failed with EACCES exactly there.
+    printf '%s\n' "$code" | docker exec -i --user pipe-worker "$NAME" node dist/enrollCli.js -
     ;;
   selftest)
     running || { echo "$NAME is not running" >&2; exit 1; }
