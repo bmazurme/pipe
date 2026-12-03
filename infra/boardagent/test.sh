@@ -114,7 +114,7 @@ python3 - "$T/calls/1" "$SHA" <<'PY'
 import json, sys
 body = json.loads(open(sys.argv[1]).read().split("\n", 1)[1])
 scripts = {s["repoPath"]: s["status"] for s in body["scripts"]}
-ok = (body["host"] == "ubuntu-red" and body["mainSha"] == sys.argv[2] and body["agentVersion"] == "8"
+ok = (body["host"] == "ubuntu-red" and body["mainSha"] == sys.argv[2] and body["agentVersion"] == "9"
       and scripts == {"infra/backup/uploads-pull.sh": "outdated", "infra/backup/backup.sh": "current", "infra/notify/notify-telegram": "outdated"})
 sys.exit(0 if ok else 1)
 PY
@@ -438,6 +438,26 @@ fresh; digest_world "$D1"; echo '{"update": null}' > "$T/pending.json"; FAKE_GHC
 [ "$(cat "$T/code")" = 0 ]; check "digest: ...with exit 0" $?
 fresh; rm -rf "$FD"; mkdir -p "$FD"; echo '{"update": null}' > "$T/pending.json"; FAKE_LATEST="$D2" agent report
 [ "$(health_field workerImageLatest)" = "-" ]; check "digest: a board with no worker container does not ask the registry at all" $?
+# An image that came back unchanged from several releases carries several digests; the container is on `stable` when ANY of them is it.
+digests_world() { # the digests of the container's image, in the order docker lists them
+  docker_world pipe-worker-pi-red
+  python3 - "$FD/state.json" "$@" <<'PY'
+import json, sys
+path, digests = sys.argv[1], sys.argv[2:]
+s = json.load(open(path))
+s["images"]["sha256:old"]["digests"] = ["ghcr.io/bmazurme/pipe-worker@" + d for d in digests]
+json.dump(s, open(path, "w"))
+PY
+}
+D3="sha256:$(printf '3%.0s' $(seq 64))"
+fresh; digests_world "$D1" "$D2" "$D3"; echo '{"update": null}' > "$T/pending.json"; FAKE_LATEST="$D2" agent report
+[ "$(health_field digest)" = "$D2" ] && [ "$(health_field workerImageLatest)" = "$D2" ]; check "digest: the image has several digests and stable is one of them (not the first) → the container IS on stable, not «behind»" $?
+fresh; digests_world "$D1" "$D3"; echo '{"update": null}' > "$T/pending.json"; FAKE_LATEST="$D2" agent report
+[ "$(health_field digest)" = "$D1" ]; check "digest: several digests and none is stable → still behind (the first stands for it)" $?
+fresh; digests_world "$D2" "$D1"; echo '{"update": null}' > "$T/pending.json"; FAKE_LATEST="$D2" agent report
+[ "$(health_field digest)" = "$D2" ]; check "digest: stable listed first is still found" $?
+fresh; digests_world "$D1" "$D2"; echo '{"update": null}' > "$T/pending.json"; FAKE_GHCR_DOWN=1 FAKE_LATEST="$D2" agent report
+[ "$(health_field digest)" = "$D1" ] && [ "$(health_field workerImageLatest)" = "-" ]; check "digest: no answer from the registry → no guess, the first digest, no latest" $?
 
 echo "# S1(3): the agent says whether the worker egress filter is in place (so a missing or flushed one shows on the «Дрейф» tile)"
 egress_reported() { python3 - "$T/calls/1" "$1" <<'PY'

@@ -52,7 +52,7 @@ CHOWN_CMD="${CHOWN_CMD:-chown}"
 MANIFEST_FILE="${MANIFEST_FILE:-/usr/local/lib/pipe-boardagent/manifest.txt}"
 CHECK_SCRIPT="${CHECK_SCRIPT:-/usr/local/lib/pipe-scriptcheck/check-scripts.sh}"
 HOST="${BOARD_HOST:-$(hostname)}"
-AGENT_VERSION=8
+AGENT_VERSION=9
 # S1(2): add the container hardening (see the header) when a worker is recreated. Off unless the board's settings file says WORKER_HARDEN=1.
 WORKER_HARDEN="${WORKER_HARDEN:-0}"
 WORKER_HARDEN_TMP_SIZE="${WORKER_HARDEN_TMP_SIZE:-128m}"
@@ -108,11 +108,17 @@ list_worker_containers() { # names, one per line
 # R2: which release a worker container is on, and which one `stable` is now — so bridge can tell «behind» and, when the owner switched it on, update by
 # itself. Both are manifest-list digests (what `docker pull` records in RepoDigests and what the registry answers for the tag); either may be missing, and
 # then nothing is said — never a guess.
+# An image keeps EVERY manifest-list digest it was pulled as: a release that rebuilt the image without changing a byte of it for this platform gives
+# the same image id and one more RepoDigest. So «the digest of the container» is not one value: if `stable` (WORKER_LATEST) is among them, the
+# container IS on it; only otherwise the first one stands for it. (Taking the first one always, as this once did, left the page saying «образ не
+# последний» after a successful update — the pull had added the new digest, behind the old one.)
 container_digest() { # container name
-  local id repo
+  local id repo digests
   repo="${WORKER_IMAGE%:*}"
   id="$(docker inspect -f '{{.Image}}' "$1" 2>/dev/null)" || return 0
-  docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$id" 2>/dev/null | grep -F "$repo@" | head -1 | sed 's/.*@//' || true
+  digests="$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$id" 2>/dev/null | grep -F "$repo@" | sed 's/.*@//' || true)"
+  if [ -n "${WORKER_LATEST:-}" ] && printf '%s\n' "$digests" | grep -qxF "$WORKER_LATEST"; then printf '%s\n' "$WORKER_LATEST"; return 0; fi
+  printf '%s\n' "$digests" | head -1
 }
 latest_worker_digest() {
   local repo tag path token
@@ -164,15 +170,16 @@ collect_health() {
     [ -r "$f" ] && keys=$((keys + $(grep -cEv '^[[:space:]]*(#|$)' "$f" 2>/dev/null || true)))
   done
   systemctl is-active --quiet ssh 2>/dev/null || systemctl is-active --quiet sshd 2>/dev/null || active=false
+  # What `stable` is now comes first: collect_workers compares each container's digests with it.
+  local latest=""
+  if [ -n "$(list_worker_containers 2>/dev/null)" ]; then latest="$(latest_worker_digest 2>/dev/null || true)"; fi
   local workers
-  workers="$(collect_workers 2>/dev/null)" || workers="[]"
+  workers="$(WORKER_LATEST="$latest" collect_workers 2>/dev/null)" || workers="[]"
   # Only a board that runs workers has a filter to be missing: true = in place, false = not installed or no longer applied.
   local egress=""
   if [ -n "$workers" ] && [ "$workers" != "[]" ]; then
     if [ -x "$EGRESS_SCRIPT" ] && "$EGRESS_SCRIPT" check >/dev/null 2>&1; then egress=true; else egress=false; fi
   fi
-  local latest=""
-  if [ -n "$workers" ] && [ "$workers" != "[]" ]; then latest="$(latest_worker_digest 2>/dev/null || true)"; fi
   WORKERS_JSON="${workers:-[]}" EGRESS="$egress" LATEST_DIGEST="$latest" DISK_USED="${used:-}" DISK_FREE_MB="${free:-}" INODES_USED="${inodes:-}" SSH_PASSWORD="${passwd:-}" SSH_KEYS="$keys" SSHD_ACTIVE="$active" python3 -c '
 import json, os
 def num(name):
