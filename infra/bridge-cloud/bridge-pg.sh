@@ -6,6 +6,7 @@
 #   bridge-pg.sh replication   # the role `replicator` (REPLICATION only) and the physical slot `standby_red_vm`; idempotent
 #   bridge-pg.sh load [--replace]   # pg_restore of a pg_dump custom archive from stdin into the database; refuses a database that already has tables unless --replace
 #   bridge-pg.sh counts [--deep]  # exact row count per table, «table|n» (--deep: «table|md5 of all rows») — to compare with the source
+#   bridge-pg.sh own-term [set <site> <epoch>]   # this database's own term in `site_leader` (what the bridge backend compares with the leader record); `set` changes it
 #   bridge-pg.sh status        # container, replication, slot, size
 #
 # Why it is a separate container and not the VM's old `postgres` (D1): physical replication copies a WHOLE cluster, and that old Postgres is 13.2, shared with notes and places, and
@@ -33,7 +34,7 @@ PG_USER=bridge
 PG_DB=ntlstl-db
 
 usage() { sed -n '3,10p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-case "$CMD" in init|replication|load|counts|status) ;; *) usage;; esac
+case "$CMD" in init|replication|load|counts|status|own-term) ;; *) usage;; esac
 [ "$(id -u)" = 0 ] || [ -n "${PG_ALLOW_NONROOT:-}" ] || { echo "run as root (sudo)" >&2; exit 1; }
 
 running() { [ -n "$(docker ps -q -f "name=^${NAME}\$")" ]; }
@@ -55,6 +56,9 @@ case "$CMD" in
 # bridge-pg (infra/bridge-cloud/bridge-pg.sh): who may connect. Nothing else is listed, so nothing else gets in.
 local   all          all                            trust
 host    all          all          127.0.0.1/32      scram-sha-256
+# the bridge backend runs in a swarm container: its connection to 10.77.0.1:5433 leaves through docker_gwbridge and arrives from a Docker range. Only this one database and this one role, and
+# only addresses that exist inside this host (Postgres listens on 127.0.0.1 and the tunnel address, so nothing outside can send a packet from these ranges).
+host    $PG_DB       $PG_USER     172.16.0.0/12     scram-sha-256
 host    replication  replicator   $RED_ADDR/32      scram-sha-256
 HBA
     chmod 644 "$CONF_DIR/pg_hba.conf"
@@ -62,6 +66,8 @@ HBA
     if exists; then
       running || docker start "$NAME" >/dev/null
       echo "$NAME exists — left alone ($(docker inspect -f '{{.State.Status}}' "$NAME"))"
+      # a changed pg_hba.conf (this run may have written a new one) is picked up without a restart
+      running && q_ -c "select pg_reload_conf()" >/dev/null 2>&1 || true
     else
       docker run -d --name "$NAME" --restart unless-stopped --network host --memory "$MEMORY" \
         --env-file "$ENV_FILE" -v "$VOLUME":/var/lib/postgresql/data -v "$CONF_DIR/pg_hba.conf":/etc/pg/pg_hba.conf:ro \
@@ -109,6 +115,16 @@ SQL
       sql="select format('select %L::text || chr(124) || count(*) from %I', tablename, tablename) from pg_tables where schemaname = 'public' order by tablename \\gexec"
     fi
     printf '%s\n' "$sql" | docker exec -i "$NAME" psql -p "$PORT" -U "$PG_USER" -d "$PG_DB" -At
+    ;;
+  own-term)
+    running || { echo "$NAME is not running" >&2; exit 1; }
+    if [ "${2:-}" = set ]; then
+      site="${3:-}"; epoch="${4:-}"
+      printf '%s' "$site" | grep -Eq '^[a-z0-9_-]{1,16}$' || { echo "usage: own-term set <site> <epoch> (site: letters, digits, - _)" >&2; exit 2; }
+      printf '%s' "$epoch" | grep -Eq '^[0-9]{1,9}$' || { echo "usage: own-term set <site> <epoch> (epoch: a whole number)" >&2; exit 2; }
+      q_ -c "update site_leader set epoch = $epoch, site = '$site', \"updatedAt\" = now() where id = 1" >/dev/null
+    fi
+    q_ -F '|' -c "select epoch, site from site_leader where id = 1"
     ;;
   status)
     docker ps -a -f "name=^${NAME}\$" --format 'container: {{.Names}} {{.Status}}'

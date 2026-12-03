@@ -1,4 +1,4 @@
-# infra/bridge-cloud — Stage 4 of CLOUD-FIRST-PLAN: WireGuard and bridge's database on the cloud VM
+# infra/bridge-cloud — Stages 4 and 6 of CLOUD-FIRST-PLAN: WireGuard, bridge's database and the (fenced) bridge stack on the cloud VM
 
 The cloud VM is to become layer 1 for bridge and the home boards layer 2. Stage 4 is the foundation, with **no traffic and no change to the running bridge**: a private tunnel between the VM and red,
 bridge's own Postgres (`bridge-pg`) on the VM loaded from white, and a **test** replica of it on red. White stays the primary until Stage 8; nothing here writes to white or to its own replica on red (`bridgesb`).
@@ -10,7 +10,8 @@ bridge's own Postgres (`bridge-pg`) on the VM loaded from white, and a **test** 
 | `cloud-pg.sh` | from a workstation: `primary` (install + init on the VM), `load` (white → VM, ssh to ssh), `replica` (password VM → red, then `vm-standby.sh` on red), `compare`, `status` |
 | `vm-standby.sh`, `vm-standby.yml` | on red: base backup over the tunnel, stack `bridgevm` (service `standby`, volume `vmstandby_pgdata`, 512 MB, nothing published) |
 | `vm-standby-check-install.sh` | on red: a second 5-minute timer running `infra/standby/check.sh` against `bridgevm_standby` (alerts when the WAL receiver is not streaming) |
-| `test.sh` | 46 tests with fake wg / ufw / systemctl / docker / ssh (CI «infra scripts») |
+| `bridge-cloud.yml`, `deploy-cloud.sh`, `cloud-stack.sh` | **Stage 6**: the bridge stack on the VM (backend + frontend, fenced), its env/deploy script and the workstation driver (`deploy`, `verify`, `rehearse`) |
+| `test.sh` | 79 tests with fake wg / ufw / systemctl / docker / ssh (CI «infra scripts») |
 
 **Status: done and verified on 2026-12-03** (the tunnel, `bridge-pg` on the VM loaded from white, the test replica on red, the health timer):
 - tunnel: handshake in 1 s, ping 10.77.0.1 from red answers; the cloud-side firewall let UDP 51820 from the home address through without any change;
@@ -18,6 +19,25 @@ bridge's own Postgres (`bridge-pg`) on the VM loaded from white, and a **test** 
 - `compare`: VM and red **equal on 73 tables**, and `compare --deep` (an md5 over every row of every table) **equal too**, although the VM is x86-64 and red is aarch64 — the architecture risk below did not show up in the data;
 - a write on the VM (a probe table) was readable on red **within 3 seconds**; the probe was dropped;
 - the 5-minute check on red: `ok: streaming, last message from the primary 3s ago`.
+
+## Stage 6 — the bridge stack on the VM, fenced (done 2026-12-03)
+`cloud-stack.sh deploy` puts the stack `bridge` on the VM: **backend and frontend, from the very GHCR images (digests) that white runs**, so the code is identical and no migration is pending. White is the leader, so this backend **starts fenced** and cannot
+become a second one: `SITE_ID=vm`, `LEADER_ENFORCE=on` and `TELEGRAM_POLLING=false` are fixed in `bridge-cloud.yml` (not left to the environment); the term in the VM's copy of the database is set to epoch 0, older than the live leader record
+`_leader.ntlstl.dev` = `epoch=1;site=pi` (written for this with `flip.sh pi --epoch 1 --apply`; `deploy` refuses unless both reg.ru name servers show it). A fenced backend serves reads and the health endpoints, answers every write with 503, runs none of the 29 scheduled jobs
+and does not poll Telegram (`docs/failover-drill.md`). `deploy-cloud.sh up` itself refuses unless the term is epoch 0 and both images are pinned by digest.
+- **Secrets:** nothing of white's except the sign-in allowlist `EMAILS`. This site has its own JWT secrets and a **placeholder** `CREDENTIALS_ENC_KEY` (the Claude/VPN tokens and secrets stored in the copy cannot be decrypted here), no Telegram, GitHub, OAuth or S3 secrets (the stack takes none; `deploy-cloud.sh set` refuses them).
+  They are added at Stage 8, when this site is promoted. (The plan said Docker secrets; the backend reads plain environment variables, so a root-only env file, `/etc/pipe-bridge-cloud.env`, mode 600, is used instead.)
+- **Database access:** the backend reaches `bridge-pg` at `10.77.0.1:5433` (a container cannot use the host's 127.0.0.1); `pg_hba` allows the Docker range 172.16.0.0/12 for the one database and the one role only. The first real deploy failed exactly there (no hba line) and `cloud-stack.sh` now re-runs `bridge-pg.sh init` first.
+- **The old stack** `bridge` of the VM (a Yandex frontend; backend and worker at 0 replicas for weeks) is removed by `deploy` (plan D4); the VM's nginx vhosts for the bridge names already point at 127.0.0.1:3300 / :3305 and are unchanged. Their certificates **expired on 2026-11-15**: real ones come with the DNS switch (Stage 9), until then `--resolve` and `-k`.
+- **`verify`** (on the VM, nothing changed): `/api/v1/health` 200 (the database answers over the tunnel, no pending migrations), `/health/leader` 503 «vm, superseded», a POST refused with 503, the frontend, the nginx path with `X-Pipe-Site: vm`, the «replaced» line in the log, no Telegram polling. Result: **all green**; 644 MB of memory still available on the VM.
+- **`rehearse`** (what a fenced stack cannot show — writes): a **throwaway** backend (same image, an unfenced site `rehearsal`, host port 3399 that the firewall drops from outside, a random encryption key, no external secrets) on a **clone** of the database; a session of the clone is made valid and a JWT is signed with the throwaway's own secret.
+  Result: signed-in request accepted (and 401 without the token), **a chat created and its messages read, a file uploaded and downloaded byte for byte and gone afterwards (the mailbox rule)**; no Telegram activity. Everything (container, database, files) is removed at the end, also on failure.
+
+**Not done in Stage 6 (and why)**
+- the VPN client for Telegram and the worker (D9) — **Stage 7**; so «a Worker job runs» and Telegram through the proxy are not exercised yet;
+- sign-in through Yandex/GitHub OAuth — needs the real redirect on the real names, i.e. after DNS (Stage 8); the sign-in *state* (sessions of the copy) was exercised instead;
+- the pull-deploy timer on the VM, release reports to the «Releases» tile and the version-drift alert (plan Stage 6 item 3) — the stack is deployed by `cloud-stack.sh` for now; a timer comes before it carries traffic;
+- real TLS certificates (Stage 9).
 
 ## Running it (the order)
 ```bash
@@ -27,6 +47,8 @@ infra/bridge-cloud/cloud-pg.sh load           # white's database → bridge-pg (
 infra/bridge-cloud/cloud-pg.sh replica        # red: base backup over the tunnel + stack bridgevm
 infra/bridge-cloud/cloud-pg.sh compare        # VM and red: exact row counts, must be equal
 infra/bridge-cloud/cloud-pg.sh status         # streaming? lag? (exit 1 when not, or > 1 MB behind)
+infra/bridge-cloud/cloud-stack.sh deploy      # Stage 6: the fenced bridge stack on the VM (needs the leader record: infra/dns/flip.sh pi --epoch 1 --apply on white)
+infra/bridge-cloud/cloud-stack.sh verify      # …and its acceptance checks;  cloud-stack.sh rehearse  # the write paths, on a throwaway copy
 ssh -t pi@192.168.50.12 'sudo bash ~/bridge-cloud/vm-standby-check-install.sh'   # the timer (after copying infra/standby and infra/bridge-cloud there)
 ```
 Every step is idempotent; every refusal says why.
