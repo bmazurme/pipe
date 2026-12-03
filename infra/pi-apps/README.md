@@ -11,7 +11,8 @@ The cloud VM is layer 1 for **bridge** (CLOUD-FIRST-PLAN) and has about 600 MB f
 | `deploy-apps.sh up\|status\|down` | on white: creates `apps-net` if missing, refuses off the primary / during a failover elsewhere / when an image is not on the board, deploys |
 | `test.sh` | 20 tests with fake docker/ssh (CI «infra scripts») |
 | `places-pi.yml`, `deploy-places.sh`, `places-garage.sh`, `places-data.sh`, `places-buckets.js`, `patches/` | the **backend of places** — stack `places` (see below) |
-| `test-places.sh`, `places-buckets.test.js` | 53 + 9 tests for it |
+| `places-pgdump.sh`, `places-backup-install.sh`, `places-backup-pull-install.sh` | the daily **backup** of the places database and its copy on red (below) |
+| `test-places.sh`, `places-buckets.test.js` | 70 + 9 tests for the backend and its backup (the `backup.sh` runs need Linux; on a Mac they are skipped) |
 
 ## Why the images had to be rebuilt
 Every image on the VM is `linux/amd64`; the boards are `aarch64` and have no amd64 emulation (an amd64 image would load and then die on start). They were rebuilt from the sites' own repositories at the
@@ -43,8 +44,7 @@ Rollback: `deploy-apps.sh down` (the network and the images stay). Nothing outsi
 **`places-loki`** (a 5 MB nginx that answers 204; see below). All three follow the primary board. The API is on `apps-net` for Caddy and on the stack's own network for the database; port 3007 is published for the LAN check only.
 
 **Where the data lives, and why**
-- **Database** — local volume on the primary, **not replicated**: after a failover to red it comes up empty until restored (the owner's decision for notes/places: backups and a manual restore). **There is no backup of it yet**: the VM→NAS pull
-  covered the VM's Postgres, and once places has left, nothing copies this one. That has to exist before the names are switched (open item, below).
+- **Database** — local volume on the primary, **not replicated**: after a failover to red it comes up empty until restored (the owner's decision for notes/places: backups and a manual restore) — see «Backup of the database» below.
 - **Files** (covers, slides, avatars) — in the **Garage** cluster (replicated ×3 over the boards, reached by the floating address `192.168.50.10:3900`), not in a MinIO of its own: the community MinIO images are no longer published
   (Docker Hub: «repository does not exist», quay: 401), and Garage is already here. `places-garage.sh` (on white, idempotent, run once) creates the buckets `places-main/-tmp/-covers/-slides/-avatars` and the key `places-key`, whose **local aliases** are the
   five short names the app hard-codes (`main`, `tmp`, …) — so only that key sees them, and the cluster's namespace is not polluted. The key is written to `/etc/garage/keys/places.env` (root, 600) and never printed. **Run on white 2026-12-03.**
@@ -67,6 +67,21 @@ come back with the same checksum (and 30–60 times faster than the VM at that m
 4. DNS for `core` (and `demo`, `place`) → the home address (`infra/dns/flip.sh`; ≈5 min at reg.ru + the 10 min TTL); 5. `APPS_MODE=apps_on` (below) once the names answer here; 6. watch `docker service logs bridge_caddy` for the certificates, then the sites;
 7. keep the VM's copies for a week (`scale 0`, not removed), then free their memory. Rollback before step 7 = the DNS records back and `scale places_backend=1` on the VM (anything written on the Pi in between is not on the VM).
 
+### Backup of the database
+The same `infra/backup/backup.sh` that protects bridge's database, as a second instance (installed 2026-12-03): dump → checked (readable, has table data, not suspiciously smaller than the last one) → encrypted with the **same age key** → checksum → atomic swap of `latest`; a bad dump never replaces a good one.
+- **white** — `places-backup-install.sh` (root): `/etc/pipe-places-backup.env` (600; the age public key and the alert command are taken from bridge's env), `/srv/backups/places/{snapshots,latest}`, 7 daily copies (the data is tiny; bridge keeps 1), timer **03:10 Moscow**, hourly freshness check
+  (alert via Telegram when the last success is older than 26 h). `places-pgdump.sh` runs `pg_dump`/`pg_restore` inside the current `places-db` container (no published port, a container name that changes with each task, **no password stored anywhere**).
+- **red** — `places-backup-pull-install.sh` (root): pulls `places/latest/` with the key it already has for bridge's backup (that key is restricted to a read-only `rrsync` of `/srv/backups` on white, and the places copy is under it: **no new access opened**), verifies it, keeps it in `/srv/backups-places`, 7 copies, timer **03:40 Moscow**, hourly check.
+- **Checked 2026-12-03:** `AGE_IDENTITY=~/Documents/pipe-backup-key.txt BACKUP_PATH=/srv/backups-places/latest infra/backup/verify-from-workstation.sh 192.168.50.12` — decrypted on the Mac, restored into a throwaway Postgres: **7 tables, 255 rows exactly, the same as the live database**.
+- **Not covered:** the files (covers, slides, avatars) are in Garage (3 copies on the boards, no copy outside the cluster), and the copy is on red — the same house as white. The NAS does not pull it yet.
+
+**Restoring** (after a failover to red, or a lost volume): `scp` the copy from red, decrypt it where the age key is, restore with the stack's own tool:
+```bash
+ssh pi@192.168.50.12 'sudo tar -C /srv/backups-places/latest -c .' | tar -x -C ./places-backup
+age -d -i ~/Documents/pipe-backup-key.txt -o ./places.dump ./places-backup/db.dump.age
+infra/pi-apps/places-data.sh restore-db pi@<primary board> ./places.dump     # stops the API, pg_restore --clean, starts it
+```
+
 ## Caddy (the core stack): `APPS_MODE`
 `infra/bridge-pi/Caddyfile` has the three sites (`demo` → `galkina:3000`, `place` → `places-front:80`, `core` → `places-back:3000`) in a snippet, `apps_on`, that is imported only when
 `APPS_MODE=apps_on`; the default is `apps_off`, which loads nothing. Why a switch: a site block asks Let's Encrypt for a certificate the moment it is loaded, and while the name still points at
@@ -85,5 +100,5 @@ docker service logs bridge_caddy --since 2m | grep -i -E "obtain|certificate|err
 Back: `APPS_MODE=apps_off` and the same deploy (the three names then are not served here).
 
 ## Not here yet
-- **A backup of `places_pgdata`** (and the decision whether the files in Garage need a copy outside the cluster) — before the real move: a daily `pg_dump` kept on the board and pulled to red/the NAS, in the style of `infra/backup`;
-- the real move itself (above) and its DNS, the VM's copies, and the sites' own CI (their workflows still push amd64 images to Yandex CR and deploy to the VM's swarm).
+- the real move itself (above) and its DNS, the VM's copies, and the sites' own CI (their workflows still push amd64 images to Yandex CR and deploy to the VM's swarm);
+- a copy of the places backup outside the house (the NAS pull covers bridge's `latest` only), and a restore drill for it (R7 reports bridge's database only).

@@ -4,6 +4,7 @@
 #
 #   ./places-data.sh export  <vm>    <dir>    # reads the VM only: pg_dump of the database `places` and a stream of the files (covers, slides, avatars, …)
 #   ./places-data.sh import  <board> <dir>    # on the primary board: the files first, then the API is stopped, the database restored, the API started again
+#   ./places-data.sh restore-db <board> <dump>   # only the database, from a pg_dump custom file (e.g. a decrypted backup: age -d -i KEY db.dump.age > places.dump)
 #   ./places-data.sh compare <vm> <board>     # exact row counts per table and object counts per bucket on both sides, side by side — «equal» or the difference
 #
 #   <vm> / <board> are ssh targets, e.g. bmazur@89.169.132.49 and pi@192.168.50.11. Keys: VM_SSH_OPTS (default «-i ~/.ssh/pipe_cloud_vm»), BOARD_SSH_OPTS.
@@ -66,13 +67,25 @@ cmd_import() {
   board_ssh "$board" "$BOARD_DOCKER service ls --format '{{.Name}}' | grep -qx ${STACK}_places-back" || die "the stack $STACK is not running on $board — ./deploy-places.sh up first"
   echo "== files"
   board_ssh "$board" "$(js_exec "$BOARD_DOCKER" ${STACK}_places-back import -i)" < "$dir/files.stream"
+  restore_db "$board" "$dir/places.dump"
+  echo "imported. Check: ./places-data.sh compare <vm> $board"
+}
+
+restore_db() { # board dumpfile
+  local board="$1" dump="$2" code=0
   echo "== database (the API is stopped while it is restored)"
   board_ssh "$board" "$BOARD_DOCKER service scale ${STACK}_places-back=0 >/dev/null"
-  local code=0
-  board_ssh "$board" "$BOARD_DOCKER exec -i \$($BOARD_DOCKER ps -q -f name=${STACK}_places-db | head -1) pg_restore -U places -d places --clean --if-exists --no-owner --no-acl --exit-on-error" < "$dir/places.dump" || code=$?
+  board_ssh "$board" "$BOARD_DOCKER exec -i \$($BOARD_DOCKER ps -q -f name=${STACK}_places-db | head -1) pg_restore -U places -d places --clean --if-exists --no-owner --no-acl --exit-on-error" < "$dump" || code=$?
   board_ssh "$board" "$BOARD_DOCKER service scale ${STACK}_places-back=1 >/dev/null"
-  [ "$code" = 0 ] || die "pg_restore failed (exit $code) — the API was started again; the database may be half restored, run import again"
-  echo "imported. Check: ./places-data.sh compare <vm> $board"
+  [ "$code" = 0 ] || die "pg_restore failed (exit $code) — the API was started again; the database may be half restored, run it again"
+}
+
+cmd_restore_db() {
+  local board="${1:?usage: places-data.sh restore-db <board> <dump>}" dump="${2:?usage: places-data.sh restore-db <board> <dump>}"
+  [ -s "$dump" ] && [ "$(head -c 5 "$dump")" = PGDMP ] || die "$dump is not a pg_dump custom archive (an encrypted backup must be decrypted first: age -d -i KEY db.dump.age > places.dump)"
+  board_ssh "$board" "$BOARD_DOCKER service ls --format '{{.Name}}' | grep -qx ${STACK}_places-back" || die "the stack $STACK is not running on $board — ./deploy-places.sh up first"
+  restore_db "$board" "$dump"
+  echo "restored."
 }
 
 cmd_compare() {
@@ -90,6 +103,7 @@ cmd_compare() {
 case "${1:-}" in
   export) shift; cmd_export "$@";;
   import) shift; cmd_import "$@";;
+  restore-db) shift; cmd_restore_db "$@";;
   compare) shift; cmd_compare "$@";;
   *) sed -n '3,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2;;
 esac

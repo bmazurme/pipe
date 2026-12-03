@@ -191,6 +191,69 @@ printf 'card|90\nuser|3\n' > "$T/rows_board"; PD compare vmhost boardhost; code=
 printf 'card|91\nuser|3\n' > "$T/rows_board"; rm -f "$T/store_board/covers/a.png" "$T/store_board/covers/a.png.type"; PD compare vmhost boardhost; [ "$?" = 1 ] && grep -q 'files  covers' "$T/out"; check "compare: a missing file is shown and fails" $?
 PD; [ "$?" = 2 ]; check "places-data.sh with no command: usage, exit 2" $?
 
+# ---- restore-db: only the database, from a dump file
+PD restore-db boardhost "$T/dump/places.dump"; code=$?
+[ "$code" = 0 ] && cmp -s "$T/restored.dump" "$T/dump/places.dump" && awk '/scale/{n++} /pg_restore/{if(n!=1) exit 1} END{exit n==2?0:1}' "$T/order.log"; check "restore-db: the API is stopped, the dump restored, the API started again" $?
+printf 'not a dump' > "$T/junk"; PD restore-db boardhost "$T/junk"; [ "$?" != 0 ] && grep -q 'not a pg_dump custom archive' "$T/err" && ! grep -q 'scale' "$T/order.log"; check "restore-db: a file that is not a dump (e.g. still encrypted) is refused before the API is touched" $?
+
+# ---- the backup of the database (places-pgdump.sh, the two installers, and the real backup.sh driving them)
+cat > "$BIN/docker" <<SH
+#!/usr/bin/env bash
+echo "docker \$*" >> "$LOG"
+case "\$1" in
+  ps) [ -n "\${FAKE_NO_DB:-}" ] || echo cid-db ;;
+  exec) shift; [ "\$1" = -i ] && shift; shift   # the container id
+        case "\$1" in
+          pg_dump) cat "$T/fake_dump_source" ;;
+          pg_restore) cat > "$T/pgdump_restore_in"; [ "\$2" = --list ] && printf '; Archive\n1; 1259 16385 TABLE DATA public card places\n2; 1259 16390 TABLE DATA public user places\n' ;;
+        esac ;;
+esac
+SH
+chmod +x "$BIN/docker"
+{ printf 'PGDMP'; head -c 4000 /dev/urandom; } > "$T/fake_dump_source"
+: > "$LOG"; bash "$HERE/places-pgdump.sh" pg_dump --format=custom > "$T/out" 2> "$T/err"; code=$?
+[ "$code" = 0 ] && cmp -s "$T/out" "$T/fake_dump_source" && grep -q 'docker exec -i cid-db pg_dump --format=custom' "$LOG"; check "pgdump wrapper: pg_dump runs inside the current places-db container, binary output intact" $?
+bash "$HERE/places-pgdump.sh" psql > "$T/out" 2> "$T/err"; [ "$?" = 2 ]; check "pgdump wrapper: only pg_dump and pg_restore can be run through it" $?
+FAKE_NO_DB=1 bash "$HERE/places-pgdump.sh" pg_dump > "$T/out" 2> "$T/err"; [ "$?" = 1 ] && grep -q 'no running places-db' "$T/err"; check "pgdump wrapper: no running database container: a clear error" $?
+
+mkdir -p "$T/inst/lib" "$T/inst/etc" "$T/inst/units" "$T/inst/backups" "$BIN"
+cat > "$BIN/systemctl" <<SH
+#!/usr/bin/env bash
+echo "systemctl \$*" >> "$LOG"
+SH
+printf '#!/bin/sh\nexit 0\n' > "$BIN/age"; chmod +x "$BIN/systemctl" "$BIN/age"
+printf 'DATABASE_URL=postgres://secret\nAGE_RECIPIENT=age1testrecipient\nALERT_CMD=/usr/local/bin/notify-telegram\n' > "$T/inst/etc/pipe-backup.env"
+mkdir -p "$T/fakeinfra/pi-apps" "$T/fakeinfra/backup"; cp "$HERE/places-pgdump.sh" "$HERE/places-backup-install.sh" "$HERE/places-backup-pull-install.sh" "$T/fakeinfra/pi-apps/"; cp "$HERE/../backup/backup.sh" "$HERE/../backup/pull.sh" "$T/fakeinfra/backup/"
+IB() { : > "$LOG"; PIPE_LIB="$T/inst/lib" PIPE_ETC="$T/inst/etc" PIPE_SYSTEMD="$T/inst/units" PIPE_BACKUPS="$T/inst/backups" bash "$T/fakeinfra/pi-apps/places-backup-install.sh" > "$T/out" 2> "$T/err"; }
+IB; code=$?
+E="$T/inst/etc/pipe-places-backup.env"
+[ "$code" = 0 ] && [ "$(mode "$E")" = 600 ] && grep -q "^BACKUP_DIR=$T/inst/backups/places$" "$E" && grep -q '^AGE_RECIPIENT=age1testrecipient$' "$E" && grep -q '^ALERT_CMD=/usr/local/bin/notify-telegram$' "$E" && grep -q '^KEEP=7$' "$E" && ! grep -q 'secret' "$E"; check "backup install: the env is mode 600, takes the age key and the alert command from bridge's, keeps 7, and copies no password" $?
+grep -q '^DATABASE_URL=postgresql://places@localhost:5432/places$' "$E" && grep -q "^PG_DUMP=$T/inst/lib/places-pgdump.sh pg_dump$" "$E"; check "backup install: no password anywhere — the dump runs inside the container through the wrapper" $?
+[ -x "$T/inst/lib/places-pgdump.sh" ] && [ -x "$T/inst/lib/backup.sh" ] && [ "$(mode "$T/inst/backups/places")" = 700 ]; check "backup install: the wrapper and backup.sh are in place, the backup directory is mode 700 and under /srv/backups (the tree red already pulls)" $?
+grep -q 'OnCalendar=\*-\*-\* 03:10:00 Europe/Moscow' "$T/inst/units/pipe-places-backup.timer" && grep -q "ExecStart=$T/inst/lib/backup.sh$" "$T/inst/units/pipe-places-backup.service" && grep -q 'backup.sh --check' "$T/inst/units/pipe-places-backup-check.service" && grep -q 'enable --now pipe-places-backup.timer pipe-places-backup-check.timer' "$LOG"; check "backup install: daily timer 03:10 Moscow, hourly freshness check, both enabled" $?
+echo "KEEP=3" >> "$E"; cp "$E" "$T/env_before"; IB; cmp -s "$E" "$T/env_before" && grep -q 'left alone' "$T/out"; check "backup install again: an existing env is never overwritten" $?
+rm -f "$T/inst/etc/pipe-backup.env" "$E"; IB; code=$?; [ "$code" = 0 ] && grep -q '^AGE_RECIPIENT=$' "$E" && grep -q 'will NOT be encrypted' "$T/err"; check "backup install: no age key to take over: still installs, and warns that the backups are not encrypted" $?
+
+# the real backup.sh, driven the way the unit drives it (systemd's EnvironmentFile: KEY=value lines, a value may hold spaces): dump through the wrapper, checked, swapped in
+# (backup.sh needs flock and GNU mv: Linux — on a Mac these two are skipped; CI runs them)
+B="$T/inst/backups/places"
+if command -v flock >/dev/null 2>&1 && mv --version 2>/dev/null | grep -q GNU; then
+KEEP_LAST=""; while IFS= read -r l; do case "$l" in ''|'#'*) continue;; esac; export "${l%%=*}=${l#*=}"; done < "$E"; export KEEP=7
+: > "$LOG"; bash "$T/inst/lib/backup.sh" > "$T/out" 2> "$T/err"; code=$?
+[ "$code" = 0 ] && [ -L "$B/latest" ] && [ -s "$B/latest/db.dump" ] && cmp -s "$B/latest/db.dump" "$T/fake_dump_source" && grep -q '^TABLES_WITH_DATA=2$' "$B/latest/meta.env"; check "backup.sh with the places settings: a verified snapshot, latest points at it" $?
+: > "$T/fake_dump_source"; bash "$T/inst/lib/backup.sh" > "$T/out" 2> "$T/err"; code=$?; snap="$(readlink "$B/latest")"
+[ "$code" != 0 ] && [ -s "$B/$snap/db.dump" ]; check "backup.sh: an empty dump fails and the last good snapshot stays (never replaced by a bad one)" $?
+else echo "skip backup.sh runs (needs flock and GNU mv — Linux)"; fi
+
+mkdir -p "$T/pull/units"; : > "$T/pull/key"
+IP() { : > "$LOG"; PIPE_LIB="$T/pull/lib" PIPE_ETC="$T/pull/etc" PIPE_SYSTEMD="$T/pull/units" PIPE_PULL_KEY="$T/pull/key" PIPE_PLACES_COPY="$T/pull/copy" bash "$T/fakeinfra/pi-apps/places-backup-pull-install.sh" > "$T/out" 2> "$T/err"; }
+mkdir -p "$T/pull/etc"; printf 'SOURCE=pi@192.168.50.11:latest/\nALERT_CMD=/usr/local/bin/notify-telegram\n' > "$T/pull/etc/pipe-backup-pull.env"
+IP; code=$?; PE="$T/pull/etc/pipe-places-backup-pull.env"
+[ "$code" = 0 ] && [ "$(mode "$PE")" = 600 ] && grep -q '^SOURCE=pi@192.168.50.11:places/latest/$' "$PE" && grep -q "^BACKUP_DIR=$T/pull/copy$" "$PE" && grep -q "^SSH_KEY=$T/pull/key$" "$PE" && grep -q '^KEEP=7$' "$PE" && grep -q '^ALERT_CMD=/usr/local/bin/notify-telegram$' "$PE"; check "pull install: pulls places/latest/ from the primary into a directory of its own, with bridge's key and alert command" $?
+grep -q 'OnCalendar=\*-\*-\* 03:40:00 Europe/Moscow' "$T/pull/units/pipe-places-backup-pull.timer" && grep -q 'enable --now pipe-places-backup-pull.timer pipe-places-backup-pull-check.timer' "$LOG" && [ -x "$T/pull/lib/pull.sh" ]; check "pull install: 03:40 Moscow (after bridge's 03:30 pull), freshness check, enabled" $?
+rm -f "$T/pull/key"; IP; [ "$?" != 0 ] && grep -q 'install-pull.sh first' "$T/err"; check "pull install: without the pull key it stops and says which installer creates it" $?
+: > "$T/pull/key"; PE_BEFORE="$(cat "$PE")"; IP; [ "$(cat "$PE")" = "$PE_BEFORE" ] && grep -q 'left alone' "$T/out"; check "pull install again: an existing env is never overwritten" $?
+
 # ---- the bucket stream itself
 node "$HERE/places-buckets.test.js" > "$T/out" 2> "$T/err"; code=$?; cat "$T/out" | sed 's/^/     /' | grep -v '^     ok' | head -12 | grep -q 'failed [1-9]' && code=1; check "places-buckets.js: $(grep -c '^ok' "$T/out") stream tests (framing, truncation, repeat, wrong bucket)" $code
 
