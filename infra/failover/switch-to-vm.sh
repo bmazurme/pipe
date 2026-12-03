@@ -23,8 +23,8 @@
 # `switch` REFUSES (and `check` says so) unless: ssh answers on both hosts; the leader record at BOTH name servers says site=pi; the public name is answered by the home; the VM's database has its own
 # term epoch 0 and its replica on red streams; white's deploy.sh and autodeploy carry the `leader-site` guard (copy them: ~/bridge-pi/deploy.sh, /usr/local/lib/pipe-autodeploy/autodeploy.sh);
 # the VM runs the SAME backend and frontend images as white (the migrations); white's secrets hold the keys; the VM's certificate has ≥ 14 days; flip.sh agrees to the new epoch; nothing of an earlier
-# switch is left behind. And `--accept-no-leader-backup` is required for now: the daily dump of the LEADER's database from the VM (plan §6) is not built, and white's own backup would keep dumping
-# the stale database — that is a decision, not a default.
+# switch is left behind. And the leader's backup must be ready — the VM's daily dump (infra/bridge-cloud/cloud-backup.sh), red's pulled copy of it and backup-follow.sh —, or `--accept-no-leader-backup` says you know that white's own backup
+# would keep dumping the stale database. When it is ready, the backup chain is pointed at the VM right after DNS.
 #
 # Not done by this script (the final report repeats it): VPN whitelists for the VM address (the bridge's own tunnel carries Telegram), the promo landing volume, a lag tile and alerts for the new
 # direction, the planned way back, and the old home replica on red. One ssh session per step; a step that fails is reported, never repeated by this script.
@@ -37,6 +37,7 @@ set -Eeuo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CLOUD_DIR="$HERE/../bridge-cloud"
 WHITE="${WHITE:-pi@192.168.50.11}"
+RED="${RED:-pi@192.168.50.12}"
 VM="${VM:-bmazur@89.169.132.49}"
 VM_SSH_OPTS="${VM_SSH_OPTS:--i $HOME/.ssh/pipe_cloud_vm}"
 VM_IP="${VM_IP:-${VM#*@}}"
@@ -71,6 +72,8 @@ vm_ssh() { ssh -n "${SSH_BASE[@]}" $VM_SSH_OPTS "$VM" "$@"; }
 vm_ssh_in() { ssh "${SSH_BASE[@]}" $VM_SSH_OPTS "$VM" "$@"; }
 white_ssh() { ssh -n "${SSH_BASE[@]}" "$WHITE" "$@"; }
 white_ssh_in() { ssh "${SSH_BASE[@]}" "$WHITE" "$@"; }
+red_ssh() { ssh -n "${SSH_BASE[@]}" "$RED" "$@"; }
+red_ssh_in() { ssh "${SSH_BASE[@]}" "$RED" "$@"; }
 notify() { white_ssh "[ -x /usr/local/bin/notify-telegram ] && /usr/local/bin/notify-telegram '$1' || true" >/dev/null 2>&1 || true; }
 nap() { sleep "${NAP_SECONDS:-$1}"; }   # tests set NAP_SECONDS=0
 digest_of() { printf '%s' "$1" | sed -n 's/.*@\(sha256:[0-9a-f]*\).*/\1/p'; }
@@ -86,7 +89,8 @@ echo "backend_wanted=\$(docker service inspect bridge_backend --format '{{.Spec.
 echo "replica=\$($LIB/bridge-pg.sh status 2>/dev/null | grep '^replica|' | head -1)"
 echo "cert_days=\$(e=\$(openssl x509 -enddate -noout -in /etc/pipe-certs/bridge-names/fullchain.pem 2>/dev/null | cut -d= -f2); [ -n "\$e" ] && echo \$(( (\$(date -d "\$e" +%s) - \$(date +%s)) / 86400 )))"
 echo "scripts=\$(test -x $LIB/deploy-cloud.sh && test -x $LIB/bridge-pg.sh && echo yes)"
-echo "leader_backup=\$(systemctl list-unit-files 2>/dev/null | grep -c '^pipe-bridge-dump.timer')"
+echo "backup_timer=\$(systemctl is-enabled pipe-backup.timer 2>/dev/null)"
+echo "backup_age_h=\$(f=/srv/backups/last-success; [ -f \$f ] && echo \$(( (\$(date +%s) - \$(cat \$f)) / 3600 )))"
 REMOTE
 )" || return 1
   facts_white="$(white_ssh_in 'bash -s' <<'REMOTE'
@@ -102,9 +106,16 @@ echo "flip=$(test -x ~/pipe-dns/flip.sh && echo yes)"
 echo "records=$(cd ~/pipe-dns 2>/dev/null && ./regru.sh query _leader.ntlstl.dev TXT 2>/dev/null | tr '\n\t' '|;')"
 REMOTE
 )" || return 1
+  facts_red="$(red_ssh_in 'bash -s' <<'REMOTE'
+# FACTS
+echo "vmcopy_age_h=$(f=/srv/backups-vm/last-success; sudo test -f $f && echo $(( ($(date +%s) - $(sudo cat $f)) / 3600 )))"
+echo "follow_script=$(test -x /usr/local/lib/pipe-backup/backup-follow.sh && echo yes)"
+REMOTE
+)" || return 1
 }
 f_vm() { printf '%s\n' "$facts_vm" | sed -n "s/^$1=//p" | head -1; }
 f_white() { printf '%s\n' "$facts_white" | sed -n "s/^$1=//p" | head -1; }
+f_red() { printf '%s\n' "$facts_red" | sed -n "s/^$1=//p" | head -1; }
 
 # ---- preconditions → refusals; sets NEW (the new epoch)
 preflight() {
@@ -156,12 +167,17 @@ preflight() {
   if ! white_ssh "cd ~/pipe-dns && ./flip.sh vm --epoch $NEW" >/dev/null 2>&1; then die "flip.sh refuses epoch $NEW for the VM (run it by hand without --apply to see why)"; fi
   note "flip.sh accepts epoch $NEW for the VM (dry: nothing written)"
 
-  if [ "$(f_vm leader_backup)" -ge 1 ] 2>/dev/null; then LEADER_BACKUP=yes; else LEADER_BACKUP=no; fi
-  if [ "$LEADER_BACKUP" = no ]; then
-    note "WARNING: no daily dump of the LEADER's database on the VM (plan §6 is not built) — white's own backup would keep dumping the stale database"
+  # the leader's backup (plan §6) is ready when: the VM's daily dump is enabled and fresh, red holds a fresh pulled copy of it, and red can switch its canonical copy to follow the VM
+  local va="$(f_vm backup_age_h)" ra="$(f_red vmcopy_age_h)"
+  if [ "$(f_vm backup_timer)" = enabled ] && [ -n "$va" ] && [ "$va" -le 26 ] 2>/dev/null && [ -n "$ra" ] && [ "$ra" -le 26 ] 2>/dev/null && [ "$(f_red follow_script)" = yes ]; then
+    LEADER_BACKUP=yes
+    note "the VM's database is dumped daily (last: ${va} h ago), red holds its copy (${ra} h old) and can follow it: after the switch the Garage/NAS chain is pointed at the VM"
+  else
+    LEADER_BACKUP=no
+    note "WARNING: the leader's backup is NOT ready (VM timer '$(f_vm backup_timer)', VM dump ${va:-none} h, red's copy ${ra:-none} h, backup-follow.sh: '$(f_red follow_script)') — see infra/bridge-cloud: cloud-backup.sh install / red-install / authorize. White's own backup would keep dumping the stale database"
     if [ "$ACCEPT_NO_BACKUP" = 1 ]; then note "…accepted (--accept-no-leader-backup)"
     elif [ "$MODE" = check ]; then note "…«switch» will need --accept-no-leader-backup"
-    else die "pass --accept-no-leader-backup to switch anyway: until that backup exists, the leader's database is protected only by the replica on red (seconds of RPO, no point-in-time copy)"; fi
+    else die "pass --accept-no-leader-backup to switch anyway: until the leader's backup works, the leader's database is protected only by the replica on red (seconds of RPO, no point-in-time copy)"; fi
   fi
   WHITE_REPLICAS="$(f_white backend_wanted)"; case "$WHITE_REPLICAS" in ''|*[!0-9]*) WHITE_REPLICAS=1;; esac
 }
@@ -292,12 +308,19 @@ while [ "$waited" -lt "$PUBLIC_WAIT_SECONDS" ]; do
 done
 if [ "$seen" = yes ]; then note "the public name is answered by the VM (X-Pipe-Site: vm)"; else note "the public name is not yet answered by the VM from here (resolver caches, up to the zone TTL) — check again in a few minutes: curl -sI $PUBLIC_URL"; fi
 "$CLOUD_PG" status || say "   (the replica check above did not pass — see it before relying on red)"
+if [ "$LEADER_BACKUP" = yes ]; then
+  say "== the backups follow the leader (a fresh dump of the VM's live database, red pulls it, the canonical copy switches)"
+  if vm_ssh 'sudo systemctl start pipe-backup.service' 2>/dev/null \
+     && red_ssh 'sudo systemctl start pipe-backup-vm-pull.service && sudo /usr/local/lib/pipe-backup/backup-follow.sh vm --now' 2>/dev/null; then note "red's canonical backup copy now comes from the VM"
+  else say "!! the backup chain did not switch by itself — do it by hand: infra/bridge-cloud/cloud-backup.sh now && infra/bridge-cloud/cloud-backup.sh follow vm (until then red's canonical copy is WHITE's, stale)"; fi
+fi
 rmdir "$LOCK_DIR" 2>/dev/null || true
 
 say
 say "DONE: the cloud VM leads (epoch $NEW); white's backend is off and its node is labelled leader-site=vm (its deploy and autodeploy now refuse to start a stack). Left to do — none of it is done here:"
 say "  1. Open the site, sign in, run a task; send /status to the Telegram bot (it must answer from the VM: the bridge's own tunnel needs the VM's address allowed on the VPN servers)."
-say "  2. Backups: white's 03:00 dump now dumps a STALE database. The leader's dump from the VM (plan §6) is not built — until it is, only the replica on red protects the data."
+if [ "$LEADER_BACKUP" = yes ]; then say "  2. Backups: the VM dumps its (live) database daily at 03:00 and red's canonical copy follows it. White's own dump is of a STALE database now: ignore it (or stop pipe-backup.timer on white)."
+else say "  2. Backups: white's 03:00 dump now dumps a STALE database and the leader's dump is NOT set up — only the replica on red protects the data until cloud-backup.sh install/red-install/authorize + follow vm are done."; fi
 say "  3. red follows the VM (stack bridgevm). Its old replica of white (bridgesb) is stale: stop it and its lag alerts."
 say "  4. The promo landing volume (landing_site) is not on the VM; the lag tile and Telegram alerts for this direction are not built."
 say "  5. Do NOT remove the leader-site label from white while the VM leads. Going back is a switch the other way (higher epoch) — not written yet."

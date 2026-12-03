@@ -42,7 +42,8 @@ case "$host" in
       *"# FACTS"*)
         [ -z "${FAKE_VM_DOWN:-}" ] || exit 255
         echo "term=${FAKE_VM_TERM-0|vm}"; echo "backend_image=${FAKE_VM_BACKEND-ghcr.io/o/b:stable@sha256:bbbb}"; echo "frontend_image=${FAKE_VM_FRONTEND-ghcr.io/o/f:stable@sha256:ffff}"
-        echo "backend_wanted=1"; echo "replica=${FAKE_REPLICA-replica|walreceiver|streaming|0}"; echo "cert_days=${FAKE_CERT_DAYS-60}"; echo "scripts=${FAKE_SCRIPTS-yes}"; echo "leader_backup=${FAKE_LEADER_BACKUP-0}" ;;
+        echo "backend_wanted=1"; echo "replica=${FAKE_REPLICA-replica|walreceiver|streaming|0}"; echo "cert_days=${FAKE_CERT_DAYS-60}"; echo "scripts=${FAKE_SCRIPTS-yes}"
+        echo "backup_timer=${FAKE_BACKUP_TIMER-${FAKE_BACKUP_READY:+enabled}}"; echo "backup_age_h=${FAKE_BACKUP_AGE-${FAKE_BACKUP_READY:+3}}" ;;
       *"# REDEPLOY"*) echo "vm REDEPLOY" >> "$LOG"; [ -z "${FAKE_REDEPLOY_FAIL:-}" ] || { echo "the redeployed backend did not become healthy" >&2; exit 1; } ;;
     esac
     case "$cmd" in
@@ -51,6 +52,14 @@ case "$host" in
       *"own-term set vm "*) n="${cmd##*own-term set vm }"; n="${n%% *}"; echo "vm OWN-TERM $n" >> "$LOG"; echo "$n|vm" ;;
       *"api/v1/health/leader"*) [ -z "${FAKE_LEADER_NEVER:-}" ] || exit 1 ;;
       *"tar -x"*) echo "vm INSTALL-SCRIPTS" >> "$LOG" ;;
+      *"start pipe-backup.service"*) echo "vm DUMP-NOW" >> "$LOG" ;;
+    esac ;;
+  *@red)
+    case "$stdin" in
+      *"# FACTS"*) echo "vmcopy_age_h=${FAKE_RED_COPY_AGE-${FAKE_BACKUP_READY:+4}}"; echo "follow_script=${FAKE_FOLLOW_SCRIPT-${FAKE_BACKUP_READY:+yes}}" ;;
+    esac
+    case "$cmd" in
+      *"backup-follow.sh vm --now"*) echo "red FOLLOW-VM" >> "$LOG"; [ -z "${FAKE_FOLLOW_FAIL:-}" ] || exit 1 ;;
     esac ;;
   *@white)
     case "$stdin" in
@@ -88,11 +97,11 @@ for n in refresh uploads cloudpg; do
   printf '#!/usr/bin/env bash\necho "%s $* [PUBLIC_SITE_CHECK=${PUBLIC_SITE_CHECK:-}]" >> "$LOG"\n[ -n "${FAKE_%s_FAIL:-}" ] && { echo "%s failed" >&2; exit 1; }\nexit 0\n' "$n" "$(printf '%s' "$n" | tr a-z A-Z)" "$n" > "$BIN/$n.sh"
 done
 chmod +x "$BIN/ssh" "$BIN/curl" "$BIN/refresh.sh" "$BIN/uploads.sh" "$BIN/cloudpg.sh"
-export T WHITE=pi@white VM=bmazur@vm VM_SSH_OPTS="" REFRESH_VM_DB="$BIN/refresh.sh" UPLOADS_SYNC="$BIN/uploads.sh" CLOUD_PG="$BIN/cloudpg.sh" LOCK_DIR="$T/lock" NAP_SECONDS=0 LEADER_WAIT_SECONDS=5 PUBLIC_WAIT_SECONDS=15
+export T WHITE=pi@white RED=pi@red VM=bmazur@vm VM_SSH_OPTS="" REFRESH_VM_DB="$BIN/refresh.sh" UPLOADS_SYNC="$BIN/uploads.sh" CLOUD_PG="$BIN/cloudpg.sh" LOCK_DIR="$T/lock" NAP_SECONDS=0 LEADER_WAIT_SECONDS=5 PUBLIC_WAIT_SECONDS=15
 S() { : > "$LOG"; rm -rf "$T/lock" "$T/flipped"; bash "$HERE/switch-to-vm.sh" "$@" > "$T/out" 2> "$T/err" < "${STDIN:-/dev/null}"; }
 WORD="$T/word"; echo SWITCH-TO-VM > "$WORD"
 refused() { [ "$?" = 1 ] && grep -q 'REFUSED' "$T/err"; }
-mutated() { grep -qE 'LABEL-ADD|SCALE|REFRESH|^refresh|^uploads|LOAD-SECRETS|REDEPLOY|OWN-TERM|FLIP-APPLY|INSTALL-SCRIPTS' "$LOG"; }
+mutated() { grep -qE 'LABEL-ADD|SCALE|REFRESH|^refresh|^uploads|LOAD-SECRETS|REDEPLOY|OWN-TERM|FLIP-APPLY|INSTALL-SCRIPTS|DUMP-NOW|FOLLOW-VM' "$LOG"; }
 
 # ---- check: the preconditions
 S check; code=$?
@@ -128,7 +137,13 @@ S switch --bogus; [ "$?" = 2 ]; check "an unknown flag is usage, exit 2" $?
 # ---- switch: the gates before anything moves
 STDIN="$WORD" S switch; refused && grep -q 'accept-no-leader-backup' "$T/err" && ! mutated; check "switch without --accept-no-leader-backup is refused while the leader's backup does not exist" $?
 echo no > "$T/no"; STDIN="$T/no" S switch --accept-no-leader-backup; [ "$?" = 1 ] && grep -q 'cancelled' "$T/out" && ! mutated; check "switch: anything but the word SWITCH-TO-VM cancels, nothing changed" $?
-FAKE_LEADER_BACKUP=1 STDIN="$WORD" S switch; [ "$?" = 0 ]; check "switch: with a leader backup on the VM no acknowledgement is needed" $?
+FAKE_BACKUP_READY=1 STDIN="$WORD" S switch; [ "$?" = 0 ] && grep -q 'the VM.s database is dumped daily' "$T/out"; check "switch: with the leader's backup ready (VM dump fresh, red's copy fresh, backup-follow.sh) no acknowledgement is needed" $?
+# every part of «ready» is needed
+for spec in "FAKE_BACKUP_TIMER=disabled" "FAKE_BACKUP_AGE=30" "FAKE_BACKUP_AGE=" "FAKE_RED_COPY_AGE=40" "FAKE_RED_COPY_AGE=" "FAKE_FOLLOW_SCRIPT="; do
+  env FAKE_BACKUP_READY=1 $spec bash -c 'STDIN="'"$WORD"'"; : > "$LOG"; rm -rf "$T/lock" "$T/flipped"; bash "'"$HERE"'/switch-to-vm.sh" switch > "$T/out" 2> "$T/err" < "$STDIN"'
+  [ "$?" = 1 ] && grep -q 'accept-no-leader-backup' "$T/err" && ! mutated; check "the leader's backup is NOT ready when $spec → refused without the acknowledgement, nothing changed" $?
+done
+FAKE_BACKUP_READY=1 FAKE_BACKUP_AGE=30 S check; [ "$?" = 0 ] && grep -q 'leader.s backup is NOT ready' "$T/out"; check "check: a stale VM dump is shown as «not ready» (a warning, not a refusal)" $?
 
 # ---- switch: the whole way
 STDIN="$WORD" S switch --accept-no-leader-backup; code=$?
@@ -141,6 +156,14 @@ grep -q 'vm SET TELEGRAM_POLLING=true' "$LOG"; check "the Telegram long poll is 
 [ "$(ord 'white LABEL-ADD')" -lt "$(ord 'white SCALE 0')" ]; check "white is labelled leader-site=vm BEFORE its backend is stopped (autodeploy cannot race it back)" $?
 ! grep -q 'LABEL-RM' "$LOG" && ! grep -q 'OWN-TERM 0' "$LOG"; check "a switch that succeeds undoes nothing" $?
 grep -q 'the public name is answered by the VM' "$T/out"; check "it waits for the public name to answer from the VM" $?
+# ---- the backups follow the leader (only when the leader's backup is ready)
+FAKE_BACKUP_READY=1 STDIN="$WORD" S switch; code=$?
+[ "$code" = 0 ] && [ -n "$(ord 'vm DUMP-NOW')" ] && [ "$(ord 'white FLIP-APPLY')" -lt "$(ord 'vm DUMP-NOW')" ] && [ "$(ord 'vm DUMP-NOW')" -lt "$(ord 'red FOLLOW-VM')" ] && grep -q "red.s canonical backup copy now comes from the VM" "$T/out"; check "backup ready: AFTER DNS the VM dumps its live database, then red's canonical copy is pointed at the VM (in that order)" $?
+grep -q '2. Backups: the VM dumps its (live) database daily' "$T/out" && ! grep -q 'NOT set up' "$T/out"; check "backup ready: the report says the chain follows the VM" $?
+FAKE_BACKUP_READY=1 FAKE_FOLLOW_FAIL=1 STDIN="$WORD" S switch; code=$?
+[ "$code" = 0 ] && grep -q 'did not switch by itself' "$T/out" && grep -q 'cloud-backup.sh follow vm' "$T/out" && grep -q 'DONE: the cloud VM leads' "$T/out"; check "backup ready but the follow step fails: NOT a failure of the switch (DNS has moved) — says exactly what to run by hand" $?
+STDIN="$WORD" S switch --accept-no-leader-backup; ! grep -q 'DUMP-NOW\|FOLLOW-VM' "$LOG" && grep -q 'leader.s dump is NOT set up' "$T/out"; check "backup NOT ready (acknowledged): no dump, no follow — and the report says plainly that the leader's dump is not set up" $?
+
 grep -q 'cloudpg status' "$LOG"; check "it ends with the replica check" $?
 for w in 1. 2. 3. 4. 5.; do grep -q "  $w " "$T/out" || echo "missing follow-up $w" >> "$T/err"; done; ! grep -q 'missing follow-up' "$T/err" && grep -q 'STALE database' "$T/out"; check "the final report lists what is NOT done (backups of the leader, bot check, red's old replica, landing, the way back)" $?
 FAKE_PUBLIC_STILL_PI=1 STDIN="$WORD" S switch --accept-no-leader-backup; [ "$?" = 0 ] && grep -q 'not yet answered by the VM from here' "$T/out"; check "a public name that still resolves to the home is reported, not treated as a failure (resolver caches)" $?
