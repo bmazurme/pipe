@@ -117,3 +117,28 @@ touches white's own stack or old volume; the password never reaches a command li
 ## Tests
 
 `test-failback.sh` runs the same way (`bash /r/infra/failover/test-failback.sh`, no rsync needed). `bash` in a Linux container for `test.sh`: `docker run --rm -v "$PWD":/r debian:bookworm-slim bash -c 'apt-get update -qq && apt-get install -y -qq rsync && bash /r/infra/failover/test.sh'`
+
+## When the VM leads: the home takes over (`promote-pi.sh`) and the VM comes back (`failback-vm.sh`)
+Everything above is the home's own failover (white → red) and does not change. Once the cloud VM is the leader (CLOUD-FIRST-PLAN Stage 8), these two cover the other direction. **Neither has been run for real yet** — there is no second site that leads until Stage 8 — they
+were built and tested against fakes, and `promote-pi.sh --dry-run` was run against the live infrastructure, where it correctly **refused** (the VM answers on two paths). The real rehearsal is a game day (Stage 10).
+
+```bash
+AGE_IDENTITY=~/Documents/pipe-backup-key.txt infra/failover/promote-pi.sh --dry-run   # every check, nothing changed
+AGE_IDENTITY=~/Documents/pipe-backup-key.txt infra/failover/promote-pi.sh             # asks you to type PROMOTE-PI
+infra/failover/failback-vm.sh --dry-run ; infra/failover/failback-vm.sh               # asks you to type FAILBACK-VM
+```
+**`promote-pi.sh`** (from your workstation, with the age key — stage A of the plan: nothing automatic):
+1. **Refuses while the VM answers on EITHER of two independent paths**: the public name (`X-Pipe-Site: vm` on the leader endpoint), and the private one (a WireGuard handshake in the last `WG_STALE_SECONDS`, or ssh). `I_KNOW_VM_IS_ALIVE=yes` is the only way past, for a planned switch you prepared by switching the VM's stack off.
+2. **Refuses when the replica of the VM's database is older than 15 minutes** (the plan's RPO) unless `ACCEPT_RPO_LOSS=yes`; shows how old it is and the WAL receiver's state.
+3. The new term is **the highest epoch seen anywhere + 1** (the replica's own `site_leader` and the leader record at both name servers).
+4. You type `PROMOTE-PI`. Then, in the order of §5.2: **fence the VM if it can still be reached** (scale its backend to 0; if not, it says so) → decrypt the secrets onto red with your key (through a pipe, never an argument) → on red (`promote-pi-red.sh`): promote the replica, write `epoch N+1 / site pi`, give the role `bridge` the home stack's password (the VM's database has the VM's own),
+   move the primary role to red (`bridge-primary`, `failover=active`), deploy the stack against the promoted service, join it to `bridge_internal`, and require **`/health/leader` 200** — not only a healthy database → **DNS last**: `flip.sh pi --epoch N+1 --apply` on white (the leader record first, then the addresses, waiting for both name servers) → a Telegram message.
+5. Anything that fails stops there and says where: a backend that still answers 503 is a failure, not a success.
+
+**`failback-vm.sh`** (the VM is back): it never starts the VM's stack and **never deletes the VM's old database** (the container is stopped and renamed, the volume stays: it holds what the VM wrote after the home's last message). It checks that the home really leads (red out of recovery, the term says `pi`, the leader record names `pi` with that epoch), the VM answers and runs **no** bridge backend, takes a lock
+(one switch at a time), lets the replication role stream from the VM's tunnel address only, creates the slot `standby_vm`, publishes the promoted database **only on the tunnel address** (`10.77.0.2:5435`, a small forwarder, no restart of the leader's database), and has the VM take a base backup into a **new** volume and start `bridge-pg` as a **standby** (`bridge-pg.sh standby-from`). The home keeps leading.
+**Not written yet:** the way back to the VM as the **leader** — a planned switch, the reverse of Stage 8 (deliberately a separate typed step), to be written with Stage 8 and rehearsed in a game day.
+
+**Known gaps** (to close before Stage 8): the home stack and the VM must use the same secrets (the VM gets them at Stage 8 — until then the placeholder encryption key there decrypts nothing); the files — the VM keeps uploads in a local volume, the home in Garage: D8's check that the two storage drivers are compatible has not been done, so after a promote the files uploaded on the VM are not
+at the home unless they were copied (the promote does not do it yet); the plan's third independent observer and the Telegram confirmation of stage B are not built.
+

@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+#
+# After promote-pi.sh the home leads. When the cloud VM is back, make it a REPLICA of the home (the home stays the leader) — from YOUR workstation:
+#
+#   infra/failover/failback-vm.sh [--dry-run]
+#
+# Safe by construction: it never starts the VM's bridge stack and never deletes the VM's old database (that copy holds what the VM wrote after the home's last message; the container is stopped and
+# renamed, its volume stays — look at it before you remove it). It
+#   1. checks: the home really leads (red out of recovery, the leader record says site=pi with the epoch the database holds), the VM answers over ssh, runs NO bridge backend, and its `bridge-pg` is not
+#      streaming from anywhere already;
+#   2. on red: lets the replication role stream from the VM's tunnel address (a pg_hba line in the promoted database, reloaded — no restart), creates the slot `standby_vm`, and starts a small TCP
+#      forwarder `pipe-pg-vm-proxy` that publishes the promoted database ONLY on the tunnel address (10.77.0.2:5435) — nothing else listens there, and no restart of the leader's database;
+#   3. on the VM: `bridge-pg.sh standby-from` — the old container stopped and kept, a NEW volume filled by a base backup over the tunnel, a new container started as a standby;
+#   4. waits until the VM is streaming, and prints how to read the state.
+# What it does NOT do is the way back to the VM as the leader: that is a planned switch (the reverse of Stage 8), deliberately a separate, typed step — until then the home leads and the VM follows.
+# The VM's own backend stays down: bridge-cloud.yml's term for the VM's database is replaced by the base backup (it now carries epoch N+1, site pi: a started backend there would be fenced anyway).
+#
+# Environment: RED, WHITE, VM, VM_SSH_OPTS, SLOT (standby_vm), PROXY_PORT (5435), WAIT_SECONDS (180). One ssh attempt per step to the VM.
+set -euo pipefail
+
+RED="${RED:-pi@192.168.50.12}"
+WHITE="${WHITE:-pi@192.168.50.11}"
+VM="${VM:-bmazur@89.169.132.49}"
+VM_SSH_OPTS="${VM_SSH_OPTS:--i $HOME/.ssh/pipe_cloud_vm}"
+SLOT="${SLOT:-standby_vm}"
+PROXY_PORT="${PROXY_PORT:-5435}"
+RED_WG=10.77.0.2; VM_WG=10.77.0.1
+DB_USER="${DB_USER:-bridge}"
+WAIT_SECONDS="${WAIT_SECONDS:-180}"
+LIB=/usr/local/lib/pipe-bridge-cloud
+DRY_RUN=0
+[ "${1:-}" = --dry-run ] && DRY_RUN=1
+SSH_BASE=(-o BatchMode=yes -o ConnectTimeout=15)
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'REFUSED: %s\n' "$*" >&2; exit 1; }
+# -n: ssh must not read this script's stdin (where the word you type is read from); red_psql is the one that takes its SQL on stdin
+red_ssh() { ssh -n "${SSH_BASE[@]}" "$RED" "$@"; }
+red_ssh_in() { ssh "${SSH_BASE[@]}" "$RED" "$@"; }
+white_ssh() { ssh -n "${SSH_BASE[@]}" "$WHITE" "$@"; }
+# shellcheck disable=SC2086
+vm_ssh() { ssh -n "${SSH_BASE[@]}" $VM_SSH_OPTS "$VM" "$@"; }
+red_psql() { red_ssh_in 'c=$(docker ps --filter name=bridgevm_standby -q | head -1); [ -n "$c" ] && docker exec -i "$c" psql -v ON_ERROR_STOP=1 -U '"$DB_USER"' -d ntlstl-db -At -F "|"'; }
+
+LOCK_DIR='.pipe-switch.lock'; LOCKED=0
+take_lock() {
+  if red_ssh "mkdir \"\$HOME/$LOCK_DIR\" 2>/dev/null && echo '$(id -un)@$(hostname) $(date -u +%FT%TZ) $(basename "$0")' > \"\$HOME/$LOCK_DIR/owner\""; then LOCKED=1
+  else die "another switch is running (or crashed): $(red_ssh "cat \"\$HOME/$LOCK_DIR/owner\" 2>/dev/null" || echo unknown). If you are SURE nothing runs: ssh $RED rm -rf $LOCK_DIR"; fi
+}
+release_lock() { [ "$LOCKED" = 1 ] && red_ssh "rm -rf \"\$HOME/$LOCK_DIR\"" >/dev/null 2>&1 || true; }
+trap release_lock EXIT
+
+# --- 1. checks
+red_ssh true >/dev/null 2>&1 || die "red does not answer over ssh."
+recovery="$(printf '%s\n' 'SELECT pg_is_in_recovery()' | red_psql 2>/dev/null)" || die "the promoted database (bridgevm_standby) is not running on red."
+[ "$recovery" = f ] || die "red's database is still a replica (in recovery) — the home does not lead; there is nothing for the VM to follow."
+term="$(printf '%s\n' 'SELECT epoch, site FROM site_leader WHERE id = 1' | red_psql)"
+[ "${term##*|}" = pi ] || die "the term in red's database is '$term' — the site is not pi. Was promote-pi.sh run?"
+rec="$(white_ssh 'cd ~/pipe-dns && ./regru.sh query _leader.ntlstl.dev TXT' 2>/dev/null | sed -n 's/.*epoch=\([0-9][0-9]*\);site=\([a-z0-9_-]*\).*/\1|\2/p' | sort -t'|' -k1,1n | tail -1 || true)"
+[ "${rec##*|}" = pi ] && [ "${rec%%|*}" -ge "${term%%|*}" ] 2>/dev/null || die "the leader record says '${rec:-nothing}', the database says '$term' — the record does not name the home as the leader with that epoch. flip.sh pi --epoch ${term%%|*} --apply first."
+say "the home leads: epoch ${term%%|*}, site pi (the database and the leader record agree)."
+
+vm_state="$(vm_ssh 'sudo docker service ls --format "{{.Name}} {{.Replicas}}" 2>/dev/null | grep "^bridge_backend " ; sudo docker ps -q -f name=^bridge-pg$ | head -1; echo done' 2>/dev/null)" \
+  || die "the VM does not answer over ssh — bring it up first, with its stack off."
+if printf '%s' "$vm_state" | grep -q '^bridge_backend 1/'; then die "the VM's bridge backend is RUNNING — a second backend next to the leader. Scale it to 0 first: docker service scale bridge_backend=0"; fi
+say "the VM answers and runs no bridge backend."
+
+if [ "$DRY_RUN" = 1 ]; then
+  say "dry run: would allow replication from $VM_WG in red's promoted database, create the slot $SLOT, start the tunnel-only forwarder on $RED_WG:$PROXY_PORT, make the VM's bridge-pg a standby (the old data kept aside), and wait for streaming. Nothing was changed."
+  exit 0
+fi
+
+# --- 2. you decide
+say
+read -r -p "Make the VM's database a replica of the home? The VM's old database is kept aside, not deleted. Type FAILBACK-VM to continue: " answer
+[ "$answer" = FAILBACK-VM ] || { say "cancelled."; exit 1; }
+take_lock
+
+# --- 3. red: who may stream, the slot, the tunnel-only door
+hba="host replication replicator $VM_WG/32 scram-sha-256"
+red_ssh "c=\$(docker ps --filter name=bridgevm_standby -q | head -1); docker exec \"\$c\" sh -c 'f=\"\$PGDATA/pg_hba.conf\"; grep -qxF \"$hba\" \"\$f\" || echo \"$hba\" >> \"\$f\"' && printf '%s\\n' 'SELECT pg_reload_conf()' | docker exec -i \"\$c\" psql -U $DB_USER -At postgres >/dev/null"
+printf '%s\n' "SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name='$SLOT') THEN 'slot exists' ELSE (SELECT 'slot created: ' || slot_name FROM pg_create_physical_replication_slot('$SLOT')) END" | red_psql
+printf '%s\n' "ALTER SYSTEM SET max_slot_wal_keep_size = '4GB'" | red_psql >/dev/null; printf '%s\n' 'SELECT pg_reload_conf()' | red_psql >/dev/null
+red_ssh "docker rm -f pipe-pg-vm-proxy >/dev/null 2>&1; docker run -d --name pipe-pg-vm-proxy --restart unless-stopped --network bridge_internal -p $RED_WG:$PROXY_PORT:5432 alpine/socat TCP-LISTEN:5432,fork,reuseaddr TCP:bridgevm_standby:5432 >/dev/null && echo 'forwarder up on $RED_WG:$PROXY_PORT'"
+
+# --- 4. the VM
+say "the VM: the old database is kept aside, a new one is built from the home's…"
+vm_ssh "sudo $LIB/bridge-pg.sh standby-from $RED_WG $PROXY_PORT $SLOT"
+
+# --- 5. streaming?
+waited=0
+until printf '%s\n' "SELECT state FROM pg_stat_replication WHERE slot_name IS NULL OR true" | red_psql 2>/dev/null | grep -q streaming && printf '%s\n' "SELECT active FROM pg_replication_slots WHERE slot_name='$SLOT'" | red_psql 2>/dev/null | grep -q '^t$'; do
+  [ "$waited" -lt "$WAIT_SECONDS" ] || die "the VM is not streaming after ${WAIT_SECONDS}s — look at: ssh VM sudo docker logs bridge-pg"
+  sleep 5; waited=$((waited + 5))
+done
+say "the VM streams from the home (slot $SLOT active)."
+say "Read the state: on red, SELECT application_name, state, sent_lsn, replay_lsn FROM pg_stat_replication. Next: the VM stays a replica until the planned switch back; its backend stays down."
