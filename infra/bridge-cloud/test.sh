@@ -169,6 +169,15 @@ rt_reset; RETRY_PAUSE=0 bash "$HERE/cloud-pg.sh" primary > "$T/out" 2> "$T/err" 
 rt_reset; RETRY_PAUSE=0 bash "$HERE/cloud-stack.sh" verify > "$T/out" 2> "$T/err" < /dev/null
 [ -s "$RT/in.1" ] && grep -q 'health' "$RT/in.1" && cmp -s "$RT/in.1" "$RT/in.2"; check "cloud-stack verify: the retry runs the same checks (a heredoc is not consumed by the first attempt)" $?
 ! grep -q 'docker service logs bridge_backend' "$RT/in.1"; check "cloud-stack verify: reads the backend container's own log, not «docker service logs» (which hung after several redeploys)" $?
+# a script run from a shell whose stdin never closes (an agent's shell, a pipe nobody writes to) must not wait for it: the first version of the stdin fix did — `cat` on an open pipe
+for cmdline in "cloud-stack.sh status" "cloud-pg.sh status" "cloud-worker.sh status"; do
+  rt_reset; rm -f "$T/finished"
+  ( sleep 25 | { RETRY_PAUSE=0 bash "$HERE/${cmdline%% *}" ${cmdline#* } > "$T/out" 2> "$T/err"; touch "$T/finished"; } ) & hp=$!
+  for _ in $(seq 1 40); do [ -f "$T/finished" ] && break; sleep 0.2; done
+  if [ -f "$T/finished" ]; then hung=0; else hung=1; fi
+  pkill -P "$hp" 2>/dev/null; kill "$hp" 2>/dev/null; wait "$hp" 2>/dev/null
+  [ "$hung" = 0 ]; check "$cmdline: finishes although its stdin is an open pipe that never closes (no stdin is read where none is given)" $?
+done
 cp "$BIN/ssh.keep" "$BIN/ssh"
 
 # ---- own-term in bridge-pg.sh (fake docker from the bridge-pg section is replaced below, so redefine a small one)
