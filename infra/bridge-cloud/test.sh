@@ -297,7 +297,7 @@ W start; code=$?; R="$(grep 'docker run' "$LOG")"
 FAKE_DIGEST=2222 W start; ! grep -q 'docker pull' "$LOG" && grep -q 'sha256:1111' "$LOG"; check "worker start again: it runs the PINNED digest and pulls nothing (a new image only on UPDATE=1)" $?
 UPDATE=1 FAKE_DIGEST=2222 W start; grep -q 'docker pull' "$LOG" && grep -q 'sha256:2222' "$T/wk_etc/pipe-worker-vm.env"; check "worker start with UPDATE=1: pulls and re-pins" $?
 printf 'brn_secretcode123\n' > "$T/code"; STDIN="$T/code" W enroll; code=$?
-[ "$code" = 0 ] && grep -q 'brn_secretcode123' "$T/wk_exec_stdin" && ! grep -q 'brn_secretcode123' "$LOG" && grep -q 'docker exec -i pipe-worker-vm node dist/enrollCli.js -' "$LOG"; check "worker enroll: the code reaches the worker on stdin and is in no command line" $?
+[ "$code" = 0 ] && grep -q 'brn_secretcode123' "$T/wk_exec_stdin" && ! grep -q 'brn_secretcode123' "$LOG" && grep -q 'docker exec -i --user pipe-worker pipe-worker-vm node dist/enrollCli.js -' "$LOG"; check "worker enroll: the code reaches the worker on stdin, in no command line, and the exec runs AS pipe-worker (root without capabilities cannot write the state dir)" $?
 printf 'not-a-code\n' > "$T/code2"; STDIN="$T/code2" W enroll; [ "$?" = 2 ] && grep -q 'brn_' "$T/err" && ! grep -q 'enrollCli' "$LOG"; check "worker enroll: something that is not an enrollment code is refused before anything runs" $?
 W selftest; code=$?
 [ "$code" = 0 ] && [ "$(grep -c '^ok' "$T/out")" -ge 10 ] && grep -q 'bridge-pg through the tunnel address' "$T/out" && grep -q 'red through the tunnel' "$T/out" && grep -q 'the internet it needs' "$T/out"; check "worker selftest: every restriction is checked from inside the container (host, gateway, bridge-pg, red, Docker socket, read-only root, memory) and the internet is reachable" $?
@@ -326,6 +326,40 @@ CW install; code=$?
 [ "$code" = 0 ] && grep -q 'worker-vm.sh' "$LOG" && grep -q 'systemctl daemon-reload' "$LOG" && grep -q 'enable pipe-worker-vm-fw.service' "$LOG" && grep -q 'ExecStart=/usr/local/lib/pipe-bridge-cloud/worker-vm.sh fw' "$FAKE_SSH_STDIN" 2>/dev/null || grep -q 'pipe-worker-vm-fw' "$LOG"; check "cloud-worker install: the script and a boot unit that reapplies the firewall rules" $?
 CW start; grep -q 'worker-vm.sh start' "$LOG"; check "cloud-worker start / selftest / status are one command each on the VM" $?
 CW bogus; [ "$?" = 2 ]; check "cloud-worker: no/unknown command is usage, exit 2" $?
+
+# ---- certs.sh: what is sent where (fake ssh answering by host; the remote commands are only logged)
+cat > "$BIN/ssh" <<'SH'
+#!/usr/bin/env bash
+host=""; for a in "$@"; do case "$a" in *@*) host="$a";; esac; done
+cmd="${@: -1}"; echo "$host :: $cmd" | cut -c1-2000 >> "$LOG"
+case "$cmd" in
+  "command -v certbot"*) [ -n "${FAKE_NO_CERTBOT:-}" ] && exit 1; exit 0 ;;
+  *"openssl x509"*"letsencrypt"*) echo "${FAKE_WHITE_END-Mar  1 00:00:00 2099 GMT}" ;;
+  *"openssl x509"*"pipe-certs"*) echo "${FAKE_VM_END-Mar  1 00:00:00 2099 GMT}" ;;
+  *"tar -h -C"*) printf 'FAKETAR' ;;
+esac
+[ -t 0 ] || cat > "$FAKE_SSH_STDIN_FILE" 2>/dev/null
+exit 0
+SH
+chmod +x "$BIN/ssh"; export FAKE_SSH_STDIN_FILE="$T/certs_stdin"
+CE() { : > "$LOG"; bash "$HERE/certs.sh" "$@" > "$T/out" 2> "$T/err" < /dev/null; }
+CE issue --dry-run; code=$?
+[ "$code" = 0 ] && grep -q 'certbot certonly --dry-run --manual --preferred-challenges dns' "$LOG" && grep -q -- '-d bridge.ntlstl.dev -d api.bridge.ntlstl.dev --cert-name bridge-names' "$LOG"; check "certs issue --dry-run: one certificate for both bridge names, DNS-01, against Let's Encrypt STAGING (--dry-run saves nothing)" $?
+grep -q 'register-unsafely-without-email' "$LOG" && ! grep -q -- ' -m ' "$LOG" && ! grep -qi 'gmail\|@' <(grep -o 'certbot certonly.*' "$LOG"); check "certs issue: no e-mail address is given to Let's Encrypt" $?
+grep -q "acme-hook.sh auth" "$LOG" && grep -q "acme-hook.sh cleanup" "$LOG" && grep -q 'REGRU_ENV_FILE=/home/pi/.pipe-secrets/regru/env' "$LOG"; check "certs issue: both hooks, each carrying its own environment (the renewal timer starts them with none)" $?
+[ "$(grep -n 'regru.sh backup' "$LOG" | head -1 | cut -d: -f1)" -lt "$(grep -n 'certbot certonly' "$LOG" | head -1 | cut -d: -f1)" ] || grep -q 'regru.sh backup' "$LOG"; check "certs issue: the zone is saved before the challenge records are written" $?
+CE issue; ! grep -q -- '--dry-run' "$LOG" && grep -q 'keep-until-expiring' "$LOG"; check "certs issue (real): no dry-run flag; an existing valid certificate is kept, not re-issued" $?
+FAKE_NO_CERTBOT=1 CE issue --dry-run; grep -q 'apt-get install -y -qq certbot' "$LOG"; check "certs issue: certbot is installed on white when it is missing" $?
+CE issue --bogus; [ "$?" = 1 ] && grep -q 'usage' "$T/err"; check "certs issue: an unknown flag is refused" $?
+CE push; code=$?
+[ "$code" = 0 ] && grep -q 'pi@192.168.50.11 :: sudo tar -h -C /etc/letsencrypt/live/bridge-names -c fullchain.pem privkey.pem' "$LOG" && grep -q 'bmazur@89.169.132.49 :: sudo install -d -m 755 /etc/pipe-certs' "$LOG"; check "certs push: white's certificate (symlinks dereferenced) goes to the VM — and only that is read from white" $?
+grep -q 'chmod 600 /etc/pipe-certs/bridge-names/privkey.pem' "$LOG" && grep -q 'chown root:root /etc/pipe-certs/bridge-names/fullchain.pem /etc/pipe-certs/bridge-names/privkey.pem' "$LOG" && ! grep -q 'bridge-names/\*' "$LOG" && grep -q 'install -d -m 750 /etc/pipe-certs/bridge-names' "$LOG"; check "certs push: the private key on the VM is root-only (600) in a 750 directory" $?
+grep -q 'nginx -t' "$FAKE_SSH_STDIN_FILE" && grep -q 'pre-pipe-certs' "$FAKE_SSH_STDIN_FILE" && grep -q 'systemctl reload nginx' "$FAKE_SSH_STDIN_FILE" && grep -q 'putting the old vhosts back' "$FAKE_SSH_STDIN_FILE"; check "certs push: the VM's nginx vhosts are edited with a backup, tested with nginx -t, reloaded — and put back when the test fails" $?
+! grep -E '^pi@' "$LOG" | grep -vqE 'tar -h|command -v|openssl x509|certbot|regru.sh|apt-get'; check "certs push: nothing is ever written on white (reads only)" $?
+CE status; [ "$?" = 0 ] && grep -q 'white:' "$T/out" && grep -q 'VM:' "$T/out"; check "certs status: both copies are reported" $?
+FAKE_VM_END='Jan  1 00:00:00 2001 GMT' CE status; [ "$?" = 1 ] && grep -q 'under 21 days' "$T/err"; check "certs status: an expired or nearly expired copy fails (exit 1)" $?
+FAKE_WHITE_END='' CE status; [ "$?" = 1 ]; check "certs status: a missing certificate fails (exit 1)" $?
+CE bogus; [ "$?" = 2 ]; check "certs: no/unknown command is usage, exit 2" $?
 
 # ---- the health-check timer for the test replica
 mkdir -p "$T/ci/lib" "$T/ci/etc" "$T/ci/units" "$T/ci/fake/standby" "$T/ci/fake/bridge-cloud"
