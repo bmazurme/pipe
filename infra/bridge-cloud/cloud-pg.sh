@@ -28,7 +28,12 @@ SSH_BASE=(-o BatchMode=yes -o ConnectTimeout=30)
 die() { echo "$*" >&2; exit 1; }
 vm_ssh() { # shellcheck disable=SC2086
   ssh "${SSH_BASE[@]}" $VM_SSH_OPTS "$VM" "$@"; }
-vm_retry() { local n; for n in 1 2 3 4; do if vm_ssh "$@"; then return 0; fi; [ "$n" = 4 ] || { echo "vm: attempt $n failed — again in ${RETRY_PAUSE}s" >&2; sleep "$RETRY_PAUSE"; }; done; return 1; }
+vm_retry() { # the input (a heredoc, a file) is read ONCE and given to every attempt: a retry with an empty stdin would make «bash -s» run nothing and report success, or «tee» write an empty file
+  local n rc in; in="$(mktemp)"
+  if [ -t 0 ]; then : > "$in"; else cat > "$in"; fi
+  for n in 1 2 3 4; do vm_ssh "$@" < "$in" && { rm -f "$in"; return 0; }; rc=$?; [ "$rc" = 255 ] || { rm -f "$in"; return "$rc"; }; [ "$n" = 4 ] || { echo "vm: attempt $n failed — again in ${RETRY_PAUSE}s" >&2; sleep "$RETRY_PAUSE"; }; done
+  rm -f "$in"; return 255
+}
 white_ssh() { # shellcheck disable=SC2086
   ssh "${SSH_BASE[@]}" $WHITE_SSH_OPTS "$WHITE" "$@"; }
 red_ssh() { # shellcheck disable=SC2086
