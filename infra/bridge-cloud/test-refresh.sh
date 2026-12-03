@@ -60,6 +60,12 @@ FAKE_WHITE_DOWN=1 R; refused && grep -q "white's database does not answer" "$T/e
 FAKE_VM_DOWN=1 R; refused && grep -q 'did not answer over ssh' "$T/err" && ! mutated; check "a VM that does not answer: one attempt, refused, nothing changed" $?
 [ "$(grep -c 'ssh vm FACTS' "$LOG")" = 1 ]; check "…and the facts were asked for once, not retried" $?
 
+# ---- the switch calls it with white already stopped: no site header to read
+FAKE_SITE=none PUBLIC_SITE_CHECK=skip R --dry-run; code=$?
+[ "$code" = 0 ] && grep -q 'public-name check is skipped' "$T/out" && ! grep -q 'curl' "$LOG"; check "PUBLIC_SITE_CHECK=skip: the public name is not asked (white is stopped), every other check still runs" $?
+FAKE_SITE=none PUBLIC_SITE_CHECK=skip FAKE_TERM='1|vm' R --dry-run; refused; check "PUBLIC_SITE_CHECK=skip does not skip the term check (a database that has led is never refreshed)" $?
+FAKE_SITE=none PUBLIC_SITE_CHECK=yes R --dry-run; refused && grep -q 'refusing to guess' "$T/err"; check "only the exact word «skip» skips" $?
+
 # ---- the dry run
 R --dry-run; code=$?
 [ "$code" = 0 ] && grep -q 'dry run: every check passed' "$T/out" && ! mutated && ! grep -q 'cloud-pg\|cloud-stack' "$LOG"; check "--dry-run: every check passes and NOTHING is changed (no install, no dump, no swap, no stack calls)" $?

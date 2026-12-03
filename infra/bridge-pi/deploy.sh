@@ -36,6 +36,11 @@ esac
 other="$(docker node ls -q 2>/dev/null | xargs -r docker node inspect --format '{{.Description.Hostname}} {{index .Spec.Labels "failover"}}' 2>/dev/null | awk -v me="$(hostname)" '$2=="active" && $1!=me {print $1}' | head -1 || true)"
 [ -z "$other" ] || { echo "a failover to $other is active — refusing to deploy from $(hostname). Failback is a deliberate procedure: infra/failover/README.md" >&2; exit 1; }
 
+# The CLOUD VM leads (infra/failover/switch-to-vm.sh puts the label `leader-site=vm` on a node): this stack must not come back next to it — two leaders. Gone with
+# `docker node update --label-rm leader-site <node>` after a deliberate switch back (the marker «leader-site» is what switch-to-vm.sh checks for before it switches).
+site_leads="$(docker node ls -q 2>/dev/null | xargs -r docker node inspect --format '{{.Description.Hostname}} {{index .Spec.Labels "leader-site"}}' 2>/dev/null | awk '$2 != "" && $2 != "pi" {print $2; exit}' || true)"
+[ -z "$site_leads" ] || { echo "the site «${site_leads}» leads (node label leader-site) — refusing to deploy from $(hostname): that would start a second leader. Switching back is a deliberate procedure: infra/failover/README.md" >&2; exit 1; }
+
 [ -f "$ENV_FILE" ] || { echo "no $ENV_FILE — run ./secrets.sh init" >&2; exit 1; }
 set -a
 # shellcheck disable=SC1090

@@ -232,7 +232,7 @@ DC init; code=$?; DE="$T/dc/etc/pipe-bridge-cloud.env"
 [ "$code" = 0 ] && [ "$(mode "$DE")" = 600 ] && grep -q '^POSTGRES_PASSWORD=pgpw1234567890$' "$DE" && grep -q '^JWT_SECRET=.\{40,\}$' "$DE" && grep -q '^REFRESH_JWT_SECRET=.\{40,\}$' "$DE" && grep -q '^CREDENTIALS_ENC_KEY=.\{20,\}$' "$DE" && ! grep -q 'pgpw1234567890' "$T/out" "$T/err"; check "deploy-cloud init: mode 600; the database password is taken from bridge-pg, the JWT secrets are this site's own, the encryption key is a placeholder; nothing printed" $?
 cp "$DE" "$T/dc_before"; DC init; cmp -s "$DE" "$T/dc_before"; check "deploy-cloud init again: nothing changes" $?
 printf 'a@b.c,d@e.f\n' > "$T/s1"; STDIN="$T/s1" DC set EMAILS; [ "$?" = 0 ] && grep -q '^EMAILS=a@b.c,d@e.f$' "$DE"; check "deploy-cloud set EMAILS: stored from stdin" $?
-printf 'x\n' > "$T/s2"; STDIN="$T/s2" DC set TELEGRAM_BOT_TOKEN; [ "$?" = 2 ] && grep -q 'unknown key' "$T/err"; check "deploy-cloud set: a key this stack does not take (a Telegram token, a GitHub token) is refused" $?
+printf 'x\n' > "$T/s2"; STDIN="$T/s2" DC set S3_SECRET_ACCESS_KEY; [ "$?" = 2 ] && grep -q 'unknown key' "$T/err"; check "deploy-cloud set: a key this stack does not take (an S3 key, the database host) is refused" $?
 IMG_B='ghcr.io/o/b:stable@sha256:aaaa'; IMG_F='ghcr.io/o/f:stable@sha256:bbbb'
 IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND="$IMG_F" DC up; code=$?
 [ "$code" = 0 ] && grep -q "docker stack deploy --compose-file $HERE/bridge-cloud.yml --with-registry-auth --resolve-image always bridge" "$LOG" && grep -q 'deployed FENCED' "$T/out"; check "deploy-cloud up: deploys the stack, fenced, with the digest-pinned images" $?
@@ -243,10 +243,25 @@ IMAGE_FRONTEND="$IMG_F" DC up; [ "$?" = 1 ] && grep -q 'IMAGE_BACKEND is not set
 grep -v '^EMAILS=' "$DE" > "$T/e2"; cp "$T/e2" "$DE"; IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND="$IMG_F" DC up; [ "$?" = 1 ] && grep -q 'missing in .*EMAILS' "$T/err"; check "deploy-cloud up: a missing required key is refused" $?
 printf 'POSTGRES_PASSWORD=a$b"c&d\nJWT_SECRET=j\nREFRESH_JWT_SECRET=r\nCREDENTIALS_ENC_KEY=k\nEMAILS=e@e.e\nTOUCH=x\n' > "$DE"; chmod 600 "$DE"; IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND="$IMG_F" DC up; [ "$?" = 0 ]; check "deploy-cloud up: the env file is read as data (a \$, a quote and an & in a value do nothing)" $?
 
+# ---- deploy-cloud.sh load-secrets (the switch carries white's values over)
+printf 'POSTGRES_PASSWORD=pgpw1234567890\nJWT_SECRET=old-j\nREFRESH_JWT_SECRET=old-r\nCREDENTIALS_ENC_KEY=placeholder\nEMAILS=a@b.c\n' > "$DE"; chmod 600 "$DE"
+printf 'JWT_SECRET=white-jwt\nCREDENTIALS_ENC_KEY=Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MDEyMzQ1Njc4OTA=\nTELEGRAM_BOT_TOKEN=123456789:AAH-secret_token\nYANDEX_ID=yid\n\n# a comment\n' > "$T/ls1"
+STDIN="$T/ls1" DC load-secrets; code=$?
+[ "$code" = 0 ] && grep -q '^JWT_SECRET=white-jwt$' "$DE" && grep -q '^CREDENTIALS_ENC_KEY=Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MDEyMzQ1Njc4OTA=$' "$DE" && grep -q '^TELEGRAM_BOT_TOKEN=123456789:AAH-secret_token$' "$DE" && [ "$(grep -c '^JWT_SECRET=' "$DE")" = 1 ] && grep -q '^POSTGRES_PASSWORD=pgpw1234567890$' "$DE" && grep -q '^REFRESH_JWT_SECRET=old-r$' "$DE"; check "load-secrets: white's values replace this site's (one line per key), the keys it did not send stay" $?
+[ "$(mode "$DE")" = 600 ]; check "load-secrets: the file stays mode 600" $?
+! grep -q 'white-jwt\|AAH-secret' "$T/out" "$T/err" && grep -q 'stored 4 keys: JWT_SECRET CREDENTIALS_ENC_KEY TELEGRAM_BOT_TOKEN YANDEX_ID' "$T/out"; check "load-secrets: prints the key NAMES only, never a value" $?
+cp "$DE" "$T/before_ls"; printf 'JWT_SECRET=new\nPOSTGRES_PASSWORD=hijack\n' > "$T/ls2"; STDIN="$T/ls2" DC load-secrets
+[ "$?" = 1 ] && grep -q 'POSTGRES_PASSWORD.* is not a key that may be carried over' "$T/err" && cmp -s "$DE" "$T/before_ls"; check "load-secrets: this site's OWN database password (or any key outside the carried set) is refused — and NOTHING is stored, not even the valid line before it" $?
+printf 'JWT_SECRET=a b\n' > "$T/ls3"; STDIN="$T/ls3" DC load-secrets; [ "$?" = 1 ] && grep -q 'whitespace' "$T/err" && cmp -s "$DE" "$T/before_ls"; check "load-secrets: a value with whitespace is refused, nothing stored" $?
+printf 'YANDEX_ID=\n' > "$T/ls4"; STDIN="$T/ls4" DC load-secrets; [ "$?" = 1 ] && grep -q 'empty value' "$T/err" && cmp -s "$DE" "$T/before_ls"; check "load-secrets: an empty value is refused (it would blank a key)" $?
+: > "$T/ls5"; STDIN="$T/ls5" DC load-secrets; [ "$?" = 1 ] && grep -q 'no KEY=VALUE lines' "$T/err"; check "load-secrets: nothing on stdin is an error, not a success" $?
+printf 'true\n' > "$T/ls6"; STDIN="$T/ls6" DC set TELEGRAM_POLLING; [ "$?" = 0 ] && grep -q '^TELEGRAM_POLLING=true$' "$DE"; check "set TELEGRAM_POLLING: the switch can turn the long poll on (and off again)" $?
+IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND="$IMG_F" DC up; [ "$?" = 0 ] && grep -q 'docker stack deploy' "$LOG"; check "deploy-cloud up still works with the carried keys in the file (term 0: deployed fenced)" $?
+
 # ---- the stack file: the fence is not optional
 Y="$HERE/bridge-cloud.yml"
-grep -q "SITE_ID: vm" "$Y" && grep -q "LEADER_ENFORCE: 'on'" "$Y" && grep -q "TELEGRAM_POLLING: 'false'" "$Y"; check "bridge-cloud.yml: SITE_ID=vm, LEADER_ENFORCE=on, no Telegram polling — fixed in the file, not left to the environment" $?
-! grep -qE 'TELEGRAM_BOT_TOKEN|LOOP_GITHUB_TOKEN|YANDEX_SECRET|GITHUB_SECRET|S3_SECRET' "$Y"; check "bridge-cloud.yml: no Telegram, GitHub, OAuth or S3 secrets in this stack" $?
+grep -q "SITE_ID: vm" "$Y" && grep -q "LEADER_ENFORCE: 'on'" "$Y" && grep -q 'TELEGRAM_POLLING: ${TELEGRAM_POLLING:-false}' "$Y"; check "bridge-cloud.yml: SITE_ID=vm, LEADER_ENFORCE=on fixed in the file; Telegram polling off unless the switch turns it on — not left to the environment" $?
+YC="$(grep -vE '^[[:space:]]*#' "$Y")"; [ -z "$(printf '%s\n' "$YC" | grep -E 'TELEGRAM_BOT_TOKEN|LOOP_GITHUB_TOKEN|YANDEX_SECRET|GITHUB_SECRET|ALERT_WEBHOOK_TOKEN|GITHUB_WEBHOOK_SECRET' | grep -v ':-}$')" ] && ! printf '%s\n' "$YC" | grep -qE 'S3_|TELEGRAM_PROXY_URL|vpn-client';  check "bridge-cloud.yml: every Telegram, GitHub, OAuth and alert secret is EMPTY by default (a standby holds none), and there is no S3 and no vpn-client proxy" $?
 grep -q 'POSTGRES_HOST: ${POSTGRES_HOST:-10.77.0.1}' "$Y" && grep -q 'POSTGRES_PORT: ${POSTGRES_PORT:-5433}' "$Y"; check "bridge-cloud.yml: the database is bridge-pg at the tunnel address, port 5433" $?
 [ "$(grep -E 'published:' "$Y" | tr -d ' ' | sort | tr '\n' ' ')" = "published:3300 published:3305 " ]; check "bridge-cloud.yml: only 3300 and 3305 are published (where the VM's nginx vhosts already point)" $?
 grep -q 'IMAGE_BACKEND:?' "$Y" && grep -q 'IMAGE_FRONTEND:?' "$Y"; check "bridge-cloud.yml: the images are required (no default that could drift from white's)" $?

@@ -85,6 +85,25 @@ meanwhile red → white (additive), rebuilds white's database from red's with a 
 white's replica (red's promoted database is kept as `standby_pgdata_prev_<date-time>`). If it stops half way it prints how to bring the site back on red.
 `test-switchback.sh` covers the checks and the order (15 checks, fake ssh).
 
+## Switching to the VM on purpose (Stage 8): `switch-to-vm.sh`
+```bash
+infra/failover/switch-to-vm.sh check                              # every precondition and the plan; changes nothing
+infra/failover/switch-to-vm.sh switch --accept-no-leader-backup   # asks you to type SWITCH-TO-VM
+infra/failover/switch-to-vm.sh abort                              # undo a half-done switch while the record still names the home
+```
+The home leads, the VM is a fenced standby (`bridge-cloud`); this makes the VM the leader, from your workstation, in an order that **stops the old leader before the new one may write** and moves no traffic until the new leader has been seen working on its own address:
+1. **white is fenced for good** — its node gets the label `leader-site=vm` (white's `deploy.sh` and `autodeploy.sh` then refuse to start the stack: they would otherwise bring the home back next to the VM), *then* its backend is scaled to 0 (the window starts here: no writes, no schedulers, no Telegram long poll at home).
+2. **final data** — `refresh-vm-db.sh` (a staged database + rename swap on the VM, the VM database's own term kept), then `uploads-sync.sh to-vm`.
+3. **secrets** — `deploy-cloud.sh load-secrets`: exactly white's JWT/encryption keys, sign-in (OAuth), Telegram, alert and GitHub values (the list is the same in the script and in `deploy-cloud.sh`, a test holds them equal); **not** the database password, the Garage keys, the vpn-client proxy, `SITE_ID` or the worker's key. They pass through the workstation and are never printed. The stack is redeployed — still fenced — and must answer health 200 / leader 503. (Telegram goes out through the backend's *own* tunnel, the active VPN connection with xray in the image: no vpn-client container on the VM.)
+4. **the VM's term** `N / vm` (N = the highest epoch seen + 1): the fenced backend reads it within 15 s and stops being fenced. It must report `/health/leader` 200, and **from your machine, over the real certificate, `--resolve`d to the VM's address**, the API and the frontend must answer 200 from the VM — all before DNS is touched.
+5. **DNS** on white: `flip.sh vm --epoch N --apply` (the record first, then the addresses), then the public name must answer from the VM (zone TTL up to 10 minutes — a name that still points at the home from your resolver is reported, not a failure).
+
+**The point of return is before step 5.** A failure in steps 1–4 puts everything back by itself: the VM's term returns to 0 (fenced again), white is unlabelled and its backend returns to the replica count it had. After the record is written there is no automatic way back — the script says so; going back is a switch the other way, with a higher epoch (not written yet). `abort` does the same undo by hand and **refuses** once the record names the VM.
+
+**It refuses** (and `check` says so) unless: both hosts answer over ssh; the leader record at **both** name servers says `site=pi`; the public name is answered by the home; the VM database's own term is 0/vm and its replica on red streams; **white's `deploy.sh` and `autodeploy.sh` carry the `leader-site` guard** (copy `infra/bridge-pi/deploy.sh` to `~/bridge-pi/` and `infra/autodeploy/autodeploy.sh` to `/usr/local/lib/pipe-autodeploy/` on white first — autodeploy does not update `~/bridge-pi`); the VM runs the **same backend and frontend images as white** (the migrations); white's secrets file holds the keys; the VM's certificate has ≥ 14 days; `flip.sh` accepts the epoch; no `leader-site` label is left from an earlier try. `--accept-no-leader-backup` is required until the daily dump of the **leader's** database from the VM (plan §6) exists: white's own backup would keep dumping the stale database, and only the replica on red would protect the data.
+
+**Not done by the script** (it repeats this at the end): the VPN whitelists for the VM's address (the bridge's tunnel needs them for Telegram — check the bot answers `/status`), the promo landing volume, a lag tile and alerts for the new direction, the planned way back, red's old replica of white (`bridgesb`), the leader's backup. Tested against fakes (`test-switch.sh`, 55 checks: every refusal, the order, every automatic rollback, the secrets carried and not printed); **never run for real** — `check` against the live hosts is the first step.
+
 ## Rehearsal checklist (needs a window of about an hour; white switched off)
 
 Before (white up, evening or weekend, nobody mid-task):

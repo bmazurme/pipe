@@ -26,6 +26,27 @@ services:
       REFRESH_JWT_SECRET: ${REFRESH_JWT_SECRET:?REFRESH_JWT_SECRET is required}
       # a placeholder until this site becomes the leader (Stage 8): the stored tokens and secrets cannot be decrypted here, so nothing in this stack can use them
       CREDENTIALS_ENC_KEY: ${CREDENTIALS_ENC_KEY:?CREDENTIALS_ENC_KEY is required}
+      CREDENTIALS_ENC_KEY_CURRENT: ${CREDENTIALS_ENC_KEY_CURRENT:-}
+      CREDENTIALS_ENC_KEY_V2: ${CREDENTIALS_ENC_KEY_V2:-}
+      CREDENTIALS_ENC_KEY_V3: ${CREDENTIALS_ENC_KEY_V3:-}
+      CREDENTIALS_ENC_KEY_V4: ${CREDENTIALS_ENC_KEY_V4:-}
+      # Everything below is EMPTY while this site is a standby. infra/failover/switch-to-vm.sh puts white's values into /etc/pipe-bridge-cloud.env at the switch (and only then):
+      # sign-in (OAuth), the Telegram bot and the alert channels, the GitHub token of Improve/the loop. Telegram goes out through the backend's OWN tunnel (the active VPN
+      # connection, xray in the image) — there is no vpn-client container on this host, so no TELEGRAM_PROXY_URL.
+      YANDEX_ID: ${YANDEX_ID:-}
+      YANDEX_SECRET: ${YANDEX_SECRET:-}
+      GITHUB_ID: ${GITHUB_ID:-}
+      GITHUB_SECRET: ${GITHUB_SECRET:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_WEBHOOK_TOKEN: ${ALERT_WEBHOOK_TOKEN:-}
+      ALERT_WEBHOOK_FORMAT: ${ALERT_WEBHOOK_FORMAT:-}
+      ALERT_SMTP_URL: ${ALERT_SMTP_URL:-}
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
+      ALERT_EMAIL_FROM: ${ALERT_EMAIL_FROM:-}
+      LOOP_GITHUB_TOKEN: ${LOOP_GITHUB_TOKEN:-}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
       STORAGE_DRIVER: local
       BRIDGE_YANDEX_REDIRECT: https://${API_HOST:-api.bridge.ntlstl.dev}/api/v1/oauth/yandex/redirect
       BRIDGE_GITHUB_REDIRECT: https://${API_HOST:-api.bridge.ntlstl.dev}/api/v1/oauth/github/redirect
@@ -39,7 +60,8 @@ services:
       # the fence — see the header. SITE_ID and LEADER_ENFORCE are not optional here: without them this would be a second leader.
       SITE_ID: vm
       LEADER_ENFORCE: 'on'
-      TELEGRAM_POLLING: 'false'
+      # `false` for a standby. The switch sets it to true: the long poll then starts, and still idles while this site is fenced (the poller asks the fence on every round).
+      TELEGRAM_POLLING: ${TELEGRAM_POLLING:-false}
       GITHUB_REPO: ${GITHUB_REPO:-bmazurme/pipe}
       GITHUB_BASE_BRANCH: ${GITHUB_BASE_BRANCH:-main}
     ports:

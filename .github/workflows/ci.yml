@@ -193,6 +193,7 @@ jobs:
       - run: bash infra/bridge-cloud/test-refresh.sh
       - run: bash infra/bridge-cloud/test-refresh-pg.sh
       - run: bash infra/failover/test-promote.sh
+      - run: bash infra/failover/test-switch.sh
       - run: node scripts/incident-summary.mjs --check
       # S9: one xray pin in both Dockerfiles, and the configs both builders emit are accepted by exactly that image (exit 2 = no docker on this runner)
       - run: node --no-warnings scripts/xray-config-check.mjs || [ $? -eq 2 ]
