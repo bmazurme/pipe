@@ -9,6 +9,9 @@
 #   2. writes the NEW TERM into it: site_leader epoch = <new-epoch>, site = pi — the backend that starts below, and the VM if it ever comes back, read their own term from here
 #   3. gives the role `bridge` the password the home stack knows (the VM's database was made with the VM's own password, and a replica carries roles): ALTER ROLE over the local socket, the password on stdin
 #   4. moves the «primary» role to this board (label bridge-primary, failover=active — every deploy script then refuses to run elsewhere), exactly like failover-red.sh
+#   4b. puts the uploaded files in place — the volume `bridge_bridge_uploads` here gets (a) white's copy (/srv/uploads-mirror/current) when the volume is empty, then (b) the VM's copy
+#      (/srv/uploads-mirror-vm/current, from vm-uploads-pull-install.sh or `uploads-sync.sh from-vm`) merged in: files only ADDED, never overwritten, never deleted. Files the VM took after its last copy
+#      are gone with it — the line says how old the copy is. D8: the two drivers share one key format (the path below the volume), so a copy is a copy.
 #   5. deploys the home stack here with POSTGRES_HOST=bridgevm_standby POSTGRES_REPLICAS=0 (no postgres service of its own), then joins the promoted service to the stack's network `bridge_internal`
 #   6. waits for the API to report a healthy database and `/health/leader` 200, and says so on Telegram
 # It does NOT touch DNS (promote-pi.sh does that last, from white — REG.API answers only there), the router, or the VM.
@@ -25,6 +28,10 @@ HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:3300/api/v1/health}"
 LEADER_URL="${LEADER_URL:-http://127.0.0.1:3300/api/v1/health/leader}"
 MAX_WAIT_SECONDS="${MAX_WAIT_SECONDS:-300}"
 ME="${NODE_NAME:-$(hostname)}"
+UPLOADS_VOLUME="${UPLOADS_VOLUME:-bridge_bridge_uploads}"
+HOME_COPY="${HOME_COPY:-/srv/uploads-mirror/current}"
+VM_COPY="${VM_COPY:-/srv/uploads-mirror-vm}"
+MAX_COPY_AGE_HOURS="${MAX_COPY_AGE_HOURS:-26}"
 
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
 notify() { if [ -x /usr/local/bin/notify-telegram ]; then /usr/local/bin/notify-telegram "$1" || true; fi; }
@@ -67,6 +74,34 @@ for node in $(docker node ls -q); do
 done
 docker node update --label-add bridge-primary=true --label-add failover=active "$ME" >/dev/null
 log "$ME is now bridge-primary, failover=active"
+
+# --- 4b. the uploaded files (the VM's database says which files exist; the bytes must be here before the backend serves them)
+if grep -q '^STORAGE_DRIVER=s3' "$ENV_FILE"; then
+  log "STORAGE_DRIVER=s3: the files live in the bucket — no uploads volume to fill"
+else
+  docker volume inspect "$UPLOADS_VOLUME" >/dev/null 2>&1 || docker volume create "$UPLOADS_VOLUME" >/dev/null
+  mountpoint="$(docker volume inspect "$UPLOADS_VOLUME" -f '{{.Mountpoint}}')"
+  if [ -z "$(sudo ls -A "$mountpoint" 2>/dev/null)" ] && sudo test -d "$HOME_COPY" && [ -n "$(sudo ls -A "$HOME_COPY" 2>/dev/null)" ]; then
+    sudo rsync -a "$HOME_COPY/" "$mountpoint/"
+    log "uploads: the volume was empty — filled from white's copy ($(sudo find "$mountpoint" -type f | wc -l | tr -d ' ') files)"
+  fi
+  if sudo test -d "$VM_COPY/current" && [ -n "$(sudo ls -A "$VM_COPY/current" 2>/dev/null)" ]; then
+    before="$(sudo find "$mountpoint" -type f | wc -l | tr -d ' ')"
+    sudo rsync -a --ignore-existing "$VM_COPY/current/" "$mountpoint/"
+    after="$(sudo find "$mountpoint" -type f | wc -l | tr -d ' ')"
+    stamp="$(sudo cat "$VM_COPY/last-success" 2>/dev/null || true)"
+    if [ -n "$stamp" ] && [ "$stamp" -gt 0 ] 2>/dev/null; then
+      age_h=$(( ( $(date +%s) - stamp ) / 3600 ))
+      log "uploads: merged the VM's copy ($(( after - before )) files added; the copy is ${age_h} h old — files the VM took since are lost with it)"
+      [ "$age_h" -le "$MAX_COPY_AGE_HOURS" ] || notify "⚠️ Переход на дом: копия файлов VM устарела ($age_h ч) — файлы, загруженные позже, потеряны"
+    else
+      log "uploads: merged the VM's copy ($(( after - before )) files added; its age is unknown — no stamp)"
+    fi
+  else
+    log "WARNING: no copy of the VM's uploaded files at $VM_COPY/current — files uploaded on the VM since the home last led are NOT here (run vm-uploads-pull-install.sh on red beforehand, or uploads-sync.sh from-vm while the VM lives)"
+    notify "⚠️ Переход на дом: нет копии файлов VM — загруженные на VM файлы недоступны"
+  fi
+fi
 
 # --- 5. the stack, against the promoted service
 log "deploying the stack here (database: the promoted replica of the VM's)"
