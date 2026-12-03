@@ -40,6 +40,10 @@ cd ~/bridge-pi
    failed attempts count against Let's Encrypt's rate limit.
 4. Sign in with Yandex → profile → «Способы входа» (GitHub appears once its secrets are set, see PR #221).
 
+## The sites that moved off the cloud VM (Caddy, `APPS_MODE`)
+The same Caddy can also serve `demo`, `place` and `core` (`ntlstl.dev`) from the stack `apps` over the shared network `apps-net`. It is off unless `APPS_MODE=apps_on` is in `~/.pipe/bridge.env`; the why, the
+switch-on steps and the limits are in `infra/pi-apps/README.md`.
+
 ## A static landing page (Caddy, `LANDING_HOST`)
 
 The same Caddy also serves one static site from the `landing_site` volume for `LANDING_HOST` (default

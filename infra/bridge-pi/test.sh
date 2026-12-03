@@ -68,10 +68,10 @@ run bogus
 [ "$(cat "$T/code")" = 2 ]; check "an unknown command: usage, exit 2" $?
 
 # deploy-worker.sh with a fake docker: what it asks `docker stack deploy` for, and the mode it remembers in worker-mode
-printf '#!/usr/bin/env bash\ncase "$1 $2" in\n  "stack deploy") echo "replicas=$WORKER_REPLICAS tag=${IMAGE_TAG:-} file=$*" >> "$DEPLOY_LOG" ;;\n  "network inspect") exit 0 ;;\nesac\nexit 0\n' > "$T/bin/docker"
+printf '#!/usr/bin/env bash\ncase "$1 $2" in\n  "stack deploy") { echo "replicas=$WORKER_REPLICAS tag=${IMAGE_TAG:-} file=$*"; echo "apps=${APPS_MODE-unset}"; } >> "$DEPLOY_LOG" ;;\n  "network inspect") [ -z "${FAKE_NO_NETWORK:-}" ] || exit 1; exit 0 ;;\n  "network create") echo "$*" >> "$NET_LOG" ;;\nesac\nexit 0\n' > "$T/bin/docker"
 chmod +x "$T/bin/docker"
 command -v sha256sum > /dev/null 2>&1 || { printf '#!/bin/sh\nshasum -a 256 "$@"\n' > "$T/bin/sha256sum"; chmod +x "$T/bin/sha256sum"; }
-export DEPLOY_LOG="$T/deploy.log"
+export DEPLOY_LOG="$T/deploy.log" NET_LOG="$T/net.log"
 printf '{}' > "$HOME/.pipe/xray-client.json"
 [ -f "$FILE" ] || : > "$FILE"
 dw() { : > "$DEPLOY_LOG"; bash "$HERE/deploy-worker.sh" "$@" > "$T/stdout" 2> "$T/stderr"; echo $? > "$T/code"; }
@@ -106,6 +106,27 @@ dd_ local
 [ "$(cat "$T/code")" = 0 ] && grep -q 'tag=oldtag ' "$DEPLOY_LOG" && grep -q 'LOCAL images tagged oldtag' "$T/stderr"; check "deploy.sh local: deploys the local tag and says so" $?
 dd_ status
 [ "$(cat "$T/code")" = 0 ] && [ ! -s "$DEPLOY_LOG" ]; check "deploy.sh status still works without deploying" $?
+
+# The sites that moved off the VM (stack `apps`): Caddy joins the shared network, and APPS_MODE switches their blocks on
+: > "$NET_LOG"; FAKE_NO_NETWORK=1 dd_ ghcr stable
+[ "$(cat "$T/code")" = 0 ] && grep -q 'network create -d overlay --attachable apps-net' "$NET_LOG"; check "deploy.sh creates the shared network apps-net when it is missing" $?
+: > "$NET_LOG"; dd_ ghcr stable
+[ "$(cat "$T/code")" = 0 ] && ! grep -q . "$NET_LOG"; check "deploy.sh leaves apps-net alone when it exists" $?
+grep -q '^apps=unset$' "$DEPLOY_LOG"; check "no APPS_MODE in bridge.env: nothing is exported (the stack file's default, apps_off, applies)" $?
+printf 'APPS_MODE=apps_on\n' >> "$HOME/.pipe/bridge.env"; dd_ ghcr stable
+[ "$(cat "$T/code")" = 0 ] && grep -q '^apps=apps_on$' "$DEPLOY_LOG"; check "APPS_MODE=apps_on in bridge.env reaches the stack deploy" $?
+grep -v '^APPS_MODE=' "$HOME/.pipe/bridge.env" > "$T/env.tmp"; cp "$T/env.tmp" "$HOME/.pipe/bridge.env"
+printf 'APPS_MODE=on\n' >> "$HOME/.pipe/bridge.env"; dd_ ghcr stable
+[ "$(cat "$T/code")" = 1 ] && [ ! -s "$DEPLOY_LOG" ] && grep -q 'apps_off or apps_on' "$T/stderr"; check "a misspelt APPS_MODE stops the deploy before anything is touched (Caddy would not start on it)" $?
+grep -v '^APPS_MODE=' "$HOME/.pipe/bridge.env" > "$T/env.tmp"; cp "$T/env.tmp" "$HOME/.pipe/bridge.env"
+printf 'APPS_MODE=\n' >> "$HOME/.pipe/bridge.env"; dd_ ghcr stable
+[ "$(cat "$T/code")" = 0 ] && grep -q 'tag=stable ' "$DEPLOY_LOG"; check "an empty APPS_MODE is the same as none (the stack file's default fills it in)" $?
+grep -v '^APPS_MODE=' "$HOME/.pipe/bridge.env" > "$T/env.tmp"; cp "$T/env.tmp" "$HOME/.pipe/bridge.env"
+grep -q 'APPS_MODE: ${APPS_MODE:-apps_off}' "$HERE/bridge-pi.yml"; check "bridge-pi.yml: APPS_MODE defaults to apps_off and is never empty (an empty import makes Caddy fail)" $?
+awk '/^  caddy:/{f=1} f&&/^  docker-proxy:/{f=0} f' "$HERE/bridge-pi.yml" | grep -q '      - apps-net'; check "bridge-pi.yml: Caddy joins apps-net" $?
+awk '/^networks:/{f=1} f' "$HERE/bridge-pi.yml" | grep -A1 '^  apps-net:' | grep -q 'external: true'; check "bridge-pi.yml: apps-net is external (the stack apps shares it)" $?
+grep -q '^import {$APPS_MODE:apps_off}$' "$HERE/Caddyfile" && grep -q '^(apps_off) {' "$HERE/Caddyfile" && grep -q '^(apps_on) {' "$HERE/Caddyfile"; check "Caddyfile: the sites are behind an apps_on/apps_off switch that defaults to off" $?
+for up in galkina:3000 places-front:80 places-back:3000; do awk '/^\(apps_on\)/{f=1} f' "$HERE/Caddyfile" | grep -q "reverse_proxy $up "; check "Caddyfile apps_on: a site proxies to $up" $?; done
 
 # deploy-worker.sh: the image source must be named too (R3) — a bare run used to take whatever local worker tag was left
 printf 'oldworker\n' > "$HOME/.pipe/worker-image-tag"
