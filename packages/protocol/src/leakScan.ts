@@ -87,7 +87,9 @@ const URL_CREDENTIALS_RE = /\b[a-z][a-z0-9+.-]{0,20}:\/\/([^\s:@/]{1,100}):([^\s
 
 const NON_SECRET_VALUES = new Set(['string', 'number', 'boolean', 'undefined', 'null', 'true', 'false', 'none']);
 
-function isPlaceholderValue(value: string): boolean {
+// A value that cannot be a secret because it is not a value: a variable reference, a template slot, a mask (`***`), `<password>`, `changeme`.
+// Shared with credentials.ts, so the two scanners agree on what counts as a placeholder.
+export function isPlaceholderValue(value: string): boolean {
   const lower = value.toLowerCase();
   if (value.startsWith('${') || value.startsWith('$(') || value.startsWith('{{') || value.startsWith('[[')) return true;
   if (value.startsWith('<') || value.startsWith('%(')) return true;
