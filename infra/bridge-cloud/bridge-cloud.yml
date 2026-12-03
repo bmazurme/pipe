@@ -1,0 +1,106 @@
+# bridge on the CLOUD VM (CLOUD-FIRST-PLAN Stage 6): backend and frontend, as the stack `bridge` (the same name as on the home boards; the old stack of that name is removed first by cloud-stack.sh).
+# NO TRAFFIC YET and NO LEADERSHIP: white is the leader. This backend starts FENCED — SITE_ID=vm, LEADER_ENFORCE=on, and the term in its own copy of the database is older than the leader record
+# `_leader.ntlstl.dev` (epoch=1;site=pi) — so it serves reads and the health endpoints, answers every write with 503, runs none of the 29 scheduled jobs and does not poll Telegram
+# (docs/failover-drill.md). It has no Telegram token, no GitHub token, no OAuth secrets and a placeholder encryption key: even a fence that failed could not reach anything outside.
+# The database is `bridge-pg` on this VM (infra/bridge-cloud/bridge-pg.sh), reached at the WireGuard address 10.77.0.1:5433 — a container cannot use the host's 127.0.0.1.
+#
+# Images come from GHCR, pinned by digest to the very ones white runs (cloud-stack.sh reads them from white), so both sites run the same code and the migrations are already applied:
+# IMAGE_BACKEND / IMAGE_FRONTEND carry the full `repo:tag@sha256:…`. The worker (D9) and the VPN client (Telegram proxy) are Stage 7.
+# Ports 3300 / 3305 are published like on the boards: the VM's nginx already has the vhosts for the bridge names pointing at 127.0.0.1:3300 and :3305 (their certificates have expired — real ones
+# come with the DNS switch, Stage 9; until then test with `curl --resolve … -k`). The firewall (pipe-firewall-lockdown) drops what arrives from outside to published ports.
+version: '3.8'
+
+services:
+  backend:
+    image: ${IMAGE_BACKEND:?IMAGE_BACKEND is required}
+    networks: [default]
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      POSTGRES_HOST: ${POSTGRES_HOST:-10.77.0.1}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5433}
+      POSTGRES_USER: ${POSTGRES_USER:-bridge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-ntlstl-db}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      REFRESH_JWT_SECRET: ${REFRESH_JWT_SECRET:?REFRESH_JWT_SECRET is required}
+      # a placeholder until this site becomes the leader (Stage 8): the stored tokens and secrets cannot be decrypted here, so nothing in this stack can use them
+      CREDENTIALS_ENC_KEY: ${CREDENTIALS_ENC_KEY:?CREDENTIALS_ENC_KEY is required}
+      STORAGE_DRIVER: local
+      BRIDGE_YANDEX_REDIRECT: https://${API_HOST:-api.bridge.ntlstl.dev}/api/v1/oauth/yandex/redirect
+      BRIDGE_GITHUB_REDIRECT: https://${API_HOST:-api.bridge.ntlstl.dev}/api/v1/oauth/github/redirect
+      BRIDGE_TARGET_URL: https://${APP_HOST:-bridge.ntlstl.dev}
+      COOKIE_DOMAIN: ${API_HOST:-api.bridge.ntlstl.dev}
+      CORS_ORIGINS: https://${APP_HOST:-bridge.ntlstl.dev}
+      EMAILS: ${EMAILS:?EMAILS is required}
+      TRUST_PROXY: uniquelocal
+      LANDING_DIR: /app/landing
+      LANDING_URL: https://${LANDING_HOST:-proto450.ntlstl.dev}
+      # the fence — see the header. SITE_ID and LEADER_ENFORCE are not optional here: without them this would be a second leader.
+      SITE_ID: vm
+      LEADER_ENFORCE: 'on'
+      TELEGRAM_POLLING: 'false'
+      GITHUB_REPO: ${GITHUB_REPO:-bmazurme/pipe}
+      GITHUB_BASE_BRANCH: ${GITHUB_BASE_BRANCH:-main}
+    ports:
+      - target: 3000
+        published: 3300
+        protocol: tcp
+        mode: ingress
+    volumes:
+      - bridge_uploads:/app/uploads
+      - landing_site:/app/landing
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O- http://127.0.0.1:3000/api/v1/health >/dev/null || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: '3' }
+    deploy:
+      replicas: 1
+      update_config:
+        order: start-first
+        failure_action: rollback
+        monitor: 60s
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 5
+        window: 120s
+      resources:
+        limits: { cpus: '1.00', memory: 512M }
+        reservations: { memory: 128M }
+
+  frontend:
+    image: ${IMAGE_FRONTEND:?IMAGE_FRONTEND is required}
+    ports:
+      - target: 80
+        published: 3305
+        protocol: tcp
+        mode: ingress
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O- http://127.0.0.1/ >/dev/null || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: '3' }
+    deploy:
+      replicas: 1
+      update_config:
+        order: start-first
+        failure_action: rollback
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+      resources:
+        limits: { cpus: '0.25', memory: 64M }
+
+volumes:
+  bridge_uploads:
+  landing_site:
