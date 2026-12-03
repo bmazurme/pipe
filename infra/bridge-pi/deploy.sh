@@ -49,6 +49,13 @@ done
 [ ${#missing[@]} -eq 0 ] || { echo "missing in $ENV_FILE: ${missing[*]} (./secrets.sh set KEY)" >&2; exit 1; }
 [ -n "${YANDEX_ID:-}" ] || echo "WARNING: YANDEX_ID is empty — nobody will be able to sign in" >&2
 
+# The Caddyfile imports a snippet named by APPS_MODE; a name that is neither of the two makes Caddy refuse its config and restart in a loop — the
+# whole public entry of bridge would be down. So an unknown value stops the deploy here, before anything is touched. Empty/unset = apps_off.
+case "${APPS_MODE:-apps_off}" in
+  apps_off|apps_on) ;;
+  *) echo "APPS_MODE in $ENV_FILE is '$APPS_MODE': it must be apps_off or apps_on (Caddy would not start otherwise) — nothing deployed" >&2; exit 1 ;;
+esac
+
 RESOLVE=never
 if [ "${1:-}" = ghcr ]; then
   # Images from GitHub Container Registry (public packages — see infra/bridge-pi/README.md); the swarm resolves the tag to a digest.
@@ -71,6 +78,10 @@ export CADDYFILE_HASH
 
 # shared by backend and vpn-client (Telegram goes out through the VPN proxy); idempotent
 docker network inspect telegram-proxy-net >/dev/null 2>&1 || docker network create -d overlay --attachable telegram-proxy-net >/dev/null
+
+# shared by Caddy and the stack `apps` (galkina, places: infra/pi-apps); idempotent. Caddy joins it whether or not the sites are switched on
+# (APPS_MODE), so a stack that declares it external needs it to exist.
+docker network inspect apps-net >/dev/null 2>&1 || docker network create -d overlay --attachable apps-net >/dev/null
 
 node="$(hostname)"
 docker node update --label-add bridge-primary=true "$node" >/dev/null

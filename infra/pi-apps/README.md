@@ -2,7 +2,7 @@
 
 The cloud VM is layer 1 for **bridge** (CLOUD-FIRST-PLAN) and has about 600 MB free. Three small sites that live there do not need to — `galkina` (demo.ntlstl.dev),
 `places` front (place.ntlstl.dev) and `places` backend (core.ntlstl.dev) — so they move to the home boards (layer 2). This directory is the stack and the scripts for that move.
-**Status: the two static sites run on white (stack `apps`), checked on the LAN, and are NOT public yet** — Caddy does not know them and DNS still points at the VM.
+**Status: the two static sites run on white (stack `apps`), checked on the LAN, and are NOT public yet** — Caddy knows them but its blocks are switched off (`APPS_MODE`, below) and DNS still points at the VM.
 
 | | |
 |---|---|
@@ -34,9 +34,25 @@ Rollback: `deploy-apps.sh down` (the network and the images stay). Nothing outsi
 - **places front:** `index.html` and the JS bundle are byte-identical to the live ones.
 - **galkina:** the page and the config embedded in `server.js` match (apart from the build machine's CPU count and the font file names Google hands out at each build). **One difference found and NOT explained:** the live response contains an
   extra `<script src=https://www.googletagmanager.com/gtm.js?id=GTM-PJB7D937></script>` (77 bytes) before `</head>`. It is not in the repository (any commit), not in the live container's `.next/server` (its `index.html` on disk is 108808 bytes,
-  the same as the rebuilt one), yet the live container serves it (also when asked from inside). The rebuilt copy does not have it. **Decide before the cut-over whether `demo.ntlstl.dev` must keep that tag.**
+  the same as the rebuilt one), yet the live container serves it (also when asked from inside). The rebuilt copy does not have it. **Decided 2026-12-03: Google Tag Manager is not needed, so the copy here (without the tag) is the right one.**
+
+## Caddy (the core stack): `APPS_MODE`
+`infra/bridge-pi/Caddyfile` has the three sites (`demo` → `galkina:3000`, `place` → `places-front:80`, `core` → `places-back:3000`) in a snippet, `apps_on`, that is imported only when
+`APPS_MODE=apps_on`; the default is `apps_off`, which loads nothing. Why a switch: a site block asks Let's Encrypt for a certificate the moment it is loaded, and while the name still points at
+the VM that fails and Caddy backs off — the first certificate after the cut-over would then wait, and the failed validations count against Let's Encrypt's limit.
+`bridge-pi.yml` joins Caddy to `apps-net` and takes `APPS_MODE`, `DEMO_HOST`, `PLACE_HOST`, `CORE_HOST` from `~/.pipe/bridge.env`. `deploy.sh` creates `apps-net` if missing and refuses any `APPS_MODE`
+other than `apps_off`/`apps_on` (an unknown or empty name makes Caddy refuse its config and restart in a loop: the whole entry of bridge would be down). The scripts in `~/bridge-pi` are not
+updated by autodeploy — install `infra/bridge-pi/deploy.sh` there **before** switching on (the owner's button on the board page, or `scp`; `infra/scriptcheck` reports the board's copy as stale until then). Autodeploy itself brings the Caddyfile and `bridge-pi.yml`; the network already exists on this swarm, so an old `deploy.sh` still deploys them.
+
+Switching on (after the DNS names point at the board and the services answer on the LAN):
+```bash
+# on white
+./secrets.sh set APPS_MODE apps_on          # or edit ~/.pipe/bridge.env
+cd ~/bridge-pi && ./deploy.sh ghcr stable   # Caddy restarts for a couple of seconds; the certificates are requested now
+docker service logs bridge_caddy --since 2m | grep -i -E "obtain|certificate|error"
+```
+Back: `APPS_MODE=apps_off` and the same deploy (the three names then are not served here).
 
 ## Not here yet
-- Caddy blocks for `demo` / `place` / `core` and the join to `apps-net` (the core stack — a separate, careful change);
-- the places **backend**: its own Postgres on the board (the database `places`, 11 MB, now in the VM's shared Postgres) and its files (MinIO on the VM is not reachable from home: 9000 is closed from outside, correctly) — decided separately;
+- the places **backend** (`places-back`): its own Postgres on the board (the database `places`, 11 MB, now in the VM's shared Postgres) and its files (MinIO on the VM is not reachable from home: 9000 is closed from outside, correctly) — decided separately. Until it runs, the `core` block answers 502;
 - DNS for the three names (reg.ru takes ≈5 min to show a change, the zone TTL is 10 min — `infra/dns/README.md`), stopping them on the VM, and the sites' own CI (their workflows still push amd64 images to Yandex CR and deploy to the VM's swarm).

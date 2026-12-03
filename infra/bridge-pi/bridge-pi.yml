@@ -217,6 +217,8 @@ services:
     image: caddy:2-alpine
     networks:
       - web
+      # the stack `apps` (galkina, places) is reached over this one — see the apps_on snippet in the Caddyfile
+      - apps-net
     ports:
       - target: 80
         published: 80
@@ -230,6 +232,13 @@ services:
       APP_HOST: ${APP_HOST:-bridge.ntlstl.dev}
       API_HOST: ${API_HOST:-api.bridge.ntlstl.dev}
       LANDING_HOST: ${LANDING_HOST:-proto450.ntlstl.dev}
+      # The sites that moved off the cloud VM (infra/pi-apps). `apps_off` serves none of them (and asks for no certificate); `apps_on` serves
+      # the three below. Set APPS_MODE=apps_on in ~/.pipe/bridge.env only after their DNS names point at this board. It must never be empty or
+      # misspelled — Caddy would not start — so deploy.sh refuses anything else.
+      APPS_MODE: ${APPS_MODE:-apps_off}
+      DEMO_HOST: ${DEMO_HOST:-demo.ntlstl.dev}
+      PLACE_HOST: ${PLACE_HOST:-place.ntlstl.dev}
+      CORE_HOST: ${CORE_HOST:-core.ntlstl.dev}
     configs:
       - source: caddyfile
         target: /etc/caddy/Caddyfile
@@ -288,6 +297,9 @@ networks:
     driver: overlay
   # created by deploy.sh / deploy-worker.sh (shared with the bridgew stack's vpn-client)
   telegram-proxy-net:
+    external: true
+  # created by deploy.sh (shared with the stack `apps`, infra/pi-apps/deploy-apps.sh creates it too)
+  apps-net:
     external: true
 
 volumes:
