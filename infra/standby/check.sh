@@ -11,10 +11,11 @@
 set -euo pipefail
 
 DB_USER="${DB_USER:-bridge}"
+CONTAINER_FILTER="${CONTAINER_FILTER:-bridgesb_postgres-standby}"   # the test replica of the cloud VM's database is bridgevm_standby (infra/bridge-cloud)
 MAX_SILENT_SECONDS="${MAX_SILENT_SECONDS:-180}"
 alert() { echo "ALERT: $1" >&2; if [ -n "${ALERT_CMD:-}" ]; then $ALERT_CMD "$1" || true; fi; }
 
-c="$(docker ps --filter name=bridgesb_postgres-standby -q | head -1)"
+c="$(docker ps --filter "name=$CONTAINER_FILTER" -q | head -1)"
 [ -n "$c" ] || { alert "the standby container is not running"; exit 1; }
 
 out="$(docker exec "$c" psql -U "$DB_USER" -At -F '|' postgres -c "SELECT pg_is_in_recovery(), COALESCE((SELECT status FROM pg_stat_wal_receiver LIMIT 1),'none'), COALESCE((SELECT round(extract(epoch FROM now()-last_msg_receipt_time))::int FROM pg_stat_wal_receiver LIMIT 1),-1)" 2>&1)" \
