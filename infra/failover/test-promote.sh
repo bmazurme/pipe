@@ -1,0 +1,194 @@
+#!/usr/bin/env bash
+#
+# Tests for promote-pi.sh, promote-pi-red.sh and failback-vm.sh (fake ssh / age / curl / docker; nothing real is touched):  bash infra/failover/test-promote.sh
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+NPASS=0; NFAIL=0; BIN="$T/bin"; mkdir -p "$BIN"; export PATH="$BIN:$PATH"
+check() { if [ "$2" -eq 0 ]; then NPASS=$((NPASS + 1)); echo "ok   $1"; else NFAIL=$((NFAIL + 1)); echo "FAIL $1"; sed 's/^/     | /' "$T/out" "$T/err" 2>/dev/null | head -8; fi; }
+LOG="$T/calls.log"; export LOG
+ord() { grep -n "$1" "$LOG" | head -1 | cut -d: -f1; }
+
+# ---- fakes: ssh answers by host and command (SQL arrives on stdin), age passes through, curl answers the public check
+cat > "$BIN/ssh" <<'SH'
+#!/usr/bin/env bash
+host=""; nflag=0; for a in "${@:1:$#-1}"; do case "$a" in *@*) host="$a";; -n) nflag=1;; esac; done
+cmd="${@: -1}"
+stdin=""; if [ "$nflag" = 0 ] && [ ! -t 0 ]; then stdin="$(cat)"; fi
+echo "$host :: $cmd" | cut -c1-400 >> "$LOG"
+case "$host" in
+  *@red)
+    case "$cmd" in
+      true) [ -z "${FAKE_RED_DOWN:-}" ]; exit $? ;;
+      "sudo wg show wg0 latest-handshakes"*) echo "KEY	$(( $(date +%s) - ${FAKE_HS_AGE:-9999} ))" ;;
+      "date +%s") date +%s ;;
+      *"cat ~/.pipe/bridge.env.age"*) echo "ENC:JWT_SECRET=topsecret" ;;
+      *"umask 077; cat > ~/.pipe/bridge.env"*) printf '%s\n' "$stdin" > "$FAKE_RED_ENV" ;;
+      *'grep -q "^JWT_SECRET=." ~/.pipe/bridge.env'*) grep -q '^JWT_SECRET=.' "$FAKE_RED_ENV" ;;
+      *"test -s ~/.pipe/bridge.env.age"*) [ -z "${FAKE_UNPREPARED:-}" ]; exit $? ;;
+      *"promote-pi-red.sh"*) echo "(red: promoted)" ;;
+      *"docker ps --filter name=bridgevm_standby"*)
+        case "$stdin" in
+          *pg_stat_wal_receiver*) echo "${FAKE_RECOVERY:-t}|${FAKE_BEHIND:-5}|streaming" ;;
+          *"SELECT epoch FROM site_leader"*) echo "${FAKE_OWN_EPOCH-1}" ;;
+          *"SELECT pg_is_in_recovery()"*) echo "${FAKE_PRIMARY:-f}" ;;
+          *"SELECT epoch, site FROM site_leader"*) echo "${FAKE_TERM:-6|pi}" ;;
+          *pg_replication_slots*"active"*) echo "t" ;;
+          *pg_stat_replication*) echo "streaming" ;;
+          *) echo "slot created: standby_vm" ;;
+        esac ;;
+    esac ;;
+  *@white)
+    case "$cmd" in
+      true) exit 0 ;;
+      *"regru.sh query"*) printf '%b' "${FAKE_TXT-ns1.reg.ru\\tepoch=5;site=vm;ts=x\\nns2.reg.ru\\tepoch=5;site=vm;ts=x\\n}" ;;
+      *"flip.sh"*) echo "(white: flipped)" ;;
+    esac ;;
+  *)
+    [ -z "${FAKE_VM_DOWN-1}" ] || exit 255
+    case "$cmd" in
+      *"docker service scale bridge_backend=0"*) [ -n "${FAKE_FENCE_FAIL:-}" ] && exit 255; echo fenced ;;
+      *"docker service ls"*) printf '%b' "${FAKE_VM_SERVICES-bridge_backend 0/1\\n}"; echo done ;;
+      *"bridge-pg.sh standby-from"*) echo "(vm: standby built)" ;;
+    esac ;;
+esac
+exit 0
+SH
+cat > "$BIN/age" <<'SH'
+#!/usr/bin/env bash
+sed 's/^ENC://'
+SH
+cat > "$BIN/curl" <<'SH'
+#!/usr/bin/env bash
+echo "curl $*" >> "$LOG"
+[ -n "${FAKE_PUBLIC_VM:-}" ] && printf 'HTTP/2 503\r\nx-pipe-site: vm\r\n\r\n' || printf 'HTTP/2 200\r\nx-pipe-site: pi\r\n\r\n'
+SH
+chmod +x "$BIN/ssh" "$BIN/age" "$BIN/curl"
+: > "$T/key"; export AGE_IDENTITY="$T/key" FAKE_RED_ENV="$T/red_env" RED=pi@red WHITE=pi@white VM=bmazur@vm VM_SSH_OPTS="" FAKE_VM_DOWN=1
+export FAKE_HS_AGE=9999
+P() { : > "$LOG"; : > "$FAKE_RED_ENV"; bash "$HERE/promote-pi.sh" "$@" > "$T/out" 2> "$T/err" < "${STDIN:-/dev/null}"; }
+refused() { [ "$?" = 1 ] && grep -q 'REFUSED' "$T/err"; }
+mutated() { grep -qE 'promote-pi-red.sh [0-9]|flip.sh pi|cat > ~/.pipe/bridge.env|scale bridge_backend' "$LOG"; }
+
+# ---- promote-pi.sh: is the VM really gone?
+FAKE_VM_DOWN= P --dry-run; refused && grep -q 'answers over ssh' "$T/err" && ! mutated; check "promote-pi: the VM answers over ssh → REFUSED, nothing changed" $?
+FAKE_HS_AGE=10 P --dry-run; refused && grep -q 'WireGuard tunnel completed a handshake' "$T/err" && ! mutated; check "promote-pi: a fresh tunnel handshake alone → REFUSED (a second, independent path says the VM lives)" $?
+FAKE_PUBLIC_VM=1 P --dry-run; refused && grep -q 'X-Pipe-Site: vm' "$T/err" && ! mutated; check "promote-pi: the public name still answers as the VM → REFUSED" $?
+FAKE_VM_DOWN= FAKE_HS_AGE=10 FAKE_PUBLIC_VM=1 P --dry-run; [ "$?" = 1 ] && [ "$(grep -c '^  - ' "$T/err")" = 3 ]; check "promote-pi: when several paths answer, ALL are listed" $?
+P --dry-run; code=$?
+[ "$code" = 0 ] && grep -q 'answers on none of the paths' "$T/out" && grep -q 'dry run' "$T/out" && ! mutated; check "promote-pi --dry-run: all three paths silent → every check passes and NOTHING is changed" $?
+mkdir -p "$T/emptyhome"; AGE_IDENTITY="$T/nokey" P --dry-run; refused && ! grep -q '^pi@\|^bmazur' "$LOG"; check "promote-pi: no age key → refused before any ssh" $?
+FAKE_RED_DOWN=1 P --dry-run; refused; check "promote-pi: red does not answer → refused" $?
+
+# ---- the new term is higher than every one seen
+P --dry-run; grep -q 'replica.s own term 1, the leader record 5; the new term will be 6' "$T/out"; check "promote-pi: own term 1, record epoch 5 → the new term is 6" $?
+FAKE_OWN_EPOCH=9 P --dry-run; grep -q 'the new term will be 10' "$T/out"; check "promote-pi: own term 9, record 5 → 10 (the highest seen, plus one)" $?
+FAKE_OWN_EPOCH= FAKE_TXT='' P --dry-run; grep -q 'the new term will be 1 ' "$T/out"; check "promote-pi: nothing seen anywhere → 1" $?
+FAKE_TXT='ns1.reg.ru\tepoch=3;site=vm;ts=x\nns2.reg.ru\tepoch=8;site=pi;ts=x\n' FAKE_OWN_EPOCH=2 P --dry-run; grep -q 'will be 9' "$T/out"; check "promote-pi: two name servers disagree → the higher epoch counts" $?
+
+# ---- the data age
+FAKE_BEHIND=2000 P --dry-run; refused && grep -q 'MAX_RPO_SECONDS' "$T/err"; check "promote-pi: a replica older than the plan's 15 minutes → REFUSED, says how to accept the loss" $?
+ACCEPT_RPO_LOSS=yes FAKE_BEHIND=2000 P --dry-run; [ "$?" = 0 ]; check "promote-pi: ACCEPT_RPO_LOSS=yes is the explicit way past" $?
+FAKE_UNPREPARED=1 P --dry-run; refused && grep -q 'prepare-red.sh' "$T/err"; check "promote-pi: red without the encrypted secrets / scripts → REFUSED, says what to run" $?
+FAKE_RECOVERY=f P --dry-run; grep -q 'already a primary' "$T/out" && [ "$?" = 0 ]; check "promote-pi: an interrupted earlier run (the replica is already a primary) continues" $?
+
+# ---- the real run
+printf 'no\n' > "$T/in_no"; STDIN="$T/in_no" P; [ "$?" = 1 ] && grep -q cancelled "$T/out" && ! mutated; check "promote-pi: anything but PROMOTE-PI cancels, nothing changed" $?
+printf 'PROMOTE\n' > "$T/in_bad"; STDIN="$T/in_bad" P; [ "$?" = 1 ] && ! mutated; check "promote-pi: «PROMOTE» (the home failover's word) is not the word" $?
+printf 'PROMOTE-PI\n' > "$T/in_ok"; STDIN="$T/in_ok" P; code=$?
+[ "$code" = 0 ] && grep -q 'DONE: the home leads, epoch 6' "$T/out" && grep -q 'scale bridge_backend=0' "$LOG"; check "promote-pi: typed PROMOTE-PI → fence attempted, secrets, promote on red, DNS, done" $?
+a="$(ord 'scale bridge_backend=0')"; b="$(ord 'cat > ~/.pipe/bridge.env')"; c="$(ord 'promote-pi-red.sh 6')"; d="$(ord 'flip.sh pi --epoch 6 --apply')"
+[ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ -n "$d" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ] && [ "$c" -lt "$d" ]; check "promote-pi: the order is the plan's — fence the VM, secrets, promote + term + stack on red, and DNS LAST" $?
+grep -q 'topsecret' "$FAKE_RED_ENV" && ! grep -q 'topsecret' "$LOG"; check "promote-pi: the decrypted secrets reach red through a pipe, never in a command line or a log" $?
+grep -q 'WAIT_SECS=600 ./flip.sh pi --epoch 6 --apply' "$LOG" && ! grep -q 'flip.sh.*--force' "$LOG"; check "promote-pi: DNS is flip.sh with the NEW epoch, waiting for the name servers, no --force" $?
+grep -q 'could not be reached to fence it' "$T/out" && grep -q 'promote-pi-red.sh 6' "$LOG"; check "promote-pi: a VM that cannot be reached for the fence does not stop the home from leading — and says so" $?
+FAKE_VM_DOWN= FAKE_HS_AGE=10 I_KNOW_VM_IS_ALIVE=yes STDIN="$T/in_ok" P; [ "$?" = 0 ] && grep -q 'I_KNOW_VM_IS_ALIVE=yes' "$T/out" && grep -q 'was scaled to 0 (fenced)' "$T/out"; check "promote-pi: a planned switch (I_KNOW_VM_IS_ALIVE=yes) goes on, and still fences the VM first" $?
+
+# ---- promote-pi-red.sh with a fake docker
+cat > "$BIN/docker" <<SH
+#!/usr/bin/env bash
+echo "docker \$*" >> "$LOG"
+case "\$1" in
+  ps) echo cid-standby ;;
+  node) case "\$2" in ls) echo n1; echo n2 ;; inspect) if printf '%s ' "\$@" | grep -q 'Description.Hostname'; then [ "\$3" = n1 ] && echo ubuntu-red || echo ubuntu-white; else [ "\$3" = n2 ] && echo true; fi ;; update) ;; esac ;;
+  network) exit 0 ;;
+  service) exit 0 ;;
+  exec) shift; [ "\$1" = -i ] && shift; shift
+        stdin=""; [ -t 0 ] || stdin="\$(cat)"
+        echo "psql-stdin: \$stdin" >> "$LOG"
+        printf '%s' "\$*" | grep -q 'pg_promote' && : > "$T/promoted"
+        if printf '%s' "\$*" | grep -q 'pg_is_in_recovery'; then if [ -f "$T/promoted" ]; then echo f; else echo "\${FAKE_REC-t}"; fi; fi
+        printf '%s' "\$*" | grep -q 'SELECT epoch, site FROM site_leader' && echo "\${FAKE_NEWTERM-7|pi}" ;;
+esac
+exit 0
+SH
+cat > "$BIN/curl" <<'SH'
+#!/usr/bin/env bash
+case "$*" in *"-w"*) echo "${FAKE_LEADER_CODE:-200}" ;; *) [ -z "${FAKE_API_DOWN:-}" ] && echo '{"database":true}' || exit 22 ;; esac
+SH
+chmod +x "$BIN/docker" "$BIN/curl"
+mkdir -p "$T/bridge-pi"; printf '#!/usr/bin/env bash\necho "deploy.sh env: POSTGRES_HOST=$POSTGRES_HOST POSTGRES_REPLICAS=$POSTGRES_REPLICAS args=$*" >> "%s"\n' "$LOG" > "$T/bridge-pi/deploy.sh"; chmod +x "$T/bridge-pi/deploy.sh"
+printf 'POSTGRES_PASSWORD=homepw123\nJWT_SECRET=x\n' > "$T/env"
+R() { : > "$LOG"; rm -f "$T/promoted"; NODE_NAME=ubuntu-red BRIDGE_DIR="$T/bridge-pi" ENV_FILE="$T/env" MAX_WAIT_SECONDS=0 bash "$HERE/promote-pi-red.sh" "$@" > "$T/out" 2> "$T/err" < /dev/null; }
+R 7; code=$?
+[ "$code" = 0 ] && grep -q 'pg_promote' "$LOG" && grep -q "UPDATE site_leader SET epoch = 7, site = 'pi'" "$LOG" && grep -q 'WHERE id = 1 AND epoch < 7' "$LOG"; check "promote-pi-red: promotes, then writes epoch N+1 / site pi (only ever upwards)" $?
+grep -q "ALTER ROLE bridge WITH PASSWORD 'homepw123'" "$LOG" && ! grep '^docker' "$LOG" | grep -q 'homepw123'; check "promote-pi-red: the role gets the home stack's password through stdin, never in a command line" $?
+grep -q 'docker node update --label-add bridge-primary=true --label-add failover=active ubuntu-red' "$LOG" || grep -q 'label-add bridge-primary=true --label-add failover=active n1' "$LOG"; check "promote-pi-red: this board becomes bridge-primary with failover=active (every deploy script then refuses elsewhere)" $?
+grep -q 'deploy.sh env: POSTGRES_HOST=bridgevm_standby POSTGRES_REPLICAS=0 args=ghcr stable' "$LOG" && grep -q 'service update --network-add bridge_internal' "$LOG"; check "promote-pi-red: the stack is deployed against the promoted service (no postgres of its own), which is then joined to the stack's network" $?
+[ "$(ord 'pg_promote')" -lt "$(ord 'UPDATE site_leader')" ] && [ "$(ord 'UPDATE site_leader')" -lt "$(ord 'ALTER ROLE')" ] && [ "$(ord 'ALTER ROLE')" -lt "$(ord 'deploy.sh env')" ]; check "promote-pi-red: promote → term → password → stack, in that order (the backend never starts on a database without its term)" $?
+grep -q '/health/leader is 200' "$T/out"; check "promote-pi-red: success needs the leader endpoint to say 200, not only a healthy database" $?
+FAKE_LEADER_CODE=503 R 7; [ "$?" = 1 ] && grep -q 'answered 503' "$T/err"; check "promote-pi-red: a backend that still says 503 (fenced) is a FAILURE, not a success" $?
+FAKE_API_DOWN=1 R 7; [ "$?" = 1 ] && grep -q 'did not become healthy' "$T/err"; check "promote-pi-red: an API that never reports a healthy database is a failure" $?
+FAKE_REC=f R 7; [ "$?" = 0 ] && ! grep -q 'pg_promote' "$LOG" && grep -q 'already a primary' "$T/out"; check "promote-pi-red: a repeated run does not promote twice and continues" $?
+FAKE_NEWTERM='3|pi' R 7; [ "$?" = 1 ] && grep -q "not epoch 7" "$T/err" && ! grep -q 'deploy.sh env' "$LOG"; check "promote-pi-red: a database whose term did not reach N+1 stops before the stack is deployed" $?
+R abc; [ "$?" = 2 ]; check "promote-pi-red: the epoch must be a whole number" $?
+BRIDGE_DIR="$T/nowhere" ENV_FILE="$T/env" bash "$HERE/promote-pi-red.sh" 7 > "$T/out" 2> "$T/err"; [ "$?" = 1 ] && grep -q 'prepare-red.sh' "$T/err"; check "promote-pi-red: no stack scripts: refused, says what to run" $?
+
+# ---- failback-vm.sh
+cat > "$BIN/ssh" <<'SH'
+#!/usr/bin/env bash
+host=""; nflag=0; for a in "${@:1:$#-1}"; do case "$a" in *@*) host="$a";; -n) nflag=1;; esac; done
+cmd="${@: -1}"; stdin=""; if [ "$nflag" = 0 ] && [ ! -t 0 ]; then stdin="$(cat)"; fi
+echo "$host :: $cmd" | cut -c1-500 >> "$LOG"
+case "$host" in
+  *@red)
+    case "$cmd" in
+      true) exit 0 ;;
+      mkdir*) [ -z "${FAKE_LOCKED:-}" ]; exit $? ;;
+      "cat "*) echo "someone@else" ;;
+      *"docker ps --filter name=bridgevm_standby"*)
+        case "$stdin" in
+          *"SELECT pg_is_in_recovery()"*) echo "${FAKE_PRIMARY:-f}" ;;
+          *"SELECT epoch, site FROM site_leader"*) echo "${FAKE_TERM:-6|pi}" ;;
+          *"SELECT state FROM pg_stat_replication"*) echo "streaming" ;;
+          *"active FROM pg_replication_slots"*) echo "t" ;;
+          *) echo "slot created: standby_vm" ;;
+        esac ;;
+    esac ;;
+  *@white) case "$cmd" in *"regru.sh query"*) printf '%b' "${FAKE_TXT-ns1.reg.ru\\tepoch=6;site=pi;ts=x\\nns2.reg.ru\\tepoch=6;site=pi;ts=x\\n}" ;; esac ;;
+  *) [ -z "${FAKE_VM_DOWN-}" ] || exit 255
+     case "$cmd" in *"docker service ls"*) printf '%b' "${FAKE_VM_SERVICES-bridge_backend 0/1\\n}"; echo done ;; esac ;;
+esac
+exit 0
+SH
+chmod +x "$BIN/ssh"; unset FAKE_VM_DOWN
+F() { : > "$LOG"; WAIT_SECONDS=0 bash "$HERE/failback-vm.sh" "$@" > "$T/out" 2> "$T/err" < "${STDIN:-/dev/null}"; }
+vmmut() { grep -qE 'standby-from|pipe-pg-vm-proxy|pg_create_physical|pg_hba' "$LOG"; }
+F --dry-run; code=$?
+[ "$code" = 0 ] && grep -q 'the home leads: epoch 6, site pi' "$T/out" && grep -q 'dry run' "$T/out" && ! vmmut; check "failback-vm --dry-run: the home leads (database and record agree), the VM is quiet → ok, NOTHING changed" $?
+FAKE_PRIMARY=t F --dry-run; [ "$?" = 1 ] && grep -q 'still a replica' "$T/err"; check "failback-vm: red's database is still a replica (the home does not lead) → REFUSED" $?
+FAKE_TERM='4|vm' F --dry-run; [ "$?" = 1 ] && grep -q "site is not pi" "$T/err"; check "failback-vm: the database says the VM leads → REFUSED" $?
+FAKE_TXT='ns1.reg.ru\tepoch=5;site=vm;ts=x\n' F --dry-run; [ "$?" = 1 ] && grep -q 'does not name the home' "$T/err"; check "failback-vm: the leader record names the VM, or a lower epoch → REFUSED, says to run flip.sh" $?
+FAKE_VM_SERVICES='bridge_backend 1/1\n' F --dry-run; [ "$?" = 1 ] && grep -q 'backend is RUNNING' "$T/err"; check "failback-vm: a bridge backend running on the VM → REFUSED (a second backend next to the leader)" $?
+FAKE_VM_DOWN=1 F --dry-run; [ "$?" = 1 ] && grep -q 'does not answer over ssh' "$T/err"; check "failback-vm: the VM is not there yet → REFUSED" $?
+printf 'x\n' > "$T/in_x"; STDIN="$T/in_x" F; [ "$?" = 1 ] && grep -q cancelled "$T/out" && ! vmmut; check "failback-vm: anything but FAILBACK-VM cancels, nothing changed" $?
+printf 'FAILBACK-VM\n' > "$T/in_ok"; STDIN="$T/in_ok" F; code=$?
+[ "$code" = 0 ] && grep -q 'the VM streams from the home' "$T/out"; check "failback-vm: typed FAILBACK-VM → red prepared, the VM rebuilt as a standby, streaming confirmed" $?
+grep -q 'host replication replicator 10.77.0.1/32 scram-sha-256' "$LOG" && grep -q -- '-p 10.77.0.2:5435:5432' "$LOG"; check "failback-vm: replication is allowed from the VM's tunnel address only, and the forwarder is published on the TUNNEL address only (not 0.0.0.0)" $?
+a="$(ord 'mkdir')"; b="$(ord 'pg_hba')"; c="$(ord 'pipe-pg-vm-proxy')"; d="$(ord 'standby-from 10.77.0.2 5435 standby_vm')"
+[ "$a" -lt "$b" ] && [ "$b" -lt "$c" ] && [ "$c" -lt "$d" ]; check "failback-vm: lock → who may stream → the door → the VM's base backup (the VM never starts before red is ready)" $?
+! grep -qE 'volume rm|rm -rf /var/lib|docker rm .*bridge-pg|DROP DATABASE' "$LOG"; check "failback-vm: nothing of the VM's old database is deleted" $?
+grep -q 'rm -rf "$HOME/.pipe-switch.lock"' "$LOG"; check "failback-vm: the lock is released at the end" $?
+FAKE_LOCKED=1 STDIN="$T/in_ok" F; [ "$?" = 1 ] && grep -q 'another switch is running' "$T/err" && ! grep -q 'standby-from' "$LOG"; check "failback-vm: another switch running → REFUSED, the VM is not touched" $?
+
+echo; echo "passed $NPASS, failed $NFAIL"; [ "$NFAIL" -eq 0 ]

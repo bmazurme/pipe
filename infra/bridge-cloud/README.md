@@ -61,6 +61,10 @@ and the account password must not go to a cloud VM): `certbot` + `infra/dns/acme
 - **Renewal:** certbot's own timer on white renews at 30 days (the hooks carry their own environment, as the timer starts them with none). The copy to the VM is `certs.sh push` — **by hand for now**; `certs.sh status` shows the days left on both (exit 1 under 21 days). To make the VM pick it up by itself it needs one restricted read-only key on white (`rrsync`, only the certificate directory): that is a new access, so it is the owner's to allow.
 - The VM's old certbot lineages for these two names remain and fail to renew (HTTP-01 cannot reach it); they are harmless and can be removed after Stage 8.
 
+## Stage 9 step 2 — promote and failback between the sites
+`infra/failover/promote-pi.sh` (the VM is gone → the home leads) and `failback-vm.sh` (the VM is back → it follows the home), with `promote-pi-red.sh` on red; `bridge-pg.sh standby-from` is the VM's half of the failback (the old database kept aside, a new volume from a base backup, a new container as a standby, its name kept for later `init` runs).
+Documentation, the safeguards and the known gaps: `infra/failover/README.md` → «When the VM leads». Not run for real yet (no second leader exists before Stage 8): tested against fakes; `promote-pi.sh --dry-run` was run live and **refused**, as it must while the VM answers.
+
 ## Running it (the order)
 ```bash
 infra/bridge-cloud/wg-link.sh                 # the tunnel; waits for a handshake and pings 10.77.0.1 from red

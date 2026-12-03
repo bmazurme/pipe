@@ -172,6 +172,31 @@ chmod +x "$BIN/docker"
 grep -q 'host    ntlstl-db    bridge     172.16.0.0/12' "$T/etc/pipe-bridge-pg/pg_hba.conf" 2>/dev/null || grep -qE '^host +ntlstl-db +bridge +172.16.0.0/12 +scram-sha-256' "$T/etc/pipe-bridge-pg/pg_hba.conf"; check "pg_hba: the backend's Docker range may reach ONLY the bridge database as the bridge role (scram), and 0.0.0.0/0 is still absent" $?
 ! grep -E '^host' "$T/etc/pipe-bridge-pg/pg_hba.conf" | grep -q '0.0.0.0/0'; check "pg_hba: nothing is open to 0.0.0.0/0" $?
 
+# ---- standby-from (failback): the old database is kept, a new volume is built, a new container starts as a standby
+ord() { grep -n "$1" "$LOG" | head -1 | cut -d: -f1; }
+cat > "$BIN/docker" <<SH
+#!/usr/bin/env bash
+echo "docker \$*" >> "$LOG"
+case "\$1" in
+  ps) if printf '%s ' "\$@" | grep -q -- ' -a'; then [ -f "$T/sb_ctr" ] && echo cid; else [ -f "$T/sb_run" ] && echo cid; fi ;;
+  stop) rm -f "$T/sb_run" ;;
+  rename) : ;;
+  volume) [ "\$2" = inspect ] && exit 1 ;;
+  run) case "\$*" in *pg_basebackup*) : > "$T/sb_basebackup" ;; esac; : > "$T/sb_ctr"; : > "$T/sb_run"; echo cid ;;
+esac
+exit 0
+SH
+chmod +x "$BIN/docker"; : > "$T/sb_ctr"; : > "$T/sb_run"
+rm -rf "$T/etc/pipe-bridge-pg"; mkdir -p "$T/etc/pipe-bridge-pg"; printf 'POSTGRES_PASSWORD=pw1\nREPLICATION_PASSWORD=replpw999\n' > "$T/etc/pipe-bridge-pg.env"; chmod 600 "$T/etc/pipe-bridge-pg.env"
+P standby-from 10.77.0.2 5435 standby_vm; code=$?
+[ "$code" = 0 ] && grep -q 'docker rename bridge-pg bridge-pg-diverged-' "$LOG" && ! grep -qE 'docker rm |volume rm|rm -rf' "$LOG" && grep -q 'docker stop bridge-pg' "$LOG"; check "standby-from: the old container is stopped and RENAMED, never removed; no volume is deleted" $?
+grep -q 'pg_basebackup -h 10.77.0.2 -p 5435 -U replicator -D /var/lib/postgresql/data -R -X stream -S standby_vm' "$LOG" && grep -q -- '-e PGPASSWORD ' "$LOG" && ! grep -q 'replpw999' "$LOG"; check "standby-from: a base backup over the tunnel with the slot; the replication password is in the environment, never in a command line" $?
+nv="$(cat "$T/etc/pipe-bridge-pg/volume")"; case "$nv" in bridge_pg_[0-9]*Z) true;; *) false;; esac && grep -q "docker volume create $nv" "$LOG" && grep -q -- "-v $nv:/var/lib/postgresql/data" <(grep 'docker run -d --name bridge-pg' "$LOG"); check "standby-from: a NEW volume is filled and used by the new container; its name is kept for later init runs" $?
+[ "$(ord 'pg_basebackup')" -lt "$(ord 'docker run -d --name bridge-pg')" ]; check "standby-from: the new container starts only after the base backup (never on an empty volume)" $?
+: > "$LOG"; rm -f "$T/sb_ctr" "$T/sb_run"; P init; grep -q -- "-v $nv:/var/lib/postgresql/data" "$LOG"; check "init after a failback uses the NEW volume (the old one is not mounted again by accident)" $?
+P standby-from 'bad host!' 5435 slot; [ "$?" = 2 ]; check "standby-from: a malformed host is refused" $?
+P standby-from 10.77.0.2 5435 'x; drop'; [ "$?" = 2 ]; check "standby-from: a malformed slot name is refused" $?
+
 # ---- deploy-cloud.sh (fake docker; bridge-pg.sh is replaced by a stub that prints the term)
 export DEPLOY_ALLOW_NONROOT=1
 mkdir -p "$T/dc/etc"; printf 'POSTGRES_PASSWORD=pgpw1234567890\n' > "$T/dc/etc/pipe-bridge-pg.env"
