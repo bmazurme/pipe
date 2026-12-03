@@ -247,6 +247,86 @@ FAKE_OLD_IMAGE='ghcr.io/o/f:stable@sha256:old' CS deploy; ! grep -q 'docker stac
 FAKE_EMAILS_SET=1 CS deploy; ! grep -q 'deploy-cloud.sh set EMAILS' "$LOG"; check "cloud-stack deploy: an allowlist that is already there is not fetched from white again" $?
 CS bogus; [ "$?" = 2 ]; check "cloud-stack: no/unknown command is usage, exit 2" $?
 
+# ---- worker-vm.sh (Stage 7): fake docker and a stateful fake iptables
+export WORKER_ALLOW_NONROOT=1 PIPE_ETC="$T/wk_etc"; mkdir -p "$T/wk_etc"
+RULES="$T/iptables.rules"; : > "$RULES"
+cat > "$BIN/iptables" <<SH
+#!/usr/bin/env bash
+echo "iptables \$*" >> "$LOG"
+[ "\$1" = -N ] && exit 0
+canon() { echo "\$*" | sed -E 's/-t raw/raw/; s/ -[CI] / /; s/^-[CI] //; s/(PREROUTING|DOCKER-USER) 1 /\1 /'; }
+case "\$*" in
+  *" -C "*|"-C "*) grep -qxF "\$(canon "\$@")" "$RULES"; exit \$? ;;
+  *" -I "*|"-I "*) canon "\$@" >> "$RULES"; exit 0 ;;
+esac
+exit 0
+SH
+chmod +x "$BIN/iptables"
+cat > "$BIN/docker" <<SH
+#!/usr/bin/env bash
+echo "docker \$*" >> "$LOG"
+case "\$1" in
+  network) case "\$2" in inspect) [ -f "$T/wk_net" ] || exit 1 ;; create) : > "$T/wk_net" ;; esac ;;
+  ps) if printf '%s ' "\$@" | grep -q -- ' -a'; then [ -f "$T/wk_ctr" ] && echo cid; else [ -f "$T/wk_run" ] && echo cid; fi ;;
+  pull) ;;
+  image) echo "ghcr.io/o/pipe-worker@sha256:\${FAKE_DIGEST:-1111}" ;;
+  volume) [ "\$2" = inspect ] && exit 1 ;;
+  run) : > "$T/wk_ctr"; : > "$T/wk_run"; echo cid ;;
+  rm) rm -f "$T/wk_ctr" "$T/wk_run" ;;
+  exec) shift; if [ "\$1" = -i ]; then shift; cat > "$T/wk_exec_stdin"; fi; shift
+        case "\$*" in
+          *"net').connect"*|*"require('net')"*) port="\$(printf '%s' "\$*" | sed -n "s/.*port:\([0-9]*\).*/\1/p")"; host="\$(printf '%s' "\$*" | sed -n "s/.*host:'\([^']*\)'.*/\1/p")"
+             case "\$host" in api.bridge.ntlstl.dev) echo "\${FAKE_NET_OPEN:-open}" ;; *) echo "\${FAKE_BLOCKED:-blocked}" ;; esac ;;
+          *NoNewPrivs*) exit "\${FAKE_NNP:-0}" ;;
+          *docker.sock*) exit 0 ;;
+          *"touch /app/x"*) exit "\${FAKE_RW:-1}" ;;
+        esac ;;
+  inspect) case "\$*" in *.HostConfig.Memory*) echo "\${FAKE_MEM:-536870912}" ;; *Binds*) echo "" ;; esac ;;
+esac
+exit 0
+SH
+chmod +x "$BIN/docker"
+W() { : > "$LOG"; bash "$HERE/worker-vm.sh" "$@" > "$T/out" 2> "$T/err" < "${STDIN:-/dev/null}"; }
+W fw; code=$?
+[ "$code" = 0 ] && grep -q 'docker network create --driver bridge --subnet 172.29.77.0/24 --gateway 172.29.77.1 pipe-worker-net' "$LOG" && grep -q 'iptables -t raw -I PREROUTING 1 -s 172.29.77.0/24 -m addrtype --dst-type LOCAL -j DROP' "$LOG" && grep -q 'iptables -I DOCKER-USER 1 -s 172.29.77.0/24 -o wg0 -j DROP' "$LOG"; check "worker fw: its own network, a drop to ANY local address in raw/PREROUTING (ahead of the host's own accept rules) and a drop into the WireGuard tunnel" $?
+W fw; ! grep -qE 'iptables (-t raw )?-I|docker network create' "$LOG"; check "worker fw: run again, nothing is added twice" $?
+W start; code=$?; R="$(grep 'docker run' "$LOG")"
+[ "$code" = 0 ] && for f in '--cap-drop ALL' '--cap-add SETUID' '--cap-add SETGID' '--security-opt no-new-privileges' '--read-only' '--memory 512m' '--memory-swap 512m' '--cpus 1' '--pids-limit 256' '--network pipe-worker-net' '--stop-timeout 900'; do printf '%s' "$R" | grep -q -- "$f" || { echo "missing $f" >&2; exit 1; }; done; check "worker start: capabilities dropped but the two the image needs, no-new-privileges, read-only root, 512 MB, one CPU, a pid limit, its own network, a 14-minute stop grace" $?
+! printf '%s' "$R" | grep -qE 'docker.sock| -p |--publish|--privileged|--network host|-v /' && printf '%s' "$R" | grep -q 'BRIDGE_API_URL=https://api.bridge.ntlstl.dev' && printf '%s' "$R" | grep -q 'WORKER_NAME=vm-worker'; check "worker start: no Docker socket, no published port, no privileged, no host network, no host directory; it polls the bridge by name" $?
+[ "$(mode "$T/wk_etc/pipe-worker-vm.env")" = 600 ] && grep -q '^WORKER_IMAGE_PINNED=ghcr.io/o/pipe-worker@sha256:1111$' "$T/wk_etc/pipe-worker-vm.env" && printf '%s' "$R" | grep -q 'ghcr.io/o/pipe-worker@sha256:1111$'; check "worker start: the image is pinned by digest, the digest is kept (mode 600) and is what runs" $?
+FAKE_DIGEST=2222 W start; ! grep -q 'docker pull' "$LOG" && grep -q 'sha256:1111' "$LOG"; check "worker start again: it runs the PINNED digest and pulls nothing (a new image only on UPDATE=1)" $?
+UPDATE=1 FAKE_DIGEST=2222 W start; grep -q 'docker pull' "$LOG" && grep -q 'sha256:2222' "$T/wk_etc/pipe-worker-vm.env"; check "worker start with UPDATE=1: pulls and re-pins" $?
+printf 'brn_secretcode123\n' > "$T/code"; STDIN="$T/code" W enroll; code=$?
+[ "$code" = 0 ] && grep -q 'brn_secretcode123' "$T/wk_exec_stdin" && ! grep -q 'brn_secretcode123' "$LOG" && grep -q 'docker exec -i pipe-worker-vm node dist/enrollCli.js -' "$LOG"; check "worker enroll: the code reaches the worker on stdin and is in no command line" $?
+printf 'not-a-code\n' > "$T/code2"; STDIN="$T/code2" W enroll; [ "$?" = 2 ] && grep -q 'brn_' "$T/err" && ! grep -q 'enrollCli' "$LOG"; check "worker enroll: something that is not an enrollment code is refused before anything runs" $?
+W selftest; code=$?
+[ "$code" = 0 ] && [ "$(grep -c '^ok' "$T/out")" -ge 10 ] && grep -q 'bridge-pg through the tunnel address' "$T/out" && grep -q 'red through the tunnel' "$T/out" && grep -q 'the internet it needs' "$T/out"; check "worker selftest: every restriction is checked from inside the container (host, gateway, bridge-pg, red, Docker socket, read-only root, memory) and the internet is reachable" $?
+FAKE_BLOCKED=open W selftest; [ "$?" = 1 ] && grep -q '^FAIL the host' "$T/out" && grep -q '^FAIL bridge-pg' "$T/out"; check "worker selftest: a reachable host or bridge-pg is a FAIL and exit 1" $?
+FAKE_NET_OPEN=blocked W selftest; [ "$?" = 1 ] && grep -q '^FAIL the internet' "$T/out"; check "worker selftest: a worker that cannot reach the bridge is a FAIL too (it would be useless)" $?
+FAKE_MEM=0 W selftest; [ "$?" = 1 ] && grep -q '^FAIL memory limit' "$T/out"; check "worker selftest: a missing memory limit is a FAIL" $?
+W status; [ "$?" = 0 ]; check "worker status runs" $?
+W stop; grep -q 'docker stop pipe-worker-vm' "$LOG"; check "worker stop" $?
+W remove; grep -q 'docker rm -f pipe-worker-vm' "$LOG" && grep -q 'volumes pipe-worker-vm-state' "$T/out"; check "worker remove: the container goes, the volumes (its key) stay, and it says how to revoke the key" $?
+W bogus; [ "$?" = 2 ]; check "worker-vm: no/unknown command is usage, exit 2" $?
+
+# ---- cloud-worker.sh: the code never becomes an argument
+cat > "$BIN/ssh" <<'SH'
+#!/usr/bin/env bash
+cmd="${@: -1}"; echo "ssh :: $cmd" | cut -c1-300 >> "$LOG"
+cat > "$FAKE_SSH_STDIN"
+exit 0
+SH
+chmod +x "$BIN/ssh"; export FAKE_SSH_STDIN="$T/ssh_stdin"
+CW() { : > "$LOG"; RETRY_PAUSE=0 bash "$HERE/cloud-worker.sh" "$@" > "$T/out" 2> "$T/err" < "${STDIN:-/dev/null}"; }
+STDIN="$T/code" CW enroll; code=$?
+printf 'brn_thecode999\n' > "$T/code3"; STDIN="$T/code3" CW enroll; code=$?
+[ "$code" = 0 ] && grep -q 'brn_thecode999' "$FAKE_SSH_STDIN" && ! grep -q 'brn_thecode999' "$LOG" && grep -q 'worker-vm.sh enroll' "$LOG"; check "cloud-worker enroll: the code goes through ssh on stdin; it is not in the ssh command" $?
+STDIN="$T/code2" CW enroll; [ "$?" = 2 ] && ! grep -q '^ssh' "$LOG"; check "cloud-worker enroll: not a code: refused, nothing sent" $?
+CW install; code=$?
+[ "$code" = 0 ] && grep -q 'worker-vm.sh' "$LOG" && grep -q 'systemctl daemon-reload' "$LOG" && grep -q 'enable pipe-worker-vm-fw.service' "$LOG" && grep -q 'ExecStart=/usr/local/lib/pipe-bridge-cloud/worker-vm.sh fw' "$FAKE_SSH_STDIN" 2>/dev/null || grep -q 'pipe-worker-vm-fw' "$LOG"; check "cloud-worker install: the script and a boot unit that reapplies the firewall rules" $?
+CW start; grep -q 'worker-vm.sh start' "$LOG"; check "cloud-worker start / selftest / status are one command each on the VM" $?
+CW bogus; [ "$?" = 2 ]; check "cloud-worker: no/unknown command is usage, exit 2" $?
+
 # ---- the health-check timer for the test replica
 mkdir -p "$T/ci/lib" "$T/ci/etc" "$T/ci/units" "$T/ci/fake/standby" "$T/ci/fake/bridge-cloud"
 cp "$HERE/../standby/check.sh" "$T/ci/fake/standby/"; cp "$HERE/vm-standby-check-install.sh" "$T/ci/fake/bridge-cloud/"

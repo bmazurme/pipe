@@ -1,4 +1,4 @@
-# infra/bridge-cloud — Stages 4 and 6 of CLOUD-FIRST-PLAN: WireGuard, bridge's database and the (fenced) bridge stack on the cloud VM
+# infra/bridge-cloud — Stages 4, 6 and 7 of CLOUD-FIRST-PLAN: WireGuard, bridge's database, the (fenced) bridge stack and a restricted worker on the cloud VM
 
 The cloud VM is to become layer 1 for bridge and the home boards layer 2. Stage 4 is the foundation, with **no traffic and no change to the running bridge**: a private tunnel between the VM and red,
 bridge's own Postgres (`bridge-pg`) on the VM loaded from white, and a **test** replica of it on red. White stays the primary until Stage 8; nothing here writes to white or to its own replica on red (`bridgesb`).
@@ -11,7 +11,8 @@ bridge's own Postgres (`bridge-pg`) on the VM loaded from white, and a **test** 
 | `vm-standby.sh`, `vm-standby.yml` | on red: base backup over the tunnel, stack `bridgevm` (service `standby`, volume `vmstandby_pgdata`, 512 MB, nothing published) |
 | `vm-standby-check-install.sh` | on red: a second 5-minute timer running `infra/standby/check.sh` against `bridgevm_standby` (alerts when the WAL receiver is not streaming) |
 | `bridge-cloud.yml`, `deploy-cloud.sh`, `cloud-stack.sh` | **Stage 6**: the bridge stack on the VM (backend + frontend, fenced), its env/deploy script and the workstation driver (`deploy`, `verify`, `rehearse`) |
-| `test.sh` | 79 tests with fake wg / ufw / systemctl / docker / ssh (CI «infra scripts») |
+| `worker-vm.sh`, `cloud-worker.sh` | **Stage 7**: the restricted worker on the VM (hardened container, own network closed to the host and the tunnel, `selftest`, enrolment by stdin) |
+| `test.sh` | 101 tests with fake wg / ufw / systemctl / docker / ssh (CI «infra scripts») |
 
 **Status: done and verified on 2026-12-03** (the tunnel, `bridge-pg` on the VM loaded from white, the test replica on red, the health timer):
 - tunnel: handshake in 1 s, ping 10.77.0.1 from red answers; the cloud-side firewall let UDP 51820 from the home address through without any change;
@@ -38,6 +39,18 @@ and does not poll Telegram (`docs/failover-drill.md`). `deploy-cloud.sh up` itse
 - sign-in through Yandex/GitHub OAuth — needs the real redirect on the real names, i.e. after DNS (Stage 8); the sign-in *state* (sessions of the copy) was exercised instead;
 - the pull-deploy timer on the VM, release reports to the «Releases» tile and the version-drift alert (plan Stage 6 item 3) — the stack is deployed by `cloud-stack.sh` for now; a timer comes before it carries traffic;
 - real TLS certificates (Stage 9).
+
+## Stage 7 — the restricted worker on the VM (D9; installed 2026-12-03, waiting for its enrolment code)
+`cloud-worker.sh install|start|selftest|enroll|status|stop|remove` (logic in `worker-vm.sh`, run on the VM). The container `pipe-worker-vm` runs the **GHCR worker image pinned by digest** (kept in `/etc/pipe-worker-vm.env`; `UPDATE=1 … start` re-pins) and polls the **active** bridge by name, like every worker —
+so it works today against white and needs no change at Stage 8. A worker runs `claude --dangerously-skip-permissions` (arbitrary code) against task content, next to a production database copy, so everything it could reach is closed and **proved from inside the container** (`selftest`):
+- its own Docker network `pipe-worker-net` (172.29.77.0/24); `raw/PREROUTING` drops everything from it to **any address of the host** (before the filter table, so the VM's own `-i br-+ ACCEPT` cannot let it in) and `DOCKER-USER` drops what it sends into the WireGuard tunnel; it can still reach the internet. A boot unit (`pipe-worker-vm-fw`) re-applies the rules;
+- no Docker socket, no host mounts, no published port; read-only root, `--cap-drop ALL` except the two the image uses to drop to an unprivileged user for the job, `no-new-privileges`, `--pids-limit 256`, **512 MB** and one CPU at low priority, a 14-minute stop grace (the UI's command's numbers). The plan's ≤ 768 MB does not fit the VM's ~580 MB free; a job that needs more belongs on a Pi;
+- **Result on the VM:** `selftest` all green — the host's sshd, the gateway, `bridge-pg` (10.77.0.1:5433) and red through the tunnel are **blocked**, `api.bridge.ntlstl.dev:443` is open. A control run proves the rules, not luck: a container on the default bridge reaches the host's sshd **and** `bridge-pg`; the worker's network cannot.
+- The worker starts «not enrolled» (`mode: enrolment`) and waits. **Enrolment is yours:** Worker → Worker'ы → Добавить (a signed-in owner, with the TOTP step-up) gives a one-time `brn_…` code, valid 30 minutes; then `pbpaste | infra/bridge-cloud/cloud-worker.sh enroll` (the code goes through ssh on stdin into the worker process, never into a command line).
+  After that set its models and pins on the Worker page: **light jobs here, heavy ones on a Pi** (the plan: «лёгкие»; there is no job-class filter, so models and pins are the lever).
+- **VPN** (the worker follows the bridge's active VPN connection by default; with a VPN set and its tunnel down it takes no jobs): measured from the worker's network on the VM — `144.225.67.202:443` (PaperVPN) **answers**; `185.125.231.78:443` and `95.81.127.173:443` **time out** (the first was noted as whitelisting the VM, but is the one dropped from the pool on 2026-11-21 — check its panel if it is still wanted; the second is known to drop traffic from here);
+  `api.anthropic.com:443` answers directly, `api.telegram.org:443` does not — so Telegram from this VM needs the tunnel. The VM's address has to be allowed in the panels of the VPN servers actually in use: that is the owner's side.
+- **Not done:** the VPN client for the VM's own backend (Telegram proxy, `TELEGRAM_PROXY_URL`) — it is needed only when the backend leads (Stage 8) and is configured then; «the worker takes a test job» — needs the enrolment above; the Stage 8 check «Pi workers take jobs from the VM» belongs to Stage 8.
 
 ## Running it (the order)
 ```bash
