@@ -113,6 +113,7 @@ case "\$1" in
   node) case "\$2" in ls) echo n1; echo n2 ;; inspect) if printf '%s ' "\$@" | grep -q 'Description.Hostname'; then [ "\$3" = n1 ] && echo ubuntu-red || echo ubuntu-white; else [ "\$3" = n2 ] && echo true; fi ;; update) ;; esac ;;
   network) exit 0 ;;
   service) exit 0 ;;
+  volume) case "\$2" in inspect) if [ -n "\${FAKE_NOVOL:-}" ] && [ ! -d "$T/vol" ]; then exit 1; fi; echo "$T/vol" ;; create) mkdir -p "$T/vol" ;; esac ;;
   exec) shift; [ "\$1" = -i ] && shift; shift
         stdin=""; [ -t 0 ] || stdin="\$(cat)"
         echo "psql-stdin: \$stdin" >> "$LOG"
@@ -127,8 +128,15 @@ cat > "$BIN/curl" <<'SH'
 case "$*" in *"-w"*) echo "${FAKE_LEADER_CODE:-200}" ;; *) [ -z "${FAKE_API_DOWN:-}" ] && echo '{"database":true}' || exit 22 ;; esac
 SH
 chmod +x "$BIN/docker" "$BIN/curl"
-mkdir -p "$T/bridge-pi"; printf '#!/usr/bin/env bash\necho "deploy.sh env: POSTGRES_HOST=$POSTGRES_HOST POSTGRES_REPLICAS=$POSTGRES_REPLICAS args=$*" >> "%s"\n' "$LOG" > "$T/bridge-pi/deploy.sh"; chmod +x "$T/bridge-pi/deploy.sh"
+mkdir -p "$T/bridge-pi"; printf '#!/usr/bin/env bash\necho "deploy.sh env: POSTGRES_HOST=$POSTGRES_HOST POSTGRES_REPLICAS=$POSTGRES_REPLICAS args=$*" >> "%s"\nif [ -e "%s/vol/v1.zip" ]; then echo "deploy.sh saw the VM files in the volume" >> "%s"; fi\n' "$LOG" "$T" "$LOG" > "$T/bridge-pi/deploy.sh"; chmod +x "$T/bridge-pi/deploy.sh"
 printf 'POSTGRES_PASSWORD=homepw123\nJWT_SECRET=x\n' > "$T/env"
+printf '#!/usr/bin/env bash\nexec "$@"\n' > "$BIN/sudo"; chmod +x "$BIN/sudo"
+# the uploaded files: «the volume» is $T/vol, white's copy $T/homecopy, the VM's copy $T/vmcopy (current/ + last-success)
+fresh_files() { rm -rf "$T/vol" "$T/homecopy" "$T/vmcopy"; mkdir -p "$T/vol" "$T/homecopy/chat" "$T/vmcopy/current/chat"
+  printf 'from-white' > "$T/homecopy/w1.zip"; printf 'from-white-chat' > "$T/homecopy/chat/w2.png"
+  printf 'from-vm' > "$T/vmcopy/current/v1.zip"; printf 'vm-chat' > "$T/vmcopy/current/chat/v2.png"; date +%s > "$T/vmcopy/last-success"; }
+fresh_files
+export UPLOADS_VOLUME=bridge_bridge_uploads HOME_COPY="$T/homecopy" VM_COPY="$T/vmcopy"
 R() { : > "$LOG"; rm -f "$T/promoted"; NODE_NAME=ubuntu-red BRIDGE_DIR="$T/bridge-pi" ENV_FILE="$T/env" MAX_WAIT_SECONDS=0 bash "$HERE/promote-pi-red.sh" "$@" > "$T/out" 2> "$T/err" < /dev/null; }
 R 7; code=$?
 [ "$code" = 0 ] && grep -q 'pg_promote' "$LOG" && grep -q "UPDATE site_leader SET epoch = 7, site = 'pi'" "$LOG" && grep -q 'WHERE id = 1 AND epoch < 7' "$LOG"; check "promote-pi-red: promotes, then writes epoch N+1 / site pi (only ever upwards)" $?
@@ -143,6 +151,21 @@ FAKE_REC=f R 7; [ "$?" = 0 ] && ! grep -q 'pg_promote' "$LOG" && grep -q 'alread
 FAKE_NEWTERM='3|pi' R 7; [ "$?" = 1 ] && grep -q "not epoch 7" "$T/err" && ! grep -q 'deploy.sh env' "$LOG"; check "promote-pi-red: a database whose term did not reach N+1 stops before the stack is deployed" $?
 R abc; [ "$?" = 2 ]; check "promote-pi-red: the epoch must be a whole number" $?
 BRIDGE_DIR="$T/nowhere" ENV_FILE="$T/env" bash "$HERE/promote-pi-red.sh" 7 > "$T/out" 2> "$T/err"; [ "$?" = 1 ] && grep -q 'prepare-red.sh' "$T/err"; check "promote-pi-red: no stack scripts: refused, says what to run" $?
+
+# ---- promote-pi-red.sh: the uploaded files (D8)
+fresh_files; R 7; code=$?
+[ "$code" = 0 ] && [ "$(cat "$T/vol/w1.zip")" = from-white ] && [ "$(cat "$T/vol/chat/w2.png")" = from-white-chat ] && [ "$(cat "$T/vol/v1.zip")" = from-vm ] && [ "$(cat "$T/vol/chat/v2.png")" = vm-chat ]; check "promote-pi-red uploads: an empty volume gets white's copy, then the VM's files are merged on top (chat/ included)" $?
+grep -q 'merged the VM.s copy (2 files added; the copy is 0 h old' "$T/out"; check "promote-pi-red uploads: says how many files the VM's copy added and how old it is" $?
+fresh_files; printf 'home-newer' > "$T/vol/v1.zip"; R 7; [ "$(cat "$T/vol/v1.zip")" = home-newer ]; check "promote-pi-red uploads: a file already in the volume is never overwritten by the VM's copy" $?
+fresh_files; printf 'keep-me' > "$T/vol/only-here.zip"; R 7; [ "$(cat "$T/vol/only-here.zip")" = keep-me ] && [ ! -e "$T/vol/w1.zip" ]; check "promote-pi-red uploads: a volume that already has files is not refilled from white's copy, and nothing in it is deleted" $?
+fresh_files; rm -rf "$T/vmcopy"; R 7; code=$?
+[ "$code" = 0 ] && [ -e "$T/vol/w1.zip" ] && grep -q 'WARNING: no copy of the VM.s uploaded files' "$T/out"; check "promote-pi-red uploads: no VM copy → a loud WARNING, white's copy still restored, the promote continues" $?
+fresh_files; echo $(( $(date +%s) - 40 * 3600 )) > "$T/vmcopy/last-success"; R 7; grep -q 'the copy is 40 h old' "$T/out" && [ -e "$T/vol/v1.zip" ]; check "promote-pi-red uploads: an old VM copy is still merged, with its age stated" $?
+fresh_files; rm "$T/vmcopy/last-success"; R 7; grep -q 'its age is unknown' "$T/out" && [ -e "$T/vol/v1.zip" ]; check "promote-pi-red uploads: a copy without a stamp is merged and said to be of unknown age" $?
+fresh_files; rm -rf "$T/vol"; FAKE_NOVOL=1 R 7; [ -d "$T/vol" ] && [ -e "$T/vol/v1.zip" ]; check "promote-pi-red uploads: a missing volume is created" $?
+fresh_files; echo 'STORAGE_DRIVER=s3' >> "$T/env"; R 7; grep -q 'STORAGE_DRIVER=s3' "$T/out" && [ -z "$(ls -A "$T/vol")" ]; check "promote-pi-red uploads: with the s3 driver nothing is copied (the files are in the bucket)" $?
+sed -i.bak '/^STORAGE_DRIVER=s3/d' "$T/env"; rm -f "$T/env.bak"
+fresh_files; R 7; grep -q 'deploy.sh saw the VM files in the volume' "$LOG"; check "promote-pi-red uploads: the files are in the volume BEFORE the stack starts (the backend never serves a row whose bytes are absent)" $?
 
 # ---- failback-vm.sh
 cat > "$BIN/ssh" <<'SH'
