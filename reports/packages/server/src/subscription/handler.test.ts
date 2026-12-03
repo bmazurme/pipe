@@ -546,16 +546,24 @@ describe('handlePushSubscriptionIssue', () => {
     expect(step).toBe('init');
   });
 
-  it('names a password in a URL by its address, not by «http***», so a line like ${TOKEN} can be recognised as a false alarm', async () => {
-    const { events } = await pushWith({}, 'git clone https://oauth2:${CI_JOB_TOKEN}@gitlab.example/g/r.git');
+  it('names a password in a URL by its address, not by «http***», so the person can find the line — and never prints the password', async () => {
+    const { events } = await pushWith({}, 'git clone https://oauth2:s3cr3tPassw0rd@gitlab.example/g/r.git');
 
     expect(String(aborted(events)?.data)).toMatch(/пароль в адресе \(https:\/\/oauth2:\*\*\*@\)/);
-    expect(JSON.stringify(events)).not.toContain('CI_JOB_TOKEN');
+    expect(JSON.stringify(events)).not.toContain('s3cr3tPassw0rd');
+  });
+
+  it('does not stop a parcel for a placeholder in a URL — «https://bot:***@host», ${VAR}, {{ var }}, <password> hold no secret', async () => {
+    const doc = ['curl https://deploy-bot:***@registry.example/', 'git clone https://oauth2:${CI_JOB_TOKEN}@gitlab.example/g/r.git', 'postgres://app:{{ db_password }}@db/app'].join('\n');
+    const { events, storageCalled } = await pushWith({}, doc);
+
+    expect(aborted(events)).toBeUndefined();
+    expect(storageCalled).toBe(true);
   });
 
   it('the push is only stopped, not forbidden: with the confirmation («Всё равно отправить») the same parcel goes', async () => {
-    const stopped = await pushWith({}, 'git clone https://oauth2:${CI_JOB_TOKEN}@gitlab.example/g/r.git');
-    const sent = await pushWith({}, 'git clone https://oauth2:${CI_JOB_TOKEN}@gitlab.example/g/r.git', { confirmLeaks: true });
+    const stopped = await pushWith({}, 'git clone https://oauth2:s3cr3tPassw0rd@gitlab.example/g/r.git');
+    const sent = await pushWith({}, 'git clone https://oauth2:s3cr3tPassw0rd@gitlab.example/g/r.git', { confirmLeaks: true });
 
     expect(String(aborted(stopped.events)?.data)).toMatch(/^leakScanStrict: found 1 key/);
     expect(stopped.storageCalled).toBe(false);

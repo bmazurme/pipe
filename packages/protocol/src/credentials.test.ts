@@ -69,11 +69,34 @@ describe('maskCredentials', () => {
 });
 
 describe('scanForCredentials: password in a URL', () => {
-  it('shows the address without the password, so the person can tell a variable from a value', () => {
-    const [hit] = scanForCredentials([{ source: 'ci.sh', content: 'git clone https://oauth2:${CI_JOB_TOKEN}@gitlab.example/g/r.git' }]);
+  it('shows the address without the password, so the person can tell where it is', () => {
+    const [hit] = scanForCredentials([{ source: 'ci.sh', content: 'git clone https://oauth2:glpat0123456789abcd@gitlab.example/g/r.git' }]);
 
     assert.deepEqual(hit, { source: 'ci.sh', line: 1, label: 'пароль в адресе', preview: 'https://oauth2:***@' });
-    assert.ok(!JSON.stringify(hit).includes('CI_JOB_TOKEN'));
+    assert.ok(!JSON.stringify(hit).includes('glpat0123'));
+  });
+
+  it('does not report a placeholder — a mask, a variable, a template slot, <password> — it holds no secret', () => {
+    const content = [
+      'curl https://deploy-bot:***@registry.example/v2/',
+      'git clone https://oauth2:${CI_JOB_TOKEN}@gitlab.example/g/r.git',
+      'DATABASE_URL=postgres://app:{{ db_password }}@db:5432/app',
+      'mysql://root:<password>@localhost/test',
+      'redis://cache:xxxxxx@redis:6379',
+      'https://u:$(cat /run/secrets/t)@host/',
+    ].join('\n');
+
+    assert.deepEqual(scanForCredentials([{ source: 'doc.md', content }]), []);
+    assert.deepEqual(findCredentials(content), []);
+    assert.equal(maskCredentials(content), content);
+  });
+
+  it('still reports a real password next to a placeholder, and still masks it', () => {
+    const content = 'a https://deploy-bot:***@h/ b https://deploy-bot:s3cr3tPass@h/';
+    const hits = scanForCredentials([{ source: 'doc.md', content }]);
+
+    assert.equal(hits.length, 1);
+    assert.equal(maskCredentials(content), 'a https://deploy-bot:***@h/ b [скрыто: пароль в адресе]h/');
   });
 });
 
