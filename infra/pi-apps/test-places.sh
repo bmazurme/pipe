@@ -129,12 +129,18 @@ mkfake() { # name
 #!/usr/bin/env bash
 echo "$1: docker \$*" >> "$LOG"
 case "\$1" in
-  ps) echo "cid-$1" ;;
+  ps) [ -n "\${FAKE_NO_API:-}" ] || echo "cid-$1" ;;
   service)
     case "\$2" in
       ls) [ -z "\${FAKE_NO_STACK:-}" ] && echo places_places-back ;;
       scale) echo "$1: scale \$3" >> "$T/order.log" ;;
+      inspect) if printf '%s ' "\$@" | grep -q 'ContainerSpec.Image'; then echo "registry/places-nest:abc@sha256:0123"; else printf 'NODE_ENV=production\nMINIO_ENDPOINT=x\nMINIO_PORT=1\nMINIO_ACCESS_KEY=a\nMINIO_SECRET_KEY=b\nJWT_SECRET=nope\n'; fi ;;
     esac ;;
+  run)
+    echo "$1: run \$*" >> "$T/order.log"; shift; envs=(); ef=""; while [ "\$1" != "" ]; do case "\$1" in --rm|-i) shift;; --network) shift 2;; --env-file) ef="\$2"; shift 2;; -e) envs+=("\$2"); shift 2;; --entrypoint) shift 2;; *) break;; esac; done
+    shift  # the image
+    [ -n "\$ef" ] && { cp "\$ef" "$T/run_envfile_seen"; while IFS= read -r l; do envs+=("\$l"); done < "\$ef"; }
+    env "\${envs[@]}" NODE_PATH="$T/mods" FAKE_STORE="$T/store_$1" node "\$@" ;;
   exec)
     shift; envs=(); while [ "\$1" != "" ]; do case "\$1" in -i) shift;; -e) envs+=("\$2"); shift 2;; cid-*|postgres) shift; break;; *) break;; esac; done
     case "\$1" in
@@ -161,6 +167,12 @@ PD export vmhost "$T/dump"; code=$?
 grep -q 'vm: docker exec postgres pg_dump -U postgres -Fc --no-owner --no-acl places' "$LOG"; check "export: pg_dump runs in the VM's postgres container, in the custom format, without owners" $?
 ! grep -q 'service\|scale\|rm \|delete' "$LOG"; check "export reads only: no service, scale or removal command was sent to the VM" $?
 rm -rf "$T/dump2"; FAKE_DUMP='not a dump' PD export vmhost "$T/dump2"; [ "$?" != 0 ] && [ ! -e "$T/dump2/places.dump" ] && ! ls "$T/dump2" 2>/dev/null | grep -q 'part'; check "export: output that is not a pg_dump archive is refused and leaves nothing behind" $?
+
+# the API on the VM is stopped (the real move stops it first so that nothing changes): the files are read by a throwaway container of the service's own image
+rm -f "$T/run_envfile_seen"; rm -rf "$T/dump4"; FAKE_NO_API=1 PD export vmhost "$T/dump4"; code=$?
+[ "$code" = 0 ] && tail -n 1 "$T/dump4/files.stream" | grep -q '"count":3' && cmp -s "$T/dump/files.stream" "$T/dump4/files.stream"; check "export with the API stopped: the same stream, read through a throwaway container of the service's image" $?
+grep -q 'vm: run run --rm' "$T/order.log" && grep -q -- '--network host' "$T/order.log" && grep -q 'registry/places-nest:abc ' "$T/order.log" && ! grep -q 'sha256' <(grep 'vm: run' "$T/order.log"); check "export with the API stopped: it runs the service's image by tag (the digest is dropped), on the host network (the store is on the VM)" $?
+grep -q '^MINIO_SECRET_KEY=b$' "$T/run_envfile_seen" && ! grep -q 'JWT_SECRET\|NODE_ENV' "$T/run_envfile_seen" && ! grep -q 'MINIO_SECRET_KEY=b' "$T/order.log"; check "export with the API stopped: only the MINIO_* settings are taken from the service, through an env file — never on a command line" $?
 
 # the VM drops the first connection of each step: the read-only export tries again, from the start, and still delivers a good result
 cp "$BIN/ssh" "$T/ssh_plain"; rm -f "$T/flaky_state"

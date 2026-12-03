@@ -30,11 +30,15 @@ vm_ssh() { local t="$1"; shift; # shellcheck disable=SC2086
 board_ssh() { local t="$1"; shift; # shellcheck disable=SC2086
   ssh "${SSH_BASE[@]}" $BOARD_SSH_OPTS "$t" "$@"; }
 # `docker exec` of the places-buckets.js in the API's container, whose name is looked up on the host: <docker> <name filter> <mode> [-i]
+# When no such container is running (the API was stopped so that nothing changes during the move), a throwaway container from the SERVICE's own image runs the same script with the
+# service's MINIO_* settings (read from the service spec through an env file, never on a command line); it starts node only, not the API: nothing is written anywhere but to stdout.
 js_exec() { # docker filter mode interactive
-  local docker="$1" filter="$2" mode="$3" i="${4:-}" b64
+  local docker="$1" filter="$2" mode="$3" i="${4:-}" b64 svc
   b64="$(base64 < "$HERE/places-buckets.js" | tr -d '\n')"
-  printf 'c=$(%s ps -q -f name=%s | head -1); [ -n "$c" ] || { echo "no running container %s" >&2; exit 1; }; %s exec %s -e PLACES_MODE=%s -e PLACES_RUN=1 "$c" node -e "eval(Buffer.from('"'"'%s'"'"','"'"'base64'"'"').toString())"' \
-    "$docker" "$filter" "$filter" "$docker" "$i" "$mode" "$b64"
+  svc="${filter%%.*}"
+  # shellcheck disable=SC2016
+  printf 'c=$(%s ps -q -f name=%s | head -1); code="eval(Buffer.from('"'"'%s'"'"','"'"'base64'"'"').toString())"; if [ -n "$c" ]; then %s exec %s -e PLACES_MODE=%s -e PLACES_RUN=1 "$c" node -e "$code"; else img=$(%s service inspect %s --format "{{.Spec.TaskTemplate.ContainerSpec.Image}}") || { echo "no running container %s and no service of that name" >&2; exit 1; }; ef=$(umask 077; mktemp); %s service inspect %s --format "{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}" | grep "^MINIO_" > "$ef"; %s run --rm %s --network host --env-file "$ef" -e PLACES_MODE=%s -e PLACES_RUN=1 --entrypoint node "${img%%@*}" -e "$code"; r=$?; rm -f "$ef"; exit $r; fi' \
+    "$docker" "$filter" "$b64" "$docker" "$i" "$mode" "$docker" "$svc" "$filter" "$docker" "$svc" "$docker" "$i" "$mode"
 }
 # the VM's sshd drops connections now and then (a banner timeout): a read-only step is simply tried again, from the start, into a fresh file
 retry() { # outfile command...

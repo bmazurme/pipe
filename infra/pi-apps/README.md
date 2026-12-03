@@ -2,7 +2,7 @@
 
 The cloud VM is layer 1 for **bridge** (CLOUD-FIRST-PLAN) and has about 600 MB free. Three small sites that live there do not need to — `galkina` (demo.ntlstl.dev),
 `places` front (place.ntlstl.dev) and `places` backend (core.ntlstl.dev) — so they move to the home boards (layer 2). This directory is the stack and the scripts for that move.
-**Status: the two static sites (stack `apps`) and the backend of places (stack `places`) run on white, checked on the LAN, and are NOT public yet** — Caddy knows the three names but its blocks are switched off (`APPS_MODE`, below) and DNS still points at the VM. The backend runs on a **rehearsal copy** of the VM's data (taken 2026-12-03); the real move repeats the same two commands after the VM's API has been stopped.
+**Status: MOVED on 2026-12-03.** `demo.ntlstl.dev`, `place.ntlstl.dev` and `core.ntlstl.dev` are served from white (Caddy `APPS_MODE=apps_on`, certificates from Let's Encrypt, DNS → 89.207.218.46); the VM keeps its stopped/idle copies for a week as a way back (see «How the move went»).
 
 | | |
 |---|---|
@@ -63,9 +63,14 @@ Rollback: `deploy-apps.sh down` (the network and the images stay). Nothing outsi
 **Rehearsal 2026-12-03 (real data, nothing public):** 7 tables, 5 buckets, 185 objects (21 363 694 bytes) — `compare` says *equal*; through the Pi's API `GET /cards/page/1` is byte-identical to the VM's, and a cover, an avatar and the full file
 come back with the same checksum (and 30–60 times faster than the VM at that moment: 0.03 s vs 0.46 s). The API uses 89 MiB. **Nothing was changed on the VM** (a dump and a read of the files only).
 
-**The real move** (after the owner says so; the order matters): 1. stop the API on the VM (`docker service scale places_backend=0`) so nothing changes; 2. `export` + `import` + `compare` again; 3. put the VM's secrets in `places.env` and `deploy-places.sh up`;
-4. DNS for `core` (and `demo`, `place`) → the home address (`infra/dns/flip.sh`; ≈5 min at reg.ru + the 10 min TTL); 5. `APPS_MODE=apps_on` (below) once the names answer here; 6. watch `docker service logs bridge_caddy` for the certificates, then the sites;
-7. keep the VM's copies for a week (`scale 0`, not removed), then free their memory. Rollback before step 7 = the DNS records back and `scale places_backend=1` on the VM (anything written on the Pi in between is not on the VM).
+**How the move went (2026-12-03)** — the order, with the time it took:
+1. `demo` and `place` first (static, no data): zone saved, `regru.sh set-a demo|place 89.207.218.46`, `wait` until ns1 and ns2 show it (**≈1.5 min** this time, 5 min at worst); then `APPS_MODE=apps_on` (stored in `~/.pipe/bridge.env`, applied with `docker service update --env-add … bridge_caddy`, **not** a full `deploy.sh`, which would also roll the bridge images to whatever `stable` is) → certificates in seconds. No downtime: until the TTL expired visitors were served by the VM.
+2. The VM's `JWT_SECRET`, `REFRESH_JWT_SECRET` and Yandex id/secret went into `places.env` straight from the VM through two ssh pipes (never shown), then `deploy-places.sh up`.
+3. `core`: the API stopped on the VM (`docker service scale places_backend=0`) → `export` + `import` + `compare` again (**equal**: 7 tables, 5 buckets, 185 objects) → zone saved, `set-a core` → ns1/ns2 → `docker service update --force bridge_caddy` (so that Caddy retries the certificate it had failed to get while the name still pointed at the VM) → HTTPS answers. `core` was down for **≈10 minutes** (from the API stop to the certificate).
+4. Checked: `GET /cards/page/1` (858 bytes, the same), a cover (82 852 bytes), CORS for `https://place.ntlstl.dev`, the Yandex sign-in redirect (`/oauth/yandex` → oauth.yandex.ru with the right `redirect_uri`), bridge itself untouched (200 on bridge, api.bridge, `/health`).
+- **`export` with the API stopped:** the files are read through the API's container, which is gone once the service is scaled to 0 — so `export` then runs a throwaway container of the service's own image (tag, host network, only the `MINIO_*` settings taken from the service spec through an env file), starting node only, not the API.
+- **Way back** (until the VM's copies are removed): the three A records back to 89.169.132.49 (`regru.sh set-a`), `scale places_backend=1` on the VM — anything written on the Pi in between is not on the VM. The zone as it was before each step is in `~/.local/state/pipe-dns/zone-before-*.json` on white.
+- **Left to do:** after a quiet week free the VM's memory (`galkina_frontend`, `places_frontend`, `places_backend`, their images; the shared Postgres still holds the old `places` database — drop it only after the Pi's backups have been seen to run for a few days).
 
 ### Backup of the database
 The same `infra/backup/backup.sh` that protects bridge's database, as a second instance (installed 2026-12-03): dump → checked (readable, has table data, not suspiciously smaller than the last one) → encrypted with the **same age key** → checksum → atomic swap of `latest`; a bad dump never replaces a good one.
