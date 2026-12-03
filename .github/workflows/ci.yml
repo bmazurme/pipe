@@ -186,6 +186,7 @@ jobs:
       - run: bash infra/yc-relay/test.sh
       - run: bash infra/dns/test.sh
       - run: bash infra/pi-apps/test.sh
+      - run: bash infra/pi-apps/test-places.sh
       - run: node scripts/incident-summary.mjs --check
       # S9: one xray pin in both Dockerfiles, and the configs both builders emit are accepted by exactly that image (exit 2 = no docker on this runner)
       - run: node --no-warnings scripts/xray-config-check.mjs || [ $? -eq 2 ]

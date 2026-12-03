@@ -1,0 +1,132 @@
+# The backend of places (core.ntlstl.dev) on the home boards: stack `places` — the API (NestJS), its own Postgres, and a stand-in for Loki. It used to run on the cloud
+# VM next to the shared Postgres and MinIO. The static sites are the other stack (`apps`, apps-pi.yml); Caddy reaches `places-back` over the same shared network.
+#
+# Where the data lives:
+#   database  — `places-db`, a Postgres of its own with a local volume on the primary board. Not replicated: after a failover to red it starts empty until it is restored
+#               from a backup (the owner's decision for notes/places: backups and a manual restore). `places-data.sh` is the dump/restore.
+#   files     — the covers, slides and avatars are in the Garage cluster (bucket places-*, infra/pi-apps/places-garage.sh), which is replicated over the boards and follows
+#               the floating address, so they survive a failover. The app's own MinIO client talks to it (S3 on :3900); the five bucket names it uses are local aliases of one key.
+#   logs      — the app ships its log to a Loki; there is none on the boards, and without an answer winston-loki keeps every batch in memory. `places-loki` answers 204 to a push
+#               and drops it (an nginx, 5 MB). Real logs are on the container's stdout.
+#
+# Images: the API is built for arm64 from the places repository (plus patches/places-minio-region.patch) and loaded onto the boards (push-images.sh), like the sites. Secrets come from ~/.pipe/places.env (deploy-places.sh).
+version: '3.8'
+
+services:
+  places-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: places
+      POSTGRES_PASSWORD: ${PLACES_POSTGRES_PASSWORD:?PLACES_POSTGRES_PASSWORD is required}
+      POSTGRES_DB: places
+    volumes:
+      - places_pgdata:/var/lib/postgresql/data
+    networks: [internal]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U places -d places']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: '3' }
+    deploy:
+      replicas: 1
+      placement:
+        constraints: [node.labels.bridge-primary == true]
+      restart_policy:
+        condition: any
+        delay: 5s
+      resources:
+        limits: { cpus: '0.50', memory: 256M }
+
+  places-loki:
+    image: nginx:alpine
+    # a push (POST /loki/api/v1/push) is answered 204 and dropped
+    command:
+      - sh
+      - -c
+      - |
+        printf 'server { listen 3100; location / { return 204; } }\n' > /etc/nginx/conf.d/default.conf
+        exec nginx -g 'daemon off;'
+    networks: [internal]
+    logging:
+      driver: json-file
+      options: { max-size: 1m, max-file: '2' }
+    deploy:
+      replicas: 1
+      placement:
+        constraints: [node.labels.bridge-primary == true]
+      restart_policy:
+        condition: any
+        delay: 5s
+      resources:
+        limits: { cpus: '0.10', memory: 32M }
+
+  places-back:
+    image: ${PLACES_BACK_IMAGE:-localhost/pipe-apps/places-nest:33b1114r-arm64}
+    networks: [internal, apps-net]
+    environment:
+      NODE_ENV: production
+      POSTGRES_HOST: places-db
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: places
+      POSTGRES_PASSWORD: ${PLACES_POSTGRES_PASSWORD:?PLACES_POSTGRES_PASSWORD is required}
+      POSTGRES_DB: places
+      JWT_SECRET: ${PLACES_JWT_SECRET:?PLACES_JWT_SECRET is required}
+      REFRESH_JWT_SECRET: ${PLACES_REFRESH_JWT_SECRET:?PLACES_REFRESH_JWT_SECRET is required}
+      # the app does not start without a Yandex client id (OAuth2Strategy throws), so these two are required; for a rehearsal any placeholder will do
+      CLIENT_YANDEX_ID: ${PLACES_YANDEX_ID:?PLACES_YANDEX_ID is required}
+      CLIENT_YANDEX_SECRET: ${PLACES_YANDEX_SECRET:?PLACES_YANDEX_SECRET is required}
+      CLIENT_YANDEX_REDIRECT: ${PLACES_YANDEX_REDIRECT:-https://core.ntlstl.dev/oauth/yandex/redirect}
+      TARGET_URL: ${PLACES_TARGET_URL:-https://place.ntlstl.dev}
+      # the app's MinIO client, pointed at Garage (path-style, plain http inside the LAN)
+      MINIO_ENDPOINT: ${PLACES_S3_HOST:-192.168.50.10}
+      MINIO_PORT: ${PLACES_S3_PORT:-3900}
+      # Garage's region; the patch in patches/places-minio-region.patch makes the app's client use it (its default, us-east-1, is refused)
+      MINIO_REGION: garage
+      MINIO_ACCESS_KEY: ${PLACES_S3_KEY_ID:?PLACES_S3_KEY_ID is required}
+      MINIO_SECRET_KEY: ${PLACES_S3_SECRET:?PLACES_S3_SECRET is required}
+      LOKI_HOST: http://places-loki:3100
+    ports:
+      # LAN-only check, before Caddy is told about it: curl http://<board>:3007/
+      - target: 3000
+        published: 3007
+        protocol: tcp
+        mode: ingress
+    # the app writes daily log files under /app/logs; keep them off the disk (the same lines go to stdout)
+    tmpfs:
+      - /app/logs:size=64m
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O- http://127.0.0.1:3000/ >/dev/null || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: '3' }
+    deploy:
+      replicas: 1
+      placement:
+        constraints: [node.labels.bridge-primary == true]
+      update_config:
+        order: start-first
+        failure_action: rollback
+        monitor: 30s
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+      resources:
+        limits: { cpus: '0.75', memory: 384M }
+
+networks:
+  internal:
+    driver: overlay
+  # shared with Caddy (stack `bridge`) and the stack `apps`; deploy-places.sh creates it when it is missing
+  apps-net:
+    external: true
+
+volumes:
+  places_pgdata:
