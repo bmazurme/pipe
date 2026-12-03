@@ -32,7 +32,12 @@ die() { echo "$*" >&2; exit 1; }
 vm_ssh() { # shellcheck disable=SC2086
   ssh "${SSH_BASE[@]}" $VM_SSH_OPTS "$VM" "$@"; }
 # retried only when SSH ITSELF failed (exit 255: the VM's sshd drops connections now and then) — a remote command that ran and failed is not run a second time
-vm_retry() { local n rc; for n in 1 2 3 4; do vm_ssh "$@" && return 0; rc=$?; [ "$rc" = 255 ] || return "$rc"; [ "$n" = 4 ] || { echo "vm: attempt $n failed — again in ${RETRY_PAUSE}s" >&2; sleep "$RETRY_PAUSE"; }; done; return 255; }
+vm_retry() { # the input (a heredoc, a file) is read ONCE and given to every attempt: a retry with an empty stdin would make «bash -s» run nothing and report success, or «tee» write an empty file
+  local n rc in; in="$(mktemp)"
+  if [ -t 0 ]; then : > "$in"; else cat > "$in"; fi
+  for n in 1 2 3 4; do vm_ssh "$@" < "$in" && { rm -f "$in"; return 0; }; rc=$?; [ "$rc" = 255 ] || { rm -f "$in"; return "$rc"; }; [ "$n" = 4 ] || { echo "vm: attempt $n failed — again in ${RETRY_PAUSE}s" >&2; sleep "$RETRY_PAUSE"; }; done
+  rm -f "$in"; return 255
+}
 white_ssh() { # shellcheck disable=SC2086
   ssh "${SSH_BASE[@]}" $WHITE_SSH_OPTS "$WHITE" "$@"; }
 
@@ -92,7 +97,8 @@ case "$body" in *'"site":"vm"'*'"leader":false'*HTTP503*|*'"site":"vm"'*'"supers
 h="$(curl -sk -D - -o /dev/null --resolve api.bridge.ntlstl.dev:443:127.0.0.1 https://api.bridge.ntlstl.dev/api/v1/health)"
 echo "$h" | head -1 | grep -q ' 200' && echo "$h" | grep -qi '^x-pipe-site: vm' && ok "through the VM's nginx (--resolve, -k: the old certificate has expired): 200 and X-Pipe-Site: vm" || bad "nginx path to the API: $(echo "$h" | head -1)"
 [ "$(curl -sk -o /dev/null -w '%{http_code}' --resolve bridge.ntlstl.dev:443:127.0.0.1 https://bridge.ntlstl.dev/)" = 200 ] && ok "through nginx: the frontend 200" || bad "nginx path to the frontend"
-logs="$(sudo docker service logs bridge_backend --tail 300 2>&1)"
+# the container's own log, not `docker service logs`: the service view reaches into every old task and, after a few redeploys, was seen to hang until the connection was dropped
+logs="$(sudo docker logs --tail 300 "$(sudo docker ps -q --filter name=bridge_backend | head -1)" 2>&1)"
 echo "$logs" | grep -qi 'replaced\|superseded' && ok "the backend logged that it was replaced (fenced)" || bad "no «replaced» line in the backend log"
 echo "$logs" | grep -qiE 'getUpdates|telegram.*poll(ing)? (started|running)' && bad "the backend polls Telegram" || ok "no Telegram polling in the log"
 sudo docker service ls --format '{{.Name}} {{.Replicas}}' | grep '^bridge_' | sed 's/^/     /'

@@ -154,6 +154,23 @@ C replica; code=$?
 C bogus; [ "$?" = 2 ]; check "cloud-pg: no/unknown command is usage, exit 2" $?
 C load --bogus; [ "$?" = 1 ] && grep -q 'usage' "$T/err"; check "cloud-pg load: an unknown flag is refused" $?
 
+# ---- a retried ssh gets the SAME stdin again (the first real refresh ran «bash -s» with an empty stdin on the retry — nothing ran, and it reported success)
+cp "$BIN/ssh" "$BIN/ssh.keep"
+cat > "$BIN/ssh" <<'SH'
+#!/usr/bin/env bash
+k=$(( $(cat "$RT/count" 2>/dev/null || echo 0) + 1 )); echo "$k" > "$RT/count"; cat > "$RT/in.$k"; echo "ssh call $k: ${*: -1}" | cut -c1-120 >> "$LOG"
+[ "$k" = 1 ] && { echo "Connection closed by remote host." >&2; exit 255; }
+exit 0
+SH
+chmod +x "$BIN/ssh"; export RT="$T/rt"
+rt_reset() { rm -rf "$RT"; mkdir -p "$RT"; : > "$LOG"; }
+rt_reset; RETRY_PAUSE=0 bash "$HERE/cloud-pg.sh" primary > "$T/out" 2> "$T/err" < /dev/null
+[ -s "$RT/in.1" ] && cmp -s "$RT/in.1" "$HERE/bridge-pg.sh" && cmp -s "$RT/in.2" "$HERE/bridge-pg.sh"; check "cloud-pg: after a dropped connection the retry gets the whole script on stdin again (not an empty file written to the VM)" $?
+rt_reset; RETRY_PAUSE=0 bash "$HERE/cloud-stack.sh" verify > "$T/out" 2> "$T/err" < /dev/null
+[ -s "$RT/in.1" ] && grep -q 'health' "$RT/in.1" && cmp -s "$RT/in.1" "$RT/in.2"; check "cloud-stack verify: the retry runs the same checks (a heredoc is not consumed by the first attempt)" $?
+! grep -q 'docker service logs bridge_backend' "$RT/in.1"; check "cloud-stack verify: reads the backend container's own log, not «docker service logs» (which hung after several redeploys)" $?
+cp "$BIN/ssh.keep" "$BIN/ssh"
+
 # ---- own-term in bridge-pg.sh (fake docker from the bridge-pg section is replaced below, so redefine a small one)
 cat > "$BIN/docker" <<SH
 #!/usr/bin/env bash
