@@ -56,6 +56,12 @@ reset; S to-vm; ! grep -E 'bmazur@vm' "$LOG" | grep -vq '\-i /k/vm' && ! grep -E
 reset; S to-vm; ! grep -q 'rm -rf /\*\|--delete' "$LOG" && ! grep -q 'rsync -a --delete' "$HERE/uploads-sync.sh"; check "nothing in the transfer deletes (no --delete anywhere)" $?
 reset; S to-vm; [ -z "$(ls -d /var/tmp/uploads-sync.* 2>/dev/null)" ]; check "to-vm: the staging directory is removed afterwards" $?
 
+# ---- to-white (the way back)
+reset; printf 'vm-file' > "$V/vvvv5555.zip"; mkdir -p "$V/chat"; printf 'vm-chat' > "$V/chat/wwww6666.png"; S to-white; code=$?
+[ "$code" = 0 ] && same "$V/vvvv5555.zip" "$W/vvvv5555.zip" && same "$V/chat/wwww6666.png" "$W/chat/wwww6666.png" && [ -f "$W/aaaa1111.zip" ] && grep -q 'verified: all 2 source files' "$T/out"; check "to-white: the VM's files arrive in white's volume (a merge: white's own stay), verified" $?
+reset; printf 'newer-on-white' > "$V/aaaa1111.zip"; S to-white; [ "$(cat "$W/aaaa1111.zip")" = parcel-one ]; check "to-white: a file already at white is not overwritten" $?
+reset; rm -rf "$V"; mkdir -p "$V"; S to-white; [ "$?" = 1 ] && grep -q 'nothing to copy' "$T/err"; check "to-white: an empty VM volume is refused, not treated as «copied»" $?
+
 # ---- from-vm
 reset; printf 'vm-file' > "$V/vvvv5555.zip"; mkdir -p "$V/chat"; printf 'vm-chat' > "$V/chat/wwww6666.png"; S from-vm; code=$?
 [ "$code" = 0 ] && same "$V/vvvv5555.zip" "$RV/current/vvvv5555.zip" && same "$V/chat/wwww6666.png" "$RV/current/chat/wwww6666.png" && [ -s "$RV/last-success" ]; check "from-vm: the VM's files land in red's VM copy and the copy is stamped" $?

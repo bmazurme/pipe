@@ -4,6 +4,7 @@
 #
 #   uploads-sync.sh status     # files and bytes in white's volume, the VM's volume, red's two copies — nothing is changed
 #   uploads-sync.sh to-vm      # white → the VM's volume.  Stage 8 (and any time before it, to pre-seed: it is a merge, run it again at T-0)
+#   uploads-sync.sh to-white   # the VM's volume → white's volume. The way back (switch-to-pi.sh): a merge like to-vm, run with the VM's backend stopped
 #   uploads-sync.sh from-vm    # the VM's volume → red's «VM copy» (/srv/uploads-mirror-vm/current): what promote-pi-red.sh merges back
 #                              #   into the home volume. The daily timer (vm-uploads-pull-install.sh) does this by itself; this is the by-hand twin
 #
@@ -86,9 +87,10 @@ case "${1:-}" in
       if [ -n "$t" ]; then printf '%-28s %s\n' "  $(basename "$d") last copy" "$(( ( $(date +%s) - t ) / 3600 )) h ago"; fi
     done;;
   to-vm) copy "$WHITE" "$WHITE_UPLOADS" "$VM" "$VM_UPLOADS";;
+  to-white) copy "$VM" "$VM_UPLOADS" "$WHITE" "$WHITE_UPLOADS";;
   from-vm)
     copy "$VM" "$VM_UPLOADS" "$RED" "$RED_VM_COPY/current"
     host_ssh "$RED" "date +%s | sudo tee '$RED_VM_COPY/last-success' >/dev/null"
     say "red's copy of the VM's files is stamped now";;
-  *) sed -n '3,10p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2;;
+  *) sed -n '3,11p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2;;
 esac

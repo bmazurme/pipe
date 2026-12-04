@@ -27,7 +27,7 @@
 # would keep dumping the stale database. When it is ready, the backup chain is pointed at the VM right after DNS.
 #
 # Not done by this script (the final report repeats it): VPN whitelists for the VM address (the bridge's own tunnel carries Telegram), the promo landing volume, a lag tile and alerts for the new
-# direction, the planned way back, and the old home replica on red. One ssh session per step; a step that fails is reported, never repeated by this script.
+# direction and the old home replica on red. The planned way back is switch-to-pi.sh. One ssh session per step; a step that fails is reported, never repeated by this script.
 #
 # Environment: WHITE (pi@192.168.50.11), RED (pi@192.168.50.12), VM (bmazur@89.169.132.49), VM_SSH_OPTS («-i ~/.ssh/pipe_cloud_vm»), PUBLIC_URL, API_HOST, APP_HOST, LIB (/usr/local/lib/pipe-bridge-cloud),
 #              MAX_LAG_BYTES, PUBLIC_WAIT_SECONDS (900), LEADER_WAIT_SECONDS (120), REFRESH_VM_DB, UPLOADS_SYNC, CLOUD_PG (paths of the helpers; tests replace them).
@@ -323,4 +323,4 @@ if [ "$LEADER_BACKUP" = yes ]; then say "  2. Backups: the VM dumps its (live) d
 else say "  2. Backups: white's 03:00 dump now dumps a STALE database and the leader's dump is NOT set up — only the replica on red protects the data until cloud-backup.sh install/red-install/authorize + follow vm are done."; fi
 say "  3. red follows the VM (stack bridgevm). Its old replica of white (bridgesb) is stale: stop it and its lag alerts."
 say "  4. The promo landing volume (landing_site) is not on the VM; the lag tile and Telegram alerts for this direction are not built."
-say "  5. Do NOT remove the leader-site label from white while the VM leads. Going back is a switch the other way (higher epoch) — not written yet."
+say "  5. Do NOT remove the leader-site label from white while the VM leads. Going back is a switch the other way (higher epoch): infra/failover/switch-to-pi.sh check / switch (it removes the label itself)."
