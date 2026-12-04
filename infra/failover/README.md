@@ -104,6 +104,27 @@ The home leads, the VM is a fenced standby (`bridge-cloud`); this makes the VM t
 
 **Not done by the script** (it repeats this at the end): the VPN whitelists for the VM's address (the bridge's tunnel needs them for Telegram — check the bot answers `/status`), the promo landing volume, a lag tile and alerts for the new direction, the planned way back, red's old replica of white (`bridgesb`). Tested against fakes (`test-switch.sh`, 66 checks: every refusal, the order, every automatic rollback, the secrets carried and not printed); **never run for real** — `check` against the live hosts is the first step.
 
+## The planned way back (VM → home): `switch-to-pi.sh`
+```bash
+infra/failover/switch-to-pi.sh check     # every precondition and the plan; changes nothing
+infra/failover/switch-to-pi.sh switch    # asks you to type SWITCH-TO-PI
+infra/failover/switch-to-pi.sh abort     # undo a half-done switch while the record still names the VM
+```
+For a VM that is **alive and leading** (the state `switch-to-vm.sh` leaves); a dead VM is `promote-pi.sh`, a VM that comes back after that is `failback-vm.sh`. The mirror of the switch to the VM — the old leader stops before the new one may write, and no traffic moves until the new leader has been seen working on its own address:
+0. **prepare** (the live site is not touched): `bridge-pg.sh` is put on white, white pulls the VM's exact images.
+1. **the VM stops writing** — its backend is scaled to 0 (its autodeploy does nothing while the backend is wanted at 0). Its database term is *not* touched before DNS, so putting it back is only «scale the backend up».
+2. **final data** — a dump of the quiet VM database is restored into a staged `ntlstl-db_new` on white and swapped in (`bridge-pg.sh refresh-load`/`refresh-swap`, run against white's `bridge_postgres` container). **White's own previous database is kept** as `ntlstl-db_prev_<time>` (the plan: do not drop it for 7 days); the swap reaches red through the WAL, so red is white's replica again without a rebuild. The row counts of **every table** on both sides must be equal, else it is a failure. The uploaded files follow (`uploads-sync.sh to-white`, a merge).
+3. **white is made ready** — its database term becomes `N / pi` (N = the highest epoch seen + 1) and its backend/frontend services are set to the **VM's exact images** (the data carries the VM's migrations; an older home image must never meet it).
+4. **white leads** — the `leader-site` label comes off the node (its `deploy.sh`/autodeploy act again), the backend is scaled up and must answer health 200 / leader 200 on its own port; then, **from your machine, over the real certificate, `--resolve`d to the home's public address**, the API and the frontend must answer 200 from the home.
+5. **DNS** on white: `flip.sh pi --epoch N --apply` (the record first, then the addresses), then the public name must answer from the home.
+6. **the VM becomes the fenced standby it was** — term `0 / vm`, `TELEGRAM_POLLING` off, the stack redeployed, the backend must answer leader **503**; otherwise it is scaled to 0 (a stopped backend is always safe). The backup chain follows white again (white dumps now, red's canonical copy is pointed at white) if it followed the VM.
+
+**The point of return is before step 5.** A failure in steps 1–4 puts everything back by itself: white is labelled `leader-site=vm` and its backend stopped again, the VM's backend returns to the replica count it had. A failure at step 0 changes nothing at all. After the record is written there is no automatic way back — going back is `switch-to-vm.sh` with a higher epoch. A failure of step 6 or of the backup follow is reported with the exact command; DNS has already moved.
+
+**It refuses** unless: ssh answers on all three hosts; the record at **both** name servers says `site=vm` with the epoch the VM's database holds; the public name is answered by the VM and its backend reports leader; white's backend is at 0 and its node carries `leader-site=vm`; white's postgres runs and is a primary; the VM's images are pinned by digest; white has its secrets file and `flip.sh`, and `flip.sh` accepts the new epoch. A white database with no streaming replica is a warning, not a refusal. It shares the lock of `switch-to-vm.sh`.
+
+**Afterwards:** the VM's database is a copy as of the switch — run `infra/bridge-cloud/refresh-vm-db.sh` before the next `switch-to-vm.sh`; drop white's kept previous database after the week. Tests: `test-switch-pi.sh` (66 checks, fake ssh) and `test-way-back-pg.sh` (the data path on two real Postgres containers: dump → staged load → swap → counts → term; skipped without docker).
+
 ## Rehearsal checklist (needs a window of about an hour; white switched off)
 
 Before (white up, evening or weekend, nobody mid-task):
