@@ -13,6 +13,7 @@ function setup(
     subjects?: string[];
     githubFails?: boolean;
     githubReady?: boolean;
+    ownSite?: string;
   } = {},
 ) {
   const saved: object[] = [];
@@ -42,6 +43,9 @@ function setup(
     github as never,
     notifier as never,
     control as never,
+    (over.ownSite === undefined
+      ? undefined
+      : { site: () => over.ownSite }) as never,
   );
 
   return { service, records, runs, github, notifier, control, saved };
@@ -67,6 +71,7 @@ describe('LoopDeployService.record', () => {
       sha: SHA,
       previousSha: PREV,
       result: 'deployed',
+      site: 'pi',
       prNumbers: [41, 42],
     });
     expect(control.pause).not.toHaveBeenCalled();
@@ -157,6 +162,79 @@ describe('LoopDeployService.record', () => {
   });
 });
 
+describe('LoopDeployService.record — the site of a release', () => {
+  it('stores the site the board named, and looks for a duplicate within that site only', async () => {
+    const { service, records, saved } = setup();
+
+    await service.record({ result: 'deployed', sha: SHA, site: 'vm' });
+
+    expect(records.findOne).toHaveBeenCalledWith({
+      where: { sha: SHA, result: 'deployed', site: 'vm' },
+    });
+    expect(saved[0]).toMatchObject({ site: 'vm' });
+  });
+
+  it('a report without a site is the home boards (pi)', async () => {
+    const { service, records } = setup();
+
+    await service.record({ result: 'deployed', sha: SHA });
+
+    expect(records.findOne).toHaveBeenCalledWith({
+      where: { sha: SHA, result: 'deployed', site: 'pi' },
+    });
+  });
+
+  it('a failure on the site this bridge runs on pauses the automation, as before', async () => {
+    const { service, control } = setup({ ownSite: 'vm' });
+
+    const outcome = await service.record({
+      result: 'rolled_back',
+      sha: SHA,
+      site: 'vm',
+    });
+
+    expect(outcome.paused).toBe(true);
+    expect(control.pause).toHaveBeenCalledWith(
+      'версия 9781a0d (#41, #42) на площадке vm откатилась',
+      'deploy',
+    );
+  });
+
+  it('a failure on another site is recorded and told to the owner, but does not pause', async () => {
+    const { service, control, notifier, saved } = setup({ ownSite: 'pi' });
+
+    const outcome = await service.record({
+      result: 'failed',
+      sha: SHA,
+      site: 'vm',
+    });
+
+    expect(outcome).toEqual({
+      prNumbers: [41, 42],
+      paused: false,
+      duplicate: false,
+    });
+    expect(saved[0]).toMatchObject({ result: 'failed', site: 'vm' });
+    expect(control.pause).not.toHaveBeenCalled();
+    expect(notifier.send).toHaveBeenCalledWith(
+      expect.stringContaining('на площадке vm'),
+      { urgent: true },
+    );
+    expect(notifier.send).toHaveBeenCalledWith(
+      expect.stringContaining('не остановлена'),
+      { urgent: true },
+    );
+  });
+
+  it('a bridge with no SITE_ID cannot tell sites apart, so any failure pauses', async () => {
+    const { service, control } = setup({ ownSite: 'single' });
+
+    await service.record({ result: 'failed', sha: SHA, site: 'vm' });
+
+    expect(control.pause).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('DeployReportDto', () => {
   const check = (body: object) =>
     validate(plainToInstance(DeployReportDto, body));
@@ -166,6 +244,19 @@ describe('DeployReportDto', () => {
       expect(
         await check({ result, sha: SHA, previousSha: 'c823ea5' }),
       ).toHaveLength(0);
+    }
+  });
+
+  it('accepts a site in the SITE_ID shape and rejects anything else', async () => {
+    expect(
+      await check({ result: 'failed', sha: SHA, site: 'vm' }),
+    ).toHaveLength(0);
+    for (const site of ['VM', '', 'vm one', 'a'.repeat(17), '1vm']) {
+      expect(
+        (await check({ result: 'failed', sha: SHA, site })).map(
+          (e) => e.property,
+        ),
+      ).toEqual(['site']);
     }
   });
 

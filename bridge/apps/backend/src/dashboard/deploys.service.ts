@@ -11,6 +11,8 @@ export interface DeployView {
   sha: string;
   previousSha: string | null;
   result: DeployResult;
+  /** Which site ran it: `pi` (the home boards) or `vm` (the cloud). */
+  site: string;
   detail: string | null;
   prNumbers: number[];
   at: string;
@@ -37,6 +39,7 @@ export class DeploysService {
       sha: row.sha,
       previousSha: row.previousSha,
       result: row.result,
+      site: row.site,
       detail: row.detail,
       prNumbers: row.prNumbers,
       at: row.createdAt.toISOString(),

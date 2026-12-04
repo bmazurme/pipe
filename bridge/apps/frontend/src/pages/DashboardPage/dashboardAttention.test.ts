@@ -10,7 +10,7 @@ const nas = (status: DashboardNas['status'], reasons: string[] = []): DashboardN
 const cloud = (status: DashboardCloud['status'], reasons: string[] = []): DashboardCloud => ({ host: 'yc-vm', reportedAt: '2026-11-11T12:00:00Z', status, reasons, data: { uptimeSec: 1, cpus: 2, load5: 0.1, memory: { totalMb: 1, availableMb: 1, swapTotalMb: 1, swapUsedMb: 0 }, disk: { totalBytes: 1, usedBytes: 1 }, services: [], probes: [] } });
 const ups = (status: DashboardUps['status'], reasons: string[] = []): DashboardUps => ({ host: 'ubuntu-blue', reportedAt: '2026-11-02T12:00:00Z', status, reasons, onBattery: status === 'bad', data: { status: 'OL CHRG', chargePct: 100 } });
 const router = (status: DashboardRouter['status'], reasons: string[] = []): DashboardRouter => ({ host: 'asus', reportedAt: '2026-11-03T12:00:00Z', status, reasons, data: { reachable: true, sshOk: true }, reboot: null });
-const deploy = (result: DashboardDeploy['result'], prNumbers: number[] = []): DashboardDeploy => ({ sha: '9781a0d'.padEnd(40, 'a'), previousSha: null, result, detail: null, prNumbers, at: '2026-10-30T12:00:00Z' });
+const deploy = (result: DashboardDeploy['result'], prNumbers: number[] = []): DashboardDeploy => ({ sha: '9781a0d'.padEnd(40, 'a'), previousSha: null, result, site: 'pi', detail: null, prNumbers, at: '2026-10-30T12:00:00Z' });
 
 const drill = (status: DashboardRestoreDrill['status'], reasons: string[] = []): DashboardRestoreDrill => ({ status, reasons, lastAt: null, lastOkAt: null, backupAgeHours: null, restoreSeconds: null, nextDueAt: null, counts: {}, recent: [] });
 

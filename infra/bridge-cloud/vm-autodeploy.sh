@@ -16,7 +16,7 @@
 #     makes the VM claim leadership is a failure, rolled back, never «deployed»;
 #   - it does nothing while `bridge_backend` is wanted at 0 replicas (the VM was fenced or is following the home after a failback) and when there is no stack yet (cloud-stack.sh deploys the first one);
 #   - the worker container (`pipe-worker-vm`) is NOT touched: replacing it would kill a running job; `UPDATE=1 worker-vm.sh start` is the deliberate way, and the drift below shows it is due;
-#   - it does NOT report to bridge's «Releases» tile: that endpoint has no notion of a site, a rolled-back report PAUSES the whole automation, and a failure of a standby must not do that. What the owner sees instead
+#   - it does NOT report to bridge's «Releases» tile yet (the endpoint now takes a `site` and pauses the automation only for the site the receiving bridge runs on, so a standby's failure would not pause it; the VM does not send reports and has no key for it). What the owner sees instead
 #     is the «Облако (VM)» tile (infra/cloudagent): the running commit (VERSION_FILE) and the age of `last-current` — touched on every pass where the VM is up to date, so a VM that has fallen behind (a failed or held release,
 #     a stuck timer) turns into a remark after 26 h and a problem after 50 h.
 # Settings (/etc/pipe-vm-autodeploy.env): OWNER, REPO, STATE_DIR (/var/lib/pipe-vm-autodeploy), MAX_WAIT_SECONDS (420; POLL_SECONDS 10 and SETTLE_SECONDS 8 are test hooks), SOAK_MINUTES (30), VERIFY_SIGNATURES (off|warn|enforce, default warn; needs cosign), NOTIFY_CMD (optional), LIB.
