@@ -7,6 +7,7 @@ import { NotifyService } from '../telegram/notify.service';
 import { formatPrList, prNumbersFromSubjects } from './deploy-prs';
 import { DeployRecord, DeployResult } from './entities/deploy-record.entity';
 import { GithubApiService } from './github-api.service';
+import { LeaderService } from '../leader/leader.service';
 import { LoopControlService } from './loop-control.service';
 
 export interface DeployReport {
@@ -14,7 +15,11 @@ export interface DeployReport {
   sha: string;
   previousSha?: string;
   detail?: string;
+  // Which site ran the release (`pi` when the board did not say).
+  site?: string;
 }
+
+export const DEFAULT_DEPLOY_SITE = 'pi';
 
 export interface DeployOutcome {
   prNumbers: number[];
@@ -36,13 +41,15 @@ export class LoopDeployService {
     private readonly github: GithubApiService,
     private readonly notifier: NotifyService,
     @Optional() private readonly control?: LoopControlService,
+    @Optional() private readonly leader?: LeaderService,
   ) {}
 
   // The deploying board says how a release went. A release that did not come up stops the automation (it would keep building on a main
   // that does not run) and tells the owner which pull requests were in it; one that went out is just recorded.
   async record(report: DeployReport): Promise<DeployOutcome> {
+    const site = report.site ?? DEFAULT_DEPLOY_SITE;
     const existing = await this.records.findOne({
-      where: { sha: report.sha, result: report.result },
+      where: { sha: report.sha, result: report.result, site },
     });
 
     if (existing) {
@@ -56,6 +63,7 @@ export class LoopDeployService {
         sha: report.sha,
         previousSha: report.previousSha ?? null,
         result: report.result,
+        site,
         detail: report.detail?.slice(0, 500) ?? null,
         prNumbers,
       }),
@@ -66,7 +74,8 @@ export class LoopDeployService {
     }
 
     const short = report.sha.slice(0, 7);
-    const reason = `версия ${short} (${formatPrList(prNumbers)}) ${report.result === 'rolled_back' ? 'откатилась' : 'не поднялась'}`;
+    const where = site === DEFAULT_DEPLOY_SITE ? '' : ` на площадке ${site}`;
+    const reason = `версия ${short} (${formatPrList(prNumbers)})${where} ${report.result === 'rolled_back' ? 'откатилась' : 'не поднялась'}`;
 
     if (prNumbers.length > 0) {
       await this.runs
@@ -83,6 +92,17 @@ export class LoopDeployService {
         );
     }
 
+    if (!this.pausesFor(site)) {
+      // A site that is not the one this bridge runs on (the standby cloud VM reporting to the home leader, the home boards reporting to a VM
+      // that took over): its failure is the owner's to see, but the automation builds on the site that serves, so it keeps going.
+      await this.notifier.send(
+        `⚠️ ${reason}. Это не та площадка, где работает bridge, поэтому автоматика не остановлена.`,
+        { urgent: true },
+      );
+
+      return { prNumbers, paused: false, duplicate: false };
+    }
+
     await this.control?.pause(reason, 'deploy');
     // Urgent: the cause is the last thing merged, and the next merge would deploy on top of it.
     await this.notifier.send(
@@ -91,6 +111,14 @@ export class LoopDeployService {
     );
 
     return { prNumbers, paused: Boolean(this.control), duplicate: false };
+  }
+
+  // Does a failed release at `site` stop the automation? Yes at the site this bridge runs on. A bridge with no SITE_ID (`single`, one site, nothing
+  // to tell apart) and a bridge that cannot be asked keep the behaviour from before the field existed: every failure pauses.
+  private pausesFor(site: string): boolean {
+    const own = this.leader?.site();
+
+    return !own || own === 'single' || own === site;
   }
 
   // Best effort: a GitHub that cannot be asked gives an empty list, and the report is still stored and still pauses.

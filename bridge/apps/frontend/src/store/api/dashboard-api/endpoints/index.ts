@@ -307,6 +307,8 @@ export interface DashboardDeploy {
   sha: string;
   previousSha: string | null;
   result: DeployResult;
+  /** Which site ran it: `pi` (the home boards), `vm` (the cloud); older reports are `pi`. */
+  site: string;
   detail: string | null;
   /** The pull requests that rolled out in it; empty when GitHub could not be asked. */
   prNumbers: number[];
