@@ -32,7 +32,10 @@ services:
       CREDENTIALS_ENC_KEY_V4: ${CREDENTIALS_ENC_KEY_V4:-}
       # Everything below is EMPTY while this site is a standby. infra/failover/switch-to-vm.sh puts white's values into /etc/pipe-bridge-cloud.env at the switch (and only then):
       # sign-in (OAuth), the Telegram bot and the alert channels, the GitHub token of Improve/the loop. Telegram goes out through the backend's OWN tunnel (the active VPN
-      # connection, xray in the image) — there is no vpn-client container on this host, so no TELEGRAM_PROXY_URL.
+      # connection, xray in the image). There is no vpn-client container on this host, but TELEGRAM_PROXY_URL below must still name the stack's proxy address: the
+      # backend swaps it for its own tunnel while that works (common/tunnel-proxy.ts preferTunnel — a caller with NO proxy configured goes DIRECT, and Telegram is
+      # blocked from here: the 2026-12-04 switch left the bot silent for that reason). The name never resolves on this host, so with the tunnel down it fails like a direct call.
+      TELEGRAM_PROXY_URL: http://vpn-client:1080
       YANDEX_ID: ${YANDEX_ID:-}
       YANDEX_SECRET: ${YANDEX_SECRET:-}
       GITHUB_ID: ${GITHUB_ID:-}
