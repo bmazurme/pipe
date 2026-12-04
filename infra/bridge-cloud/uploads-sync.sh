@@ -11,7 +11,10 @@
 # D8's question — «are the files of the local driver and of the S3 driver the same thing?» — is answered yes: a file is addressed by the name bridge
 # stores in the database (`<uuid>.zip`, `chat/<uuid>.png`); the local driver keeps it at <volume>/<name>, the S3 driver at <bucket>/<name>, and every
 # copy here (rsync, rclone) keeps that relative path. So a transfer is a directory copy and needs no key translation; the database rows travel
-# with the database (replication). Both sites run the local driver today (STORAGE_DRIVER=local; the Garage bucket `bridge-uploads` is a mirror).
+# with the database (replication). The VM runs the local driver; WHITE runs STORAGE_DRIVER=s3 (the Garage bucket `bridge-uploads` is the home's
+# primary storage, its volume is only the pre-S3 leftovers — 12 files against 19 objects when this was found). So for white the «source» of to-vm and the
+# «destination» of to-white is the BUCKET: bucket-copy.sh (run on white over ssh) stages the bucket into a directory on white / pushes a directory into it.
+# The driver is read from white's bridge.env (WHITE_DRIVER=auto); if it cannot be read the command refuses rather than guess.
 #
 # What it will not do: delete anything at the destination (a merge with --ignore-existing: a file that is already there is never overwritten — a
 # name is a random uuid, so the same name is the same bytes), or copy more than MAX_MB (default 2000) without MAX_MB being raised. It checks the result: every
@@ -21,7 +24,8 @@
 #
 # Environment: WHITE (pi@192.168.50.11), RED (pi@192.168.50.12), VM (bmazur@89.169.132.49), VM_SSH_OPTS («-i ~/.ssh/pipe_cloud_vm»),
 #              WHITE_UPLOADS / VM_UPLOADS (default /var/lib/docker/volumes/bridge_bridge_uploads/_data), RED_VM_COPY (default /srv/uploads-mirror-vm),
-#              RED_HOME_COPY (default /srv/uploads-mirror), MAX_MB.
+#              RED_HOME_COPY (default /srv/uploads-mirror), MAX_MB, WHITE_DRIVER (auto|s3|local), WHITE_ENV_FILE (white's bridge.env; default: the ssh user's ~/.pipe/bridge.env),
+#              WHITE_STAGE (default /var/tmp/uploads-bucket-stage: where the bucket is staged on white; removed afterwards), BUCKET_COPY (path of bucket-copy.sh).
 set -euo pipefail
 
 WHITE="${WHITE:-pi@192.168.50.11}"
@@ -34,6 +38,10 @@ VM_UPLOADS="${VM_UPLOADS:-$VOL}"
 RED_VM_COPY="${RED_VM_COPY:-/srv/uploads-mirror-vm}"
 RED_HOME_COPY="${RED_HOME_COPY:-/srv/uploads-mirror}"
 MAX_MB="${MAX_MB:-2000}"
+WHITE_DRIVER="${WHITE_DRIVER:-auto}"
+WHITE_ENV_FILE="${WHITE_ENV_FILE:-}"
+WHITE_STAGE="${WHITE_STAGE:-/var/tmp/uploads-bucket-stage}"
+BUCKET_COPY="${BUCKET_COPY:-$(cd "$(dirname "$0")" && pwd)/bucket-copy.sh}"
 SSH_BASE=(-o BatchMode=yes -o ConnectTimeout=60)
 
 say() { printf '%s\n' "$*"; }
@@ -56,6 +64,19 @@ summary() { # <host> <dir> <label>
   printf '%-28s %s files, %s bytes\n' "$3" "$n" "$b"
 }
 
+# bucket-copy.sh runs on white (it needs docker, the key in white's bridge.env and root): the script travels on stdin, the arguments on the command line
+bucket() { # <mode> [dir]
+  host_ssh_in "$WHITE" "sudo env ${WHITE_ENV_FILE:+ENV_FILE='$WHITE_ENV_FILE'} bash -s -- $*" < "$BUCKET_COPY"
+}
+white_driver() {
+  case "$WHITE_DRIVER" in
+    s3|local) echo "$WHITE_DRIVER";;
+    auto) bucket driver 2>/dev/null | tail -1 | grep -E '^(s3|local)$' || die "cannot tell white's STORAGE_DRIVER (bridge.env unreadable over ssh) — set WHITE_DRIVER=s3 or local";;
+    *) die "WHITE_DRIVER must be auto, s3 or local";;
+  esac
+}
+stage_clean() { host_ssh "$WHITE" "sudo rm -rf '$WHITE_STAGE'" >/dev/null 2>&1 || true; }
+
 copy() { # <src host> <src dir> <dst host> <dst dir>
   local sh="$1" sd="$2" dh="$3" dd="$4" src dst missing bytes
   src="$(list_of "$sh" "$sd")"
@@ -76,8 +97,13 @@ copy() { # <src host> <src dir> <dst host> <dst dir>
   say "verified: all $(printf '%s\n' "$src" | wc -l | tr -d ' ') source files are at the destination with the same size"
 }
 
+# landing-sync.sh reuses the helpers above: sourced with UPLOADS_SYNC_LIB=1 it only defines them
+if [ -n "${UPLOADS_SYNC_LIB:-}" ]; then return 0 2>/dev/null || exit 0; fi
+
 case "${1:-}" in
   status)
+    drv="$(white_driver)"
+    if [ "$drv" = s3 ]; then say "white: STORAGE_DRIVER=s3 — its files are in the bucket; the volume below is only what was there before S3 (to-vm / to-white go through the bucket)"; fi
     summary "$WHITE" "$WHITE_UPLOADS" "white (volume)"
     summary "$VM" "$VM_UPLOADS" "VM (volume)"
     summary "$RED" "$RED_HOME_COPY/current" "red: copy of white"
@@ -86,8 +112,26 @@ case "${1:-}" in
       t="$(host_ssh "$RED" "sudo cat '$d/last-success' 2>/dev/null" || true)"
       if [ -n "$t" ]; then printf '%-28s %s\n' "  $(basename "$d") last copy" "$(( ( $(date +%s) - t ) / 3600 )) h ago"; fi
     done;;
-  to-vm) copy "$WHITE" "$WHITE_UPLOADS" "$VM" "$VM_UPLOADS";;
-  to-white) copy "$VM" "$VM_UPLOADS" "$WHITE" "$WHITE_UPLOADS";;
+  to-vm)
+    drv="$(white_driver)"   # (a failure here must stop the script: inside `if [ "$(…)" … ]` it would silently read as «not s3»)
+    if [ "$drv" = s3 ]; then
+      say "white keeps its files in the bucket: staging it on white first ($WHITE_STAGE)"
+      stage_clean; trap stage_clean EXIT
+      bucket pull "$WHITE_STAGE" || die "could not stage the bucket on white"
+      copy "$WHITE" "$WHITE_STAGE" "$VM" "$VM_UPLOADS"
+    else
+      copy "$WHITE" "$WHITE_UPLOADS" "$VM" "$VM_UPLOADS"
+    fi;;
+  to-white)
+    drv="$(white_driver)"
+    if [ "$drv" = s3 ]; then
+      say "white keeps its files in the bucket: the VM's files go to a staging directory on white, then into the bucket ($WHITE_STAGE)"
+      stage_clean; trap stage_clean EXIT
+      copy "$VM" "$VM_UPLOADS" "$WHITE" "$WHITE_STAGE"
+      bucket push "$WHITE_STAGE" || die "could not put the VM's files into the bucket — nothing was deleted, safe to run again"
+    else
+      copy "$VM" "$VM_UPLOADS" "$WHITE" "$WHITE_UPLOADS"
+    fi;;
   from-vm)
     copy "$VM" "$VM_UPLOADS" "$RED" "$RED_VM_COPY/current"
     host_ssh "$RED" "date +%s | sudo tee '$RED_VM_COPY/last-success' >/dev/null"

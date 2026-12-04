@@ -12,10 +12,11 @@
 #   4b. puts the uploaded files in place — the volume `bridge_bridge_uploads` here gets (a) white's copy (/srv/uploads-mirror/current) when the volume is empty, then (b) the VM's copy
 #      (/srv/uploads-mirror-vm/current, from vm-uploads-pull-install.sh or `uploads-sync.sh from-vm`) merged in: files only ADDED, never overwritten, never deleted. Files the VM took after its last copy
 #      are gone with it — the line says how old the copy is. D8: the two drivers share one key format (the path below the volume), so a copy is a copy.
+#      With STORAGE_DRIVER=s3 in bridge.env (white's storage is the Garage bucket) the VM's copy is pushed INTO THE BUCKET instead (bucket-copy.sh, installed by prepare-red.sh; added only).
 #   5. deploys the home stack here with POSTGRES_HOST=bridgevm_standby POSTGRES_REPLICAS=0 (no postgres service of its own), then joins the promoted service to the stack's network `bridge_internal`
 #   6. waits for the API to report a healthy database and `/health/leader` 200, and says so on Telegram
 # It does NOT touch DNS (promote-pi.sh does that last, from white — REG.API answers only there), the router, or the VM.
-# Environment (tests): NODE_NAME, BRIDGE_DIR, ENV_FILE, DB_USER, HEALTH_URL, MAX_WAIT_SECONDS, STANDBY_FILTER.
+# Environment (tests): NODE_NAME, BRIDGE_DIR, ENV_FILE, DB_USER, HEALTH_URL, MAX_WAIT_SECONDS, STANDBY_FILTER, BUCKET_COPY.
 set -euo pipefail
 
 NEW_EPOCH="${1:-}"
@@ -32,6 +33,7 @@ UPLOADS_VOLUME="${UPLOADS_VOLUME:-bridge_bridge_uploads}"
 HOME_COPY="${HOME_COPY:-/srv/uploads-mirror/current}"
 VM_COPY="${VM_COPY:-/srv/uploads-mirror-vm}"
 MAX_COPY_AGE_HOURS="${MAX_COPY_AGE_HOURS:-26}"
+BUCKET_COPY="${BUCKET_COPY:-$HOME/failover/bucket-copy.sh}"
 
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
 notify() { if [ -x /usr/local/bin/notify-telegram ]; then /usr/local/bin/notify-telegram "$1" || true; fi; }
@@ -77,7 +79,26 @@ log "$ME is now bridge-primary, failover=active"
 
 # --- 4b. the uploaded files (the VM's database says which files exist; the bytes must be here before the backend serves them)
 if grep -q '^STORAGE_DRIVER=s3' "$ENV_FILE"; then
-  log "STORAGE_DRIVER=s3: the files live in the bucket — no uploads volume to fill"
+  # the files live in the bucket (white's own storage), but the VM led and took files into ITS volume: red's copy of it goes into the bucket — added only, never overwritten
+  if sudo test -d "$VM_COPY/current" && [ -n "$(sudo ls -A "$VM_COPY/current" 2>/dev/null)" ]; then
+    [ -r "$BUCKET_COPY" ] || { echo "no $BUCKET_COPY (prepare-red.sh installs it) — cannot put the VM's files into the bucket" >&2; exit 1; }
+    stamp="$(sudo cat "$VM_COPY/last-success" 2>/dev/null || true)"
+    if sudo env ENV_FILE="$ENV_FILE" bash "$BUCKET_COPY" push "$VM_COPY/current" >/dev/null; then
+      if [ -n "$stamp" ] && [ "$stamp" -gt 0 ] 2>/dev/null; then
+        age_h=$(( ( $(date +%s) - stamp ) / 3600 ))
+        log "uploads (STORAGE_DRIVER=s3): the VM's copy ($(sudo find "$VM_COPY/current" -type f | wc -l | tr -d ' ') files, ${age_h} h old) is merged into the bucket — files the VM took since are lost with it"
+        [ "$age_h" -le "$MAX_COPY_AGE_HOURS" ] || notify "⚠️ Переход на дом: копия файлов VM устарела ($age_h ч) — файлы, загруженные позже, потеряны"
+      else
+        log "uploads (STORAGE_DRIVER=s3): the VM's copy is merged into the bucket (its age is unknown — no stamp)"
+      fi
+    else
+      log "WARNING: the VM's copy could not be put into the bucket (the bucket unreachable from here?) — files uploaded on the VM are NOT available; the copy stays at $VM_COPY/current: bucket-copy.sh push <it> later"
+      notify "⚠️ Переход на дом: файлы VM не удалось слить в бакет — они не видны; копия лежит на red"
+    fi
+  else
+    log "STORAGE_DRIVER=s3: the files live in the bucket; WARNING: no copy of the VM's uploaded files at $VM_COPY/current — files uploaded on the VM since the home last led are NOT here"
+    notify "⚠️ Переход на дом: нет копии файлов VM — загруженные на VM файлы недоступны"
+  fi
 else
   docker volume inspect "$UPLOADS_VOLUME" >/dev/null 2>&1 || docker volume create "$UPLOADS_VOLUME" >/dev/null
   mountpoint="$(docker volume inspect "$UPLOADS_VOLUME" -f '{{.Mountpoint}}')"

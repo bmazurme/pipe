@@ -77,12 +77,12 @@ case "$*" in
   *-D*) if [ -f "$T/flipped" ] && [ -z "${FAKE_PUBLIC_STILL_VM:-}" ]; then printf 'HTTP/2 200\r\nx-pipe-site: pi\r\n\r\n'; else printf 'HTTP/2 200\r\nx-pipe-site: %s\r\n\r\n' "${FAKE_SITE-vm}"; fi ;;
 esac
 SH
-for n in uploads cloudpg; do
+for n in uploads landing cloudpg; do
   printf '#!/usr/bin/env bash\necho "%s $*" >> "$LOG"\n[ -n "${FAKE_%s_FAIL:-}" ] && { echo "%s failed" >&2; exit 1; }\nexit 0\n' "$n" "$(printf '%s' "$n" | tr a-z A-Z)" "$n" > "$BIN/$n.sh"
 done
 echo "BRIDGE-PG-SCRIPT-BODY" > "$BIN/bridge-pg.sh"
-chmod +x "$BIN/ssh" "$BIN/curl" "$BIN/uploads.sh" "$BIN/cloudpg.sh"
-export T WHITE=pi@white RED=pi@red VM=bmazur@vm VM_SSH_OPTS="" UPLOADS_SYNC="$BIN/uploads.sh" CLOUD_PG="$BIN/cloudpg.sh" BRIDGE_PG="$BIN/bridge-pg.sh" LOCK_DIR="$T/lock" NAP_SECONDS=0 LEADER_WAIT_SECONDS=5 PUBLIC_WAIT_SECONDS=15 SMOKE_WAIT_SECONDS=5 PI_IP=203.0.113.7
+chmod +x "$BIN/ssh" "$BIN/curl" "$BIN/uploads.sh" "$BIN/landing.sh" "$BIN/cloudpg.sh"
+export T WHITE=pi@white RED=pi@red VM=bmazur@vm VM_SSH_OPTS="" UPLOADS_SYNC="$BIN/uploads.sh" LANDING_SYNC="$BIN/landing.sh" CLOUD_PG="$BIN/cloudpg.sh" BRIDGE_PG="$BIN/bridge-pg.sh" LOCK_DIR="$T/lock" NAP_SECONDS=0 LEADER_WAIT_SECONDS=5 PUBLIC_WAIT_SECONDS=15 SMOKE_WAIT_SECONDS=5 PI_IP=203.0.113.7
 S() { : > "$LOG"; rm -rf "$T/lock" "$T/flipped"; bash "$HERE/switch-to-pi.sh" "$@" > "$T/out" 2> "$T/err" < "${STDIN:-/dev/null}"; }
 WORD="$T/word"; echo SWITCH-TO-PI > "$WORD"
 refused() { [ "$?" = 1 ] && grep -q 'REFUSED' "$T/err"; }
@@ -168,6 +168,8 @@ FAKE_WHITE_COUNTS='jobs|11\nusers|3\n' STDIN="$WORD" S switch; code=$?
 [ "$code" = 1 ] && grep -q 'stopped at step 2' "$T/err" && grep -q 'row counts' "$T/err" && rolled_back && no_dns; check "the row counts differ (a table lost a row): the switch does not go on — put back" $?
 FAKE_VM_COUNTS='' FAKE_WHITE_COUNTS='' STDIN="$WORD" S switch; [ "$?" = 1 ] && rolled_back && no_dns; check "no counts at all (unreadable) is NOT «equal»: put back" $?
 FAKE_UPLOADS_FAIL=1 STDIN="$WORD" S switch; [ "$?" = 1 ] && grep -q 'stopped at step 2' "$T/err" && rolled_back && no_dns; check "the files fail: the same, put back" $?
+STDIN="$WORD" S switch; [ "$?" = 0 ] && [ "$(ord '^landing to-white')" -gt "$(ord '^uploads to-white')" ]; check "the landing volume is copied (to-white) right after the files" $?
+FAKE_LANDING_FAIL=1 STDIN="$WORD" S switch; [ "$?" = 0 ] && grep -q 'WARNING: the promo landing' "$T/out" && grep -q 'was NOT copied' "$T/out" && grep -q 'DONE' "$T/out"; check "a landing that fails does NOT stop the switch: a WARNING, and the final report says it was not copied" $?
 FAKE_OWNTERM_FAIL=1 STDIN="$WORD" S switch; [ "$?" = 1 ] && grep -q 'stopped at step 3' "$T/err" && rolled_back && no_dns; check "step 3 fails (white's term): put back" $?
 FAKE_WHITE_NEVER=1 STDIN="$WORD" S switch; code=$?
 [ "$code" = 1 ] && grep -q 'stopped at step 4' "$T/err" && rolled_back && no_dns; check "step 4 fails (white's backend never answers): white is fenced AGAIN (label back, backend 0), the VM leads again, DNS untouched" $?

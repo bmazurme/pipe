@@ -192,6 +192,7 @@ jobs:
       - run: bash infra/bridge-cloud/test.sh
       - run: bash infra/bridge-cloud/test-autodeploy.sh
       - run: bash infra/bridge-cloud/test-uploads.sh
+      - run: bash infra/bridge-cloud/test-landing.sh
       - run: bash infra/bridge-cloud/test-backup.sh
       - run: bash infra/bridge-cloud/test-refresh.sh
       - run: bash infra/bridge-cloud/test-refresh-pg.sh

@@ -163,8 +163,25 @@ fresh_files; rm -rf "$T/vmcopy"; R 7; code=$?
 fresh_files; echo $(( $(date +%s) - 40 * 3600 )) > "$T/vmcopy/last-success"; R 7; grep -q 'the copy is 40 h old' "$T/out" && [ -e "$T/vol/v1.zip" ]; check "promote-pi-red uploads: an old VM copy is still merged, with its age stated" $?
 fresh_files; rm "$T/vmcopy/last-success"; R 7; grep -q 'its age is unknown' "$T/out" && [ -e "$T/vol/v1.zip" ]; check "promote-pi-red uploads: a copy without a stamp is merged and said to be of unknown age" $?
 fresh_files; rm -rf "$T/vol"; FAKE_NOVOL=1 R 7; [ -d "$T/vol" ] && [ -e "$T/vol/v1.zip" ]; check "promote-pi-red uploads: a missing volume is created" $?
-fresh_files; echo 'STORAGE_DRIVER=s3' >> "$T/env"; R 7; grep -q 'STORAGE_DRIVER=s3' "$T/out" && [ -z "$(ls -A "$T/vol")" ]; check "promote-pi-red uploads: with the s3 driver nothing is copied (the files are in the bucket)" $?
 sed -i.bak '/^STORAGE_DRIVER=s3/d' "$T/env"; rm -f "$T/env.bak"
+# s3: the VM's copy is pushed into the bucket by bucket-copy.sh (a fake that records its arguments and copies the directory into $T/bucket without overwriting)
+cat > "$T/fake-bucket-copy.sh" <<'SH'
+#!/usr/bin/env bash
+echo "bucket-copy $* env=$ENV_FILE" >> "$LOG"; [ -z "${FAKE_PUSH_FAIL:-}" ] || exit 1
+mkdir -p "$BUCKET_DIR"; rsync -a --ignore-existing "$2"/ "$BUCKET_DIR"/
+SH
+export BUCKET_COPY="$T/fake-bucket-copy.sh" BUCKET_DIR="$T/bucket"
+s3_files() { fresh_files; rm -rf "$T/bucket"; mkdir -p "$T/bucket"; printf 'bucket-own' > "$T/bucket/b1.zip"; echo 'STORAGE_DRIVER=s3' >> "$T/env"; }
+unset_s3() { sed -i.bak '/^STORAGE_DRIVER=s3/d' "$T/env"; rm -f "$T/env.bak"; }
+s3_files; R 7; code=$?
+[ "$code" = 0 ] && grep -q "bucket-copy push $T/vmcopy/current env=$T/env" "$LOG" && [ "$(cat "$T/bucket/v1.zip")" = from-vm ] && [ "$(cat "$T/bucket/chat/v2.png")" = vm-chat ] && [ "$(cat "$T/bucket/b1.zip")" = bucket-own ] && [ -z "$(ls -A "$T/vol")" ]; check "promote-pi-red s3: the VM's copy goes INTO THE BUCKET (the local volume stays empty), the bucket's own files stay" $?
+grep -q 'is merged into the bucket' "$T/out" && grep -q 'h old' "$T/out"; check "promote-pi-red s3: says it merged into the bucket and how old the copy is" $?
+unset_s3; s3_files; printf 'bucket-newer' > "$T/bucket/v1.zip"; R 7; [ "$(cat "$T/bucket/v1.zip")" = bucket-newer ]; check "promote-pi-red s3: a name already in the bucket is not overwritten" $?
+unset_s3; s3_files; FAKE_PUSH_FAIL=1 R 7; [ "$?" = 0 ] && grep -q 'could not be put into the bucket' "$T/out" && [ -e "$T/vmcopy/current/v1.zip" ]; check "promote-pi-red s3: a push that fails is a loud WARNING (the copy stays on red, the promote continues)" $?
+unset_s3; s3_files; rm -rf "$T/vmcopy"; R 7; [ "$?" = 0 ] && grep -q 'WARNING: no copy of the VM' "$T/out" && ! grep -q 'bucket-copy' "$LOG"; check "promote-pi-red s3: no copy of the VM's files → WARNING, no push" $?
+unset_s3; s3_files; BUCKET_COPY="$T/nowhere.sh" R 7; [ "$?" = 1 ] && grep -q 'prepare-red.sh installs it' "$T/err"; check "promote-pi-red s3: without bucket-copy.sh on red the promote stops before the stack starts (a missing file helper is not silent)" $?
+unset_s3; s3_files; R 7; [ "$(grep -n 'bucket-copy push' "$LOG" | head -1 | cut -d: -f1)" -lt "$(grep -n 'deploy.sh env' "$LOG" | head -1 | cut -d: -f1)" ]; check "promote-pi-red s3: the files are in the bucket BEFORE the stack starts" $?
+unset_s3
 fresh_files; R 7; grep -q 'deploy.sh saw the VM files in the volume' "$LOG"; check "promote-pi-red uploads: the files are in the volume BEFORE the stack starts (the backend never serves a row whose bytes are absent)" $?
 
 # ---- failback-vm.sh

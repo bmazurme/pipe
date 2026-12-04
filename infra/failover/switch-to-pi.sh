@@ -12,7 +12,7 @@
 #      touched here, so «put it back» is only «scale the backend up».
 #   2. the final data: a dump of the now quiet VM database goes into a staged database `ntlstl-db_new` on white and swaps in (`bridge-pg.sh refresh-load` / `refresh-swap`, the same code the other direction uses,
 #      run against white's postgres container). White's previous database is KEPT as `ntlstl-db_prev_<time>` — «white's database is not thrown away for 7 days» — and the swap reaches red through the WAL (red is
-#      white's replica again without being rebuilt). The row counts of every table on both sides must agree, or it is a failure; the uploaded files follow (uploads-sync.sh to-white, a merge).
+#      white's replica again without being rebuilt). The row counts of every table on both sides must agree, or it is a failure; the uploaded files follow (uploads-sync.sh to-white — through the bucket when white runs STORAGE_DRIVER=s3 — and landing-sync.sh to-white, merges).
 #   3. white is made ready: its database term becomes epoch N / site pi (N = the highest epoch seen + 1), and its backend and frontend services are set to the VM's exact images (the data carries the VM's
 #      migrations; an older home image must never meet it).
 #   4. white leads: the `leader-site` label comes off the node (its deploy.sh and autodeploy may act again), its backend is scaled up; it must answer health 200 and `/health/leader` 200 on its own port, and
@@ -52,6 +52,8 @@ PUBLIC_WAIT_SECONDS="${PUBLIC_WAIT_SECONDS:-900}"
 LEADER_WAIT_SECONDS="${LEADER_WAIT_SECONDS:-180}"
 SMOKE_WAIT_SECONDS="${SMOKE_WAIT_SECONDS:-90}"
 UPLOADS_SYNC="${UPLOADS_SYNC:-$CLOUD_DIR/uploads-sync.sh}"
+LANDING_SYNC="${LANDING_SYNC:-$CLOUD_DIR/landing-sync.sh}"
+LANDING_OK=yes
 CLOUD_PG="${CLOUD_PG:-$CLOUD_DIR/cloud-pg.sh}"
 BRIDGE_PG="${BRIDGE_PG:-$CLOUD_DIR/bridge-pg.sh}"
 # the same lock as switch-to-vm.sh: the two directions must never run together
@@ -270,6 +272,8 @@ if [ -z "$vm_counts" ] || [ "$vm_counts" != "$white_counts" ]; then
 fi
 note "every table has the same number of rows on the VM and on white ($(printf '%s\n' "$vm_counts" | wc -l | tr -d ' ') tables)"
 "$UPLOADS_SYNC" to-white
+# the promo landing: what was published while the VM led becomes the page home Caddy serves. A failure does not stop the way back (the old page keeps being served); the report says so
+if "$LANDING_SYNC" to-white; then note "the promo landing: white's volume has the VM's live page"; else LANDING_OK=no; note "WARNING: the promo landing was NOT copied back (see above) — the public page is still the old one"; fi
 
 say "== 3. white is made ready: its term, the VM's images"
 STAGE=3
@@ -352,4 +356,6 @@ case "$BACKUP_BACK" in
 esac
 say "  3. White's previous database is kept as ${kept:-ntlstl-db_prev_<time>} on white (docker exec <bridge_postgres container> dropdb -U bridge <name>) — the plan keeps it for 7 days, then drop it."
 say "  4. The VM's database is a copy as of this switch: run infra/bridge-cloud/refresh-vm-db.sh before the NEXT switch-to-vm.sh. White's autodeploy and deploy.sh may act again (the label is off)."
-say "  5. The lag tile and Telegram alerts for this direction are not built; red follows white (bridgesb) again and the VM's replica on red (bridgevm) is idle."
+if [ "$LANDING_OK" = yes ]; then say "  5. The promo landing: white's volume holds the page the VM had live (a release published while the VM led is public now)."
+else say "  5. The promo landing was NOT copied back (warning above): if a page was published while the VM led, run infra/bridge-cloud/landing-sync.sh to-white by hand."; fi
+say "  6. Red follows white (bridgesb) again and the VM's replica on red (bridgevm) is idle; the Cloud tile and alerts watch the VM as a standby again."

@@ -11,7 +11,7 @@
 #   1. white is fenced for good: the node gets the label `leader-site=vm` (its deploy.sh and its autodeploy then refuse to bring the stack back — two leaders), THEN its backend is scaled to 0
 #      (maintenance: the schedulers, the Telegram long poll and every write stop). From here the home takes no writes.
 #   2. the final data: a fresh dump of the now quiet white goes into a staged database on the VM and swaps in (refresh-vm-db.sh, which keeps this database's own term); the uploaded files follow
-#      (uploads-sync.sh to-vm, a merge).
+#      (uploads-sync.sh to-vm, a merge — white's bucket is staged first when white runs STORAGE_DRIVER=s3; then landing-sync.sh to-vm, the promo landing volume).
 #   3. the secrets: white's sign-in, Telegram, alert and GitHub values and its JWT/encryption keys go into the VM's env file (deploy-cloud.sh load-secrets; through this workstation, never printed),
 #      the stack is redeployed — still FENCED — and must answer health 200 / leader 503.
 #   4. the VM's own term becomes epoch N / site vm (N = the highest epoch seen + 1): within 15 s its backend stops being fenced. It must answer `/health/leader` 200, and from HERE, over the real
@@ -26,7 +26,7 @@
 # switch is left behind. And the leader's backup must be ready — the VM's daily dump (infra/bridge-cloud/cloud-backup.sh), red's pulled copy of it and backup-follow.sh —, or `--accept-no-leader-backup` says you know that white's own backup
 # would keep dumping the stale database. When it is ready, the backup chain is pointed at the VM right after DNS.
 #
-# Not done by this script (the final report repeats it): VPN whitelists for the VM address (the bridge's own tunnel carries Telegram), the promo landing volume, a lag tile and alerts for the new
+# Not done by this script (the final report repeats it): VPN whitelists for the VM address (the bridge's own tunnel carries Telegram), the limits of the landing (below), a lag tile and alerts for the new
 # direction and the old home replica on red. The planned way back is switch-to-pi.sh. One ssh session per step; a step that fails is reported, never repeated by this script.
 #
 # Environment: WHITE (pi@192.168.50.11), RED (pi@192.168.50.12), VM (bmazur@89.169.132.49), VM_SSH_OPTS («-i ~/.ssh/pipe_cloud_vm»), PUBLIC_URL, API_HOST, APP_HOST, LIB (/usr/local/lib/pipe-bridge-cloud),
@@ -50,6 +50,8 @@ PUBLIC_WAIT_SECONDS="${PUBLIC_WAIT_SECONDS:-900}"
 LEADER_WAIT_SECONDS="${LEADER_WAIT_SECONDS:-120}"
 REFRESH_VM_DB="${REFRESH_VM_DB:-$CLOUD_DIR/refresh-vm-db.sh}"
 UPLOADS_SYNC="${UPLOADS_SYNC:-$CLOUD_DIR/uploads-sync.sh}"
+LANDING_SYNC="${LANDING_SYNC:-$CLOUD_DIR/landing-sync.sh}"
+LANDING_OK=yes
 CLOUD_PG="${CLOUD_PG:-$CLOUD_DIR/cloud-pg.sh}"
 LOCK_DIR="${LOCK_DIR:-${TMPDIR:-/tmp}/switch-to-vm.lock}"
 SSH_BASE=(-o BatchMode=yes -o ConnectTimeout=60)
@@ -237,7 +239,7 @@ fi
 # ================================================================ check / switch
 preflight
 say
-say "the plan: label white leader-site=vm → white's backend 0 → final data (refresh-vm-db.sh, uploads-sync.sh to-vm) → secrets + fenced redeploy on the VM → the VM's term $NEW/vm → proof on the VM's"
+say "the plan: label white leader-site=vm → white's backend 0 → final data (refresh-vm-db.sh, uploads-sync.sh to-vm, landing-sync.sh to-vm) → secrets + fenced redeploy on the VM → the VM's term $NEW/vm → proof on the VM's"
 say "own address → DNS (record epoch=$NEW;site=vm, then the addresses; zone TTL up to 10 minutes). White's backend is OFF from step 1 until the end: the window is the dump, the redeploy and the DNS wait."
 if [ "$MODE" = check ]; then say; say "check: every precondition holds. Nothing was changed."; exit 0; fi
 
@@ -258,6 +260,8 @@ say "== 2. the final data"
 STAGE=2
 PUBLIC_SITE_CHECK=skip "$REFRESH_VM_DB"
 "$UPLOADS_SYNC" to-vm
+# the promo landing (a volume): a failure here does not stop the switch — the public page is served by home Caddy from white's volume and stays as it is; the final report says so
+if "$LANDING_SYNC" to-vm; then note "the promo landing volume is on the VM (the live page is the same)"; else LANDING_OK=no; note "WARNING: the promo landing volume was NOT copied to the VM (see above) — the public page is unaffected; the VM's copy is only a mirror"; fi
 
 say "== 3. the secrets, then the stack — still fenced"
 STAGE=3
@@ -322,5 +326,7 @@ say "  1. Open the site, sign in, run a task; send /status to the Telegram bot (
 if [ "$LEADER_BACKUP" = yes ]; then say "  2. Backups: the VM dumps its (live) database daily at 03:00 and red's canonical copy follows it. White's own dump is of a STALE database now: ignore it (or stop pipe-backup.timer on white)."
 else say "  2. Backups: white's 03:00 dump now dumps a STALE database and the leader's dump is NOT set up — only the replica on red protects the data until cloud-backup.sh install/red-install/authorize + follow vm are done."; fi
 say "  3. red follows the VM (stack bridgevm). Its old replica of white (bridgesb) is stale: stop it and its lag alerts."
-say "  4. The promo landing volume (landing_site) is not on the VM; the lag tile and Telegram alerts for this direction are not built."
+if [ "$LANDING_OK" = yes ]; then say "  4. The promo landing: the VM has a copy of the volume. LANDING_HOST stays at home (flip.sh moves only bridge / api.bridge), so a page published in the UI while the VM leads reaches the public page only when you switch back (switch-to-pi.sh copies it). Counter hits (/_s/hit) go to the home backend, which is OFF while the VM leads: they are lost until then."
+else say "  4. The promo landing volume was NOT copied (warning above): run infra/bridge-cloud/landing-sync.sh to-vm by hand if you want the VM to hold it. The public page is unaffected (home Caddy); counter hits (/_s/hit) are lost while white's backend is off."; fi
+say "     The lag tile (Cloud) and the Telegram alerts for the VM as leader exist (infra/bridge-cloud/cloud-monitor.sh, vm-agent-config.sh; blue's primary-watch follows the leader)."
 say "  5. Do NOT remove the leader-site label from white while the VM leads. Going back is a switch the other way (higher epoch): infra/failover/switch-to-pi.sh check / switch (it removes the label itself)."
