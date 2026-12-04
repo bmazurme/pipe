@@ -117,7 +117,7 @@ a="$(grep -n 'systemctl start pipe-backup.service' "$LOG" | head -1 | cut -d: -f
 [ "$code" = 0 ] && [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]; check "cloud-backup now: the VM dumps first, then red pulls" $?
 CB follow vm; [ "$?" = 0 ] && grep -q 'backup-follow.sh vm --now' "$LOG"; check "cloud-backup follow vm: asks red's backup-follow.sh, with --now" $?
 CB follow elsewhere; [ "$?" = 1 ]; check "cloud-backup follow: only vm or white" $?
-CB status; [ "$?" = 0 ] && grep -q 'backup-follow.sh status' "$LOG"; check "cloud-backup status: asks both sides" $?
+CB status; [ "$?" = 0 ] && grep -q 'backup-follow.sh status' "$LOG" && grep -q 'bmazur@vm :: sudo bash -s' "$LOG"; check "cloud-backup status: asks both sides — the VM's as root (its backup directory is mode 700; as the login user a good dump looks like «no dump yet»)" $?
 CB bogus; [ "$?" = 2 ]; check "cloud-backup: an unknown command is usage, exit 2" $?
 
 echo; echo "$NPASS passed, $NFAIL failed"; [ "$NFAIL" = 0 ]

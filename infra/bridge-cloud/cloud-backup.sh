@@ -67,7 +67,11 @@ cmd_now() {
 
 cmd_status() {
   echo "VM:"
-  vm_ssh 'if [ -f /srv/backups/last-success ]; then echo "  last dump: $(( ( $(date +%s) - $(cat /srv/backups/last-success) ) / 3600 )) h ago ($(grep ^CREATED= /srv/backups/latest/meta.env | cut -d= -f2), encrypted: $(grep ^ENCRYPTED= /srv/backups/latest/meta.env | cut -d= -f2))"; else echo "  no dump yet"; fi; echo "  timers: $(systemctl is-enabled pipe-backup.timer pipe-backup-check.timer 2>/dev/null | tr "\n" " ")"' || echo "  (the VM did not answer)"
+  # as root: /srv/backups is mode 700 (a plain `[ -f /srv/backups/last-success ]` as the login user says «no dump yet» about a perfectly good dump)
+  vm_ssh_in 'sudo bash -s' <<'REMOTE' || echo "  (the VM did not answer)"
+if [ -f /srv/backups/last-success ]; then echo "  last dump: $(( ( $(date +%s) - $(cat /srv/backups/last-success) ) / 3600 )) h ago ($(grep ^CREATED= /srv/backups/latest/meta.env | cut -d= -f2), encrypted: $(grep ^ENCRYPTED= /srv/backups/latest/meta.env | cut -d= -f2))"; else echo "  no dump yet"; fi
+echo "  timers: $(systemctl is-enabled pipe-backup.timer pipe-backup-check.timer 2>/dev/null | tr '\n' ' ')"
+REMOTE
   echo "red:"
   red_ssh "sudo /usr/local/lib/pipe-backup/backup-follow.sh status; echo \"  timers: \$(systemctl is-enabled pipe-backup-vm-pull.timer pipe-backup-vm-pull-check.timer 2>/dev/null | tr '\n' ' ')\"" || echo "  (red did not answer, or red-install was not run)"
 }
