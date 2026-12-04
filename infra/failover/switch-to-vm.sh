@@ -186,7 +186,7 @@ preflight() {
 
 # ---- undo, for a failure before DNS
 unlabel_and_restore_white() {
-  white_ssh 'docker node ls -q | xargs -r docker node update --label-rm leader-site >/dev/null 2>&1; echo unlabelled' 2>/dev/null | grep -q unlabelled || say "!! could not remove the leader-site label on white — do it by hand: docker node update --label-rm leader-site <node>"
+  white_ssh 'for n in $(docker node ls -q); do docker node update --label-rm leader-site "$n" >/dev/null 2>&1 || true; done; left=$(docker node ls -q | xargs -r docker node inspect --format "{{.Spec.Labels}}" 2>/dev/null | grep -c leader-site || true); if [ "${left:-1}" = 0 ]; then echo unlabelled; fi' 2>/dev/null | grep -q unlabelled || say "!! could not remove the leader-site label on white — do it by hand: docker node update --label-rm leader-site <node>"
   if white_ssh "docker service scale bridge_backend=${WHITE_REPLICAS:-1} >/dev/null 2>&1; echo scaled" 2>/dev/null | grep -q scaled; then say "   white's backend is scaled back to ${WHITE_REPLICAS:-1}"; else say "!! could not scale white's backend back — do it by hand: docker service scale bridge_backend=${WHITE_REPLICAS:-1} (on white)"; fi
 }
 fence_vm_again() {

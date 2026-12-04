@@ -209,4 +209,31 @@ S abort; code=$?
 [ "$code" = 0 ] && grep -q 'vm OWN-TERM 0' "$LOG" && grep -q 'white LABEL-RM' "$LOG" && grep -q 'white SCALE 1' "$LOG" && ! grep -q 'FLIP' "$LOG"; check "abort: the VM is fenced, white unlabelled and its backend back, DNS never touched" $?
 FAKE_ABORT_RECORDS='ns1.reg.ru\tepoch=2;site=vm;ts=x\nns2.reg.ru\tepoch=2;site=vm;ts=x\n' S abort; refused && grep -q 'already names the VM' "$T/err" && ! grep -q 'LABEL-RM\|OWN-TERM' "$LOG"; check "abort: refuses when the record already names the VM (DNS has moved), changes nothing" $?
 
+# ---- the label removal runs against a docker that behaves like the real one: `docker node update` takes ONE node (found live 2026-12-04: with several
+#      ids it failed silently, the script still said «unlabelled» and white kept leader-site=vm after a «rolled back» switch)
+LBL="$T/labels"; mkdir -p "$T/lbin"
+cat > "$T/lbin/docker" <<'SH'
+#!/usr/bin/env bash
+# state: $LBL/<node> holds that node's label list; nodes: n1 n2 n3
+case "$1 $2" in
+  "node ls") printf 'n1\nn2\nn3\n';;
+  "node update")
+    shift 2; rm_label=""; nodes=()
+    while [ $# -gt 0 ]; do case "$1" in --label-rm) rm_label="$2"; shift 2;; *) nodes+=("$1"); shift;; esac; done
+    [ "${#nodes[@]}" = 1 ] || { echo "docker: 'docker node update' requires 1 argument" >&2; exit 1; }
+    sed -i.bak "/^$rm_label=/d" "$LBL/${nodes[0]}" && rm -f "$LBL/${nodes[0]}.bak";;
+  "node inspect") shift 2; fmt=""; while [ $# -gt 0 ]; do case "$1" in --format) fmt="$2"; shift 2;; *) n="$1"; shift;; esac; [ -z "${n:-}" ] || { echo "map[$(tr '\n' ' ' < "$LBL/$n")]"; n=""; }; done;;
+esac
+SH
+chmod +x "$T/lbin/docker"
+for script in switch-to-vm.sh switch-to-pi.sh; do
+  cmd="$(grep -m1 "label-rm leader-site" "$HERE/$script" | sed "s/^[^']*'//; s/'[^']*\$//")"
+  mkdir -p "$LBL"; printf 'leader-site=vm\n' > "$LBL/n1"; : > "$LBL/n2"; printf 'leader-site=vm\nother=x\n' > "$LBL/n3"
+  out="$(PATH="$T/lbin:$PATH" LBL="$LBL" bash -c "$cmd" 2>&1)"
+  [ "$out" = unlabelled ] && ! grep -q leader-site "$LBL"/n1 "$LBL"/n2 "$LBL"/n3 && grep -q 'other=x' "$LBL/n3"; check "$script: the label comes off every node (one docker call per node), the other labels stay, and «unlabelled» is printed only then" $?
+  printf 'leader-site=vm\n' > "$LBL/n1"; : > "$LBL/n2"; : > "$LBL/n3"
+  out="$(PATH="$T/lbin:$PATH" LBL="$LBL" bash -c "${cmd//--label-rm/--no-such-flag-}" 2>&1)"
+  [ "$out" != unlabelled ]; check "$script: when the label could not be removed «unlabelled» is NOT printed (the script then tells you to do it by hand)" $?
+done
+
 echo; echo "$NPASS passed, $NFAIL failed"; [ "$NFAIL" = 0 ]
