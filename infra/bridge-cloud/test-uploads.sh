@@ -29,6 +29,28 @@ SH
 printf '#!/usr/bin/env bash\nexec "$@"\n' > "$BIN/sudo"
 chmod +x "$BIN/ssh" "$BIN/sudo"
 
+# the fake docker: only `docker run … rclone/rclone <cmd>`, over local directories — garage:<bucket> is $FAKE_BUCKET, /data is the directory given to -v
+cat > "$BIN/docker" <<'SH'
+#!/usr/bin/env bash
+[ "$1" = run ] || exit 1; shift
+envf=""; vol=""
+while [ $# -gt 0 ]; do case "$1" in --rm) shift;; --network) shift 2;; --env-file) envf="$2"; shift 2;; -v) vol="$2"; shift 2;; rclone/rclone) shift; break;; *) shift;; esac; done
+echo "docker-run mode=$(stat -c %a "$envf" 2>/dev/null || stat -f %Lp "$envf") $1" >> "$LOG"
+grep -q '^RCLONE_CONFIG_GARAGE_ACCESS_KEY_ID=AKTEST$' "$envf" && grep -q '^RCLONE_CONFIG_GARAGE_ENDPOINT=http://g1:3900$' "$envf" || { echo "bad rclone settings" >&2; exit 1; }
+[ -z "${FAKE_BUCKET_DOWN:-}" ] || { echo "no route" >&2; exit 1; }
+dir="${vol%%:*}"; cmd="$1"; shift
+map() { case "$1" in garage:*) echo "$FAKE_BUCKET";; /data) echo "$dir";; *) echo "$1";; esac; }
+case "$cmd" in
+  lsd) exit 0;;
+  copy) ign=""; a=(); for x in "$@"; do [ "$x" = --ignore-existing ] && ign=--ignore-existing || a+=("$x"); done
+        mkdir -p "$(map "${a[1]}")"; rsync -a $ign "$(map "${a[0]}")"/ "$(map "${a[1]}")"/;;
+  check) a=(); for x in "$@"; do [ "$x" = --one-way ] || a+=("$x"); done
+         s="$(map "${a[0]}")"; d="$(map "${a[1]}")"; (cd "$s" && find . -type f) | while IFS= read -r f; do cmp -s "$s/$f" "$d/$f" || exit 1; done;;
+esac
+SH
+chmod +x "$BIN/docker"
+export WHITE_DRIVER=local
+
 W="$T/white/_data"; V="$T/vm/_data"; RH="$T/red/home"; RV="$T/red/vm"
 export WHITE=pi@white RED=pi@red VM=bmazur@vm VM_SSH_OPTS="-i /k/vm" WHITE_UPLOADS="$W" VM_UPLOADS="$V" RED_HOME_COPY="$RH" RED_VM_COPY="$RV"
 reset() { rm -rf "$T/white" "$T/vm" "$T/red"; mkdir -p "$W/chat" "$V" "$RH/current" "$RV"; : > "$LOG"
@@ -81,6 +103,31 @@ for u in pipe-uploads-vm-pull.service pipe-uploads-vm-pull.timer pipe-uploads-vm
 [ ! -s "$T/err" ] && grep -q 'EnvironmentFile=/etc/pipe-uploads-vm.env' "$T/root/etc/systemd/system/pipe-uploads-vm-pull.service" && grep -q '04:40:00 Europe/Moscow' "$T/root/etc/systemd/system/pipe-uploads-vm-pull.timer"; check "installer: four units, reading the VM's settings, after white's 04:10 copy" $?
 k1="$(cat "$T/root/root/.ssh/pull_uploads_vm.pub")"; ROOT="$T/root" bash "$HERE/vm-uploads-pull-install.sh" > "$T/out" 2> "$T/err" < /dev/null; [ "$(cat "$T/root/root/.ssh/pull_uploads_vm.pub")" = "$k1" ]; check "installer: a second run keeps the key and the settings" $?
 rm -rf "$T/root"; mkdir -p "$T/root/etc"; printf 'ALERT_CMD=/usr/local/bin/notify-telegram\nSOURCE=x\n' > "$T/root/etc/pipe-uploads.env"; ROOT="$T/root" bash "$HERE/vm-uploads-pull-install.sh" > "$T/out" 2> "$T/err" < /dev/null; grep -q '^ALERT_CMD=/usr/local/bin/notify-telegram' "$T/root/etc/pipe-uploads-vm.env"; check "installer: the alert channel of white's copy is reused" $?
+
+# ---- white on the S3 driver (the bucket is white's storage; the VM is local)
+export FAKE_BUCKET="$T/bucket"; ENVW="$T/white.env"; STAGE="$T/white-stage"
+export WHITE_STAGE="$STAGE" WHITE_ENV_FILE="$ENVW"
+s3env() { printf 'STORAGE_DRIVER=s3\nS3_ENDPOINT=http://g1:3900,http://g2:3900\nS3_REGION=garage\nS3_BUCKET=bridge-uploads\nS3_ACCESS_KEY_ID=AKTEST\nS3_SECRET_ACCESS_KEY=SECRETTEST\n' > "$ENVW"; }
+sreset() { reset; rm -rf "$FAKE_BUCKET" "$STAGE"; mkdir -p "$FAKE_BUCKET/promo/landing"; s3env
+  printf 'parcel-one' > "$FAKE_BUCKET/aaaa1111.zip"; printf 'landing-zip' > "$FAKE_BUCKET/promo/landing/lll.zip"; rm -f "$W"/*.zip; }  # the volume is the stale one: not read
+export WHITE_DRIVER=auto
+sreset; S to-vm; code=$?
+[ "$code" = 0 ] && same "$FAKE_BUCKET/aaaa1111.zip" "$V/aaaa1111.zip" && same "$FAKE_BUCKET/promo/landing/lll.zip" "$V/promo/landing/lll.zip" && grep -q 'verified: all 2 source files' "$T/out"; check "s3: to-vm copies the BUCKET's files (the ones the volume does not have) to the VM" $?
+sreset; S to-vm; [ ! -e "$STAGE" ]; check "s3: to-vm removes the staging directory on white afterwards" $?
+sreset; : > "$FAKE_BUCKET/zzzz.zip"; rm "$FAKE_BUCKET/zzzz.zip"; S to-vm; [ ! -e "$V/chat/cccc3333.png" ]; check "s3: to-vm does not read white's stale volume (its files that are not in the bucket stay out)" $?
+sreset; S to-vm; grep -q 'docker-run mode=600 copy' "$LOG" && ! grep -rq 'SECRETTEST\|AKTEST' "$LOG" "$T/out" "$T/err"; check "s3: rclone gets the key through a mode-600 env-file; the key is in no log, no output" $?
+sreset; S to-vm; grep -q 'pi@white :: .*sudo env ENV_FILE=' "$LOG" && grep -q 'docker-run mode=600 copy' "$LOG"; check "s3: the helper runs on white with white's bridge.env" $?
+sreset; FAKE_BUCKET_DOWN=1 S to-vm; [ "$?" = 1 ] && grep -q 'could not stage the bucket' "$T/err" && [ -z "$(ls -A "$V")" ] && [ ! -e "$STAGE" ]; check "s3: a bucket that cannot be reached stops to-vm before anything is sent, and the stage is cleaned" $?
+sreset; printf 'vm-file' > "$V/vvvv5555.zip"; mkdir -p "$V/chat"; printf 'vm-chat' > "$V/chat/wwww6666.png"; S to-white; code=$?
+[ "$code" = 0 ] && same "$V/vvvv5555.zip" "$FAKE_BUCKET/vvvv5555.zip" && same "$V/chat/wwww6666.png" "$FAKE_BUCKET/chat/wwww6666.png" && [ ! -e "$W/vvvv5555.zip" ] && [ ! -e "$STAGE" ] && grep -q 'every file is there and identical' "$T/out"; check "s3: to-white puts the VM's files into the bucket (not into the volume), checks them, cleans the stage" $?
+sreset; printf 'vm-version' > "$V/aaaa1111.zip"; S to-white; [ "$(cat "$FAKE_BUCKET/aaaa1111.zip")" = parcel-one ]; check "s3: to-white never overwrites a name already in the bucket" $?
+sreset; [ -f "$FAKE_BUCKET/promo/landing/lll.zip" ] && printf 'v' > "$V/v.zip"; S to-white; [ -f "$FAKE_BUCKET/promo/landing/lll.zip" ] && [ "$(find "$FAKE_BUCKET" -type f | wc -l | tr -d ' ')" = 3 ]; check "s3: to-white deletes nothing from the bucket" $?
+sreset; rm -rf "$V"; mkdir -p "$V"; S to-white; [ "$?" = 1 ] && grep -q 'nothing to copy' "$T/err" && [ ! -e "$STAGE" ]; check "s3: to-white with an empty VM volume refuses and cleans the stage" $?
+sreset; printf 'v' > "$V/v.zip"; FAKE_BUCKET_DOWN=1 S to-white; [ "$?" = 1 ] && grep -q 'could not put the VM' "$T/err" && [ ! -e "$STAGE" ]; check "s3: to-white with an unreachable bucket fails loudly (the files stay on the VM)" $?
+sreset; printf 'STORAGE_DRIVER=local\n' > "$ENVW"; S to-vm; [ "$?" = 0 ] && ! grep -q 'docker-run' "$LOG" && [ ! -e "$V/aaaa1111.zip" ]; check "auto: a white whose bridge.env says local uses its volume (no bucket involved)" $?
+sreset; rm -f "$ENVW"; S to-vm; [ "$?" = 1 ] && grep -q 'cannot tell white.s STORAGE_DRIVER' "$T/err" && [ -z "$(ls -A "$V")" ]; check "auto: an unreadable bridge.env → refused, nothing copied (no guessing)" $?
+sreset; S status; grep -q 'white: STORAGE_DRIVER=s3' "$T/out"; check "status says white's files are in the bucket" $?
+export WHITE_DRIVER=local; unset WHITE_ENV_FILE WHITE_STAGE
 
 # ---- usage
 S bogus; [ "$?" = 2 ]; check "an unknown command: usage, exit 2" $?

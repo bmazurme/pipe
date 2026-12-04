@@ -58,8 +58,8 @@ ssh_ "$STANDBY" 'test -s ~/.pipe/bridge.env.age' || die "the encrypted copy did 
 echo "== stack scripts and files, failover and promote scripts"
 tar_ -C "$ROOT/infra/bridge-pi" -c deploy.sh deploy-worker.sh secrets.sh bridge-pi.yml worker-pi.yml Caddyfile \
   | ssh_ "$STANDBY" 'mkdir -p ~/bridge-pi && tar -x -C ~/bridge-pi && chmod +x ~/bridge-pi/*.sh'
-tar_ -C "$ROOT/infra" -c failover/failover-red.sh failover/promote-pi-red.sh standby/promote.sh \
-  | ssh_ "$STANDBY" 'mkdir -p ~/failover ~/standby && tar -x -C /tmp && install -m 755 /tmp/failover/failover-red.sh ~/failover/failover-red.sh && install -m 755 /tmp/failover/promote-pi-red.sh ~/failover/promote-pi-red.sh && install -m 755 /tmp/standby/promote.sh ~/standby/promote.sh && rm -rf /tmp/failover /tmp/standby'
+tar_ -C "$ROOT/infra" -c failover/failover-red.sh failover/promote-pi-red.sh bridge-cloud/bucket-copy.sh standby/promote.sh \
+  | ssh_ "$STANDBY" 'mkdir -p ~/failover ~/standby && tar -x -C /tmp && install -m 755 /tmp/failover/failover-red.sh ~/failover/failover-red.sh && install -m 755 /tmp/failover/promote-pi-red.sh ~/failover/promote-pi-red.sh && install -m 755 /tmp/bridge-cloud/bucket-copy.sh ~/failover/bucket-copy.sh && install -m 755 /tmp/standby/promote.sh ~/standby/promote.sh && rm -rf /tmp/failover /tmp/standby /tmp/bridge-cloud'
 
 echo "== daily image pre-pull on red"
 ssh_ "$STANDBY" 'sudo bash -s' <<'REMOTE'

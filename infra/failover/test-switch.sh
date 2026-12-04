@@ -93,11 +93,11 @@ case "$*" in
   *-D*) if [ -f "$T/flipped" ] && [ -z "${FAKE_PUBLIC_STILL_PI:-}" ]; then printf 'HTTP/2 200\r\nx-pipe-site: vm\r\n\r\n'; else printf 'HTTP/2 200\r\nx-pipe-site: %s\r\n\r\n' "${FAKE_SITE-pi}"; fi ;;
 esac
 SH
-for n in refresh uploads cloudpg; do
+for n in refresh uploads landing cloudpg; do
   printf '#!/usr/bin/env bash\necho "%s $* [PUBLIC_SITE_CHECK=${PUBLIC_SITE_CHECK:-}]" >> "$LOG"\n[ -n "${FAKE_%s_FAIL:-}" ] && { echo "%s failed" >&2; exit 1; }\nexit 0\n' "$n" "$(printf '%s' "$n" | tr a-z A-Z)" "$n" > "$BIN/$n.sh"
 done
-chmod +x "$BIN/ssh" "$BIN/curl" "$BIN/refresh.sh" "$BIN/uploads.sh" "$BIN/cloudpg.sh"
-export T WHITE=pi@white RED=pi@red VM=bmazur@vm VM_SSH_OPTS="" REFRESH_VM_DB="$BIN/refresh.sh" UPLOADS_SYNC="$BIN/uploads.sh" CLOUD_PG="$BIN/cloudpg.sh" LOCK_DIR="$T/lock" NAP_SECONDS=0 LEADER_WAIT_SECONDS=5 PUBLIC_WAIT_SECONDS=15
+chmod +x "$BIN/ssh" "$BIN/curl" "$BIN/refresh.sh" "$BIN/uploads.sh" "$BIN/landing.sh" "$BIN/cloudpg.sh"
+export T WHITE=pi@white RED=pi@red VM=bmazur@vm VM_SSH_OPTS="" REFRESH_VM_DB="$BIN/refresh.sh" UPLOADS_SYNC="$BIN/uploads.sh" LANDING_SYNC="$BIN/landing.sh" CLOUD_PG="$BIN/cloudpg.sh" LOCK_DIR="$T/lock" NAP_SECONDS=0 LEADER_WAIT_SECONDS=5 PUBLIC_WAIT_SECONDS=15
 S() { : > "$LOG"; rm -rf "$T/lock" "$T/flipped"; bash "$HERE/switch-to-vm.sh" "$@" > "$T/out" 2> "$T/err" < "${STDIN:-/dev/null}"; }
 WORD="$T/word"; echo SWITCH-TO-VM > "$WORD"
 refused() { [ "$?" = 1 ] && grep -q 'REFUSED' "$T/err"; }
@@ -187,6 +187,8 @@ no_dns() { ! grep -q 'FLIP-APPLY' "$LOG"; }
 FAKE_REFRESH_FAIL=1 STDIN="$WORD" S switch --accept-no-leader-backup; code=$?
 [ "$code" = 1 ] && grep -q 'stopped at step 2' "$T/err" && rolled_back && no_dns && ! grep -q 'OWN-TERM' "$LOG"; check "step 2 fails (the data): white is unlabelled and its backend returns; the VM's term was never touched; DNS untouched" $?
 FAKE_UPLOADS_FAIL=1 STDIN="$WORD" S switch --accept-no-leader-backup; [ "$?" = 1 ] && grep -q 'stopped at step 2' "$T/err" && rolled_back && no_dns; check "the files fail: the same, put back" $?
+STDIN="$WORD" S switch --accept-no-leader-backup; [ "$?" = 0 ] && [ "$(ord '^landing to-vm')" -gt "$(ord '^uploads to-vm')" ]; check "the landing volume is copied (to-vm) right after the files" $?
+FAKE_LANDING_FAIL=1 STDIN="$WORD" S switch --accept-no-leader-backup; [ "$?" = 0 ] && grep -q 'WARNING: the promo landing' "$T/out" && grep -q 'was NOT copied' "$T/out" && grep -q 'DONE' "$T/out"; check "a landing that fails does NOT stop the switch: a WARNING, and the final report says it was not copied" $?
 FAKE_REDEPLOY_FAIL=1 STDIN="$WORD" S switch --accept-no-leader-backup; code=$?
 [ "$code" = 1 ] && grep -q 'stopped at step 3' "$T/err" && rolled_back && no_dns && ! grep -q 'OWN-TERM' "$LOG"; check "step 3 fails (the redeploy): put back, and the VM's term (still 0) is left alone" $?
 FAKE_LEADER_NEVER=1 STDIN="$WORD" S switch --accept-no-leader-backup; code=$?
