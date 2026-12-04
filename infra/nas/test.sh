@@ -216,6 +216,8 @@ for a in "$@"; do last="$a"; done
 printf '%s\n' "$last" > "$FAKE_CURL_URL"
 # the --data body is the argument after --data
 while [ $# -gt 0 ]; do [ "$1" = --data ] && { printf '%s' "$2" > "$FAKE_CURL_BODY"; break; }; shift; done
+# the pinned (LAN) address does not answer: a connection failure, only for the request that carries --resolve
+case " $* " in *" --resolve "*) [ -z "${FAKE_PINNED_DOWN:-}" ] || exit "$FAKE_PINNED_DOWN" ;; esac
 [ -z "${FAKE_CURL_FAIL:-}" ]
 SH
   chmod +x "$T/bin/curl"
@@ -249,6 +251,10 @@ SH
   grep -q -- '--resolve api.test:443:192.0.2.10' "$T/curl-args"; check "report: goes to the stack's address when BRIDGE_RESOLVE is set" $?
   grep -q 'Authorization: Bearer brk_secret' "$T/curl-stdin" && ! grep -q brk_secret "$T/curl-args"; check "report: the key is on curl's stdin, not in its arguments" $?
   jq -e '.host == "TestNAS"' "$T/curl-body" >/dev/null; check "report: the body that is sent is the report" $?
+  : > "$T/curl-args"; FAKE_PINNED_DOWN=28 BRIDGE_API_KEY=brk_secret BRIDGE_RESOLVE=api.test:443:192.0.2.10 BRIDGE_API_URL=https://api.test rep; code=$?
+  [ "$code" -eq 0 ] && [ "$(grep -c -- '--max-time' "$T/curl-args")" = 2 ] && [ "$(grep -c -- '--resolve' "$T/curl-args")" = 1 ]; check "report: the pinned address does not answer (curl 28) → the ordinary way is tried, and the report is delivered" $?
+  : > "$T/curl-args"; FAKE_PINNED_DOWN=22 BRIDGE_API_KEY=brk_secret BRIDGE_RESOLVE=api.test:443:192.0.2.10 BRIDGE_API_URL=https://api.test rep; code=$?
+  [ "$code" -ne 0 ] && [ "$(grep -c -- '--max-time' "$T/curl-args")" = 1 ]; check "report: an ANSWER of 4xx/5xx from the pinned address is not a reason to send it twice" $?
   FAKE_CURL_FAIL=1 BRIDGE_API_KEY=brk_secret BRIDGE_API_URL=https://api.test rep; code=$?
   [ "$code" -ne 0 ] && grep -q 'did not take' "$T/out"; check "report: bridge refusing it is a non-zero exit with a message" $?
 else
