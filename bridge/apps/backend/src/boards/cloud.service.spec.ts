@@ -176,3 +176,33 @@ describe('CloudReportDto', () => {
     );
   });
 });
+
+describe('CloudService.backupTakenAt', () => {
+  const row = (reportedAt: string, backups: unknown) => ({
+    reportedAt: new Date(reportedAt),
+    data: { backups },
+  });
+  const make = (rows: unknown[]) =>
+    new CloudService({ find: jest.fn(async () => rows) } as never);
+
+  it('is the newest report that carries the backup: its moment minus the measured age', async () => {
+    const service = make([
+      row('2026-12-04T20:00:00Z', [{ name: 'bridge-dump', ageHours: 2 }]),
+      row('2026-12-04T10:00:00Z', [{ name: 'bridge-dump', ageHours: 1 }]),
+    ]);
+
+    await expect(service.backupTakenAt('bridge-dump')).resolves.toEqual(
+      new Date('2026-12-04T18:00:00Z'),
+    );
+  });
+
+  it('skips a report that has no age for it, and answers null when none has it', async () => {
+    const service = make([
+      row('2026-12-04T20:00:00Z', [{ name: 'bridge-dump', ageHours: null }]),
+      row('2026-12-04T19:00:00Z', [{ name: 'notes', ageHours: 3 }]),
+      row('2026-12-04T18:00:00Z', undefined),
+    ]);
+
+    await expect(service.backupTakenAt('bridge-dump')).resolves.toBeNull();
+  });
+});

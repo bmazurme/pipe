@@ -171,3 +171,82 @@ describe('BackupStatusService caching', () => {
     expect(destroy).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('BackupStatusService.getStatus — the cloud VM leads (no Garage to read)', () => {
+  const takenAt = new Date('2026-12-04T18:01:52Z');
+  const cloud = (value: Date | null | Error) =>
+    ({
+      backupTakenAt: jest.fn(async () => {
+        if (value instanceof Error) throw value;
+
+        return value;
+      }),
+    }) as never;
+
+  it("uses the leader's own dump (as the VM agent reported it) when the backup S3 is not configured", async () => {
+    const service = new BackupStatusService(
+      { get: jest.fn() } as never,
+      undefined,
+      cloud(takenAt),
+    );
+
+    await expect(service.getStatus()).resolves.toEqual({
+      configured: true,
+      lastBackupAt: takenAt.toISOString(),
+      rawBytes: null,
+      source: 'leader-dump',
+    });
+  });
+
+  it('uses it too when the Garage mirror cannot be read', async () => {
+    const send = jest.fn(() => {
+      throw new Error('connect ETIMEDOUT');
+    });
+    const service = new BackupStatusService(
+      { get: jest.fn((key: string) => CONFIGURED_ENV[key as never]) } as never,
+      () => ({ send, destroy: jest.fn() }) as unknown as S3Client,
+      cloud(takenAt),
+    );
+
+    const status = await service.getStatus();
+
+    expect(status.lastBackupAt).toBe(takenAt.toISOString());
+    expect(status.source).toBe('leader-dump');
+    expect(status.error).toBeUndefined();
+  });
+
+  it('does not look at the cloud reports while the Garage mirror answers', async () => {
+    const backupTakenAt = jest.fn();
+    const send = jest.fn((command: { input: { Key: string } }) =>
+      textBody(
+        command.input.Key === 'LATEST' ? '20261204T030000Z' : 'RAW_BYTES=1\n',
+      ),
+    );
+    const service = new BackupStatusService(
+      { get: jest.fn((key: string) => CONFIGURED_ENV[key as never]) } as never,
+      () => ({ send, destroy: jest.fn() }) as unknown as S3Client,
+      { backupTakenAt } as never,
+    );
+
+    const status = await service.getStatus();
+
+    expect(status.lastBackupAt).not.toBeNull();
+    expect(backupTakenAt).not.toHaveBeenCalled();
+  });
+
+  it('stays «not configured» when there is no dump report either, or the reports cannot be read', async () => {
+    for (const value of [null, new Error('db down')]) {
+      const service = new BackupStatusService(
+        { get: jest.fn() } as never,
+        undefined,
+        cloud(value),
+      );
+
+      await expect(service.getStatus()).resolves.toEqual({
+        configured: false,
+        lastBackupAt: null,
+        rawBytes: null,
+      });
+    }
+  });
+});
