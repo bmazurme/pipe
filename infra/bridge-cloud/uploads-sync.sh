@@ -19,7 +19,7 @@
 # What it will not do: delete anything at the destination (a merge with --ignore-existing: a file that is already there is never overwritten — a
 # name is a random uuid, so the same name is the same bytes), or copy more than MAX_MB (default 2000) without MAX_MB being raised. It checks the result: every
 # file of the source must be at the destination with the same size, or it exits 1 and says which.
-# The bytes go through this workstation (ssh to both ends; one attempt each, never retried). Files are tar'd with numeric owners, so the container user of the
+# The bytes go through this workstation (ssh to both ends). Only the files that are missing at the destination (by name and size) are sent, so a copy after a pre-seed moves only what is new; a connection that cannot be made (ssh exit 255) is tried 3 times, 10 s apart (UPLOADS_RETRY_SLEEP) — everything here is a merge, so repeating is safe. Files are tar'd with numeric owners, so the container user of the
 # image owns them on the other side too.
 #
 # Environment: WHITE (pi@192.168.50.11), RED (pi@192.168.50.12), VM (bmazur@89.169.132.49), VM_SSH_OPTS («-i ~/.ssh/pipe_cloud_vm»),
@@ -53,8 +53,18 @@ host_ssh_in() { local h="$1"; shift; case "$h" in "$VM") ssh "${SSH_BASE[@]}" $V
 
 # «name size» for every file under a directory, sorted — portable (no find -printf: the remote side is GNU, the tests are not)
 LIST='cd "$D" 2>/dev/null && find . -type f | sed "s#^\./##" | LC_ALL=C sort | while IFS= read -r f; do printf "%s %s\n" "$f" "$(wc -c < "$f" | tr -d " ")"; done'
-list_of() { # <host> <dir> — the listing; an absent directory is an empty one
-  host_ssh "$1" "sudo env D='$2' bash -c '$LIST'" 2>/dev/null || true; }
+RETRY_SLEEP="${UPLOADS_RETRY_SLEEP:-10}"
+# A connection that cannot be made (ssh exit 255: «timed out during banner exchange» was seen to the VM during a switch) is tried 3 times; every step here is a merge or a read,
+# so doing it again is safe. A listing of an absent directory is an empty one.
+list_of() { # <host> <dir>
+  local i out rc=0
+  for i in 1 2 3; do
+    rc=0; out="$(host_ssh "$1" "sudo env D='$2' bash -c '$LIST'" 2>/dev/null)" || rc=$?
+    [ "$rc" = 255 ] || break
+    sleep "$RETRY_SLEEP"
+  done
+  printf '%s' "$out"
+}
 
 summary() { # <host> <dir> <label>
   local l n b
@@ -78,23 +88,34 @@ white_driver() {
 stage_clean() { host_ssh "$WHITE" "sudo rm -rf '$WHITE_STAGE'" >/dev/null 2>&1 || true; }
 
 copy() { # <src host> <src dir> <dst host> <dst dir>
-  local sh="$1" sd="$2" dh="$3" dd="$4" src dst missing bytes
+  local sh="$1" sd="$2" dh="$3" dd="$4" src dst missing todo bytes n i
   src="$(list_of "$sh" "$sd")"
   [ -n "$src" ] || die "nothing to copy: no files in $sd on $sh"
-  bytes="$(printf '%s\n' "$src" | awk '{s+=$NF} END {print s+0}')"
-  if [ "$bytes" -gt $(( MAX_MB * 1024 * 1024 )) ]; then die "$(( bytes / 1024 / 1024 )) MB is more than MAX_MB=$MAX_MB — raise MAX_MB if that is right"; fi
-  say "copying $(printf '%s\n' "$src" | wc -l | tr -d ' ') files ($bytes bytes) from $sh:$sd to $dh:$dd — merge, nothing is deleted or overwritten"
-  # the stream: tar on the source, staged on the destination, then rsync --ignore-existing into place (as root, ownership kept)
-  host_ssh "$sh" "sudo tar -C '$sd' --numeric-owner -cf - ." \
-    | host_ssh_in "$dh" "set -e; t=\$(sudo mktemp -d /var/tmp/uploads-sync.XXXXXX); trap 'sudo rm -rf \"\$t\"' EXIT; sudo tar -xf - -C \"\$t\" --numeric-owner; sudo mkdir -p '$dd'; sudo rsync -a --ignore-existing \"\$t\"/ '$dd'/" \
-    || die "the transfer failed — the destination only ever gains files, so it is safe to run again"
   dst="$(list_of "$dh" "$dd")"
+  # only what is not already at the destination with the same size goes over the wire (the first copy, a pre-seed, does the bulk; the one at T-0 then moves what is new)
+  todo="$(LC_ALL=C comm -23 <(printf '%s\n' "$src") <(printf '%s\n' "$dst"))"
+  n="$(printf '%s\n' "$src" | wc -l | tr -d ' ')"
+  if [ -z "$todo" ]; then
+    say "all $n files are already at $dh:$dd with the same size — nothing to send"
+  else
+    bytes="$(printf '%s\n' "$todo" | awk '{s+=$NF} END {print s+0}')"
+    if [ "$bytes" -gt $(( MAX_MB * 1024 * 1024 )) ]; then die "$(( bytes / 1024 / 1024 )) MB is more than MAX_MB=$MAX_MB — raise MAX_MB if that is right"; fi
+    say "copying $(printf '%s\n' "$todo" | wc -l | tr -d ' ') of $n files ($bytes bytes) from $sh:$sd to $dh:$dd — merge, nothing is deleted or overwritten"
+    # the stream: tar of the missing names on the source, staged on the destination, then rsync --ignore-existing into place (as root, ownership kept)
+    for i in 1 2 3; do
+      if printf '%s\n' "$todo" | sed 's/ [0-9][0-9]*$//' | host_ssh_in "$sh" "sudo tar -C '$sd' --numeric-owner -cf - -T -" \
+        | host_ssh_in "$dh" "set -e; t=\$(sudo mktemp -d /var/tmp/uploads-sync.XXXXXX); trap 'sudo rm -rf \"\$t\"' EXIT; sudo tar -xf - -C \"\$t\" --numeric-owner; sudo mkdir -p '$dd'; sudo rsync -a --ignore-existing \"\$t\"/ '$dd'/"; then break; fi
+      [ "$i" -lt 3 ] || die "the transfer failed 3 times — the destination only ever gains files, so it is safe to run again"
+      say "transfer attempt $i failed — again in ${RETRY_SLEEP}s (a merge: safe to repeat)"; sleep "$RETRY_SLEEP"
+    done
+    dst="$(list_of "$dh" "$dd")"
+  fi
   missing="$(LC_ALL=C comm -23 <(printf '%s\n' "$src") <(printf '%s\n' "$dst"))"
   if [ -n "$missing" ]; then
     printf 'uploads-sync: %s file(s) are missing at the destination or differ in size:\n' "$(printf '%s\n' "$missing" | wc -l | tr -d ' ')" >&2
     printf '%s\n' "$missing" | head -10 | sed 's/^/  /' >&2; exit 1
   fi
-  say "verified: all $(printf '%s\n' "$src" | wc -l | tr -d ' ') source files are at the destination with the same size"
+  say "verified: all $n source files are at the destination with the same size"
 }
 
 # landing-sync.sh reuses the helpers above: sourced with UPLOADS_SYNC_LIB=1 it only defines them

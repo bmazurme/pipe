@@ -6,7 +6,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 NPASS=0; NFAIL=0; BIN="$T/bin"; mkdir -p "$BIN"; export PATH="$BIN:$PATH"
 check() { if [ "$2" -eq 0 ]; then NPASS=$((NPASS + 1)); echo "ok   $1"; else NFAIL=$((NFAIL + 1)); echo "FAIL $1"; sed 's/^/     | /' "$T/out" "$T/err" 2>/dev/null | head -8; fi; }
-LOG="$T/calls.log"; export LOG
+LOG="$T/calls.log"; export LOG T; export UPLOADS_RETRY_SLEEP=0
 
 # the fake ssh: the last argument is the command, run here; -n means «do not read stdin»; the options before the host are logged
 cat > "$BIN/ssh" <<'SH'
@@ -24,6 +24,7 @@ done
 cmd="${args[$((n - 1))]}"
 echo "$host :: [$opts ] ${cmd:0:90}" >> "$LOG"
 [ "${FAKE_FAIL_HOST:-}" = "$host" ] && { echo "ssh: connect failed" >&2; exit 255; }
+if [ "${FAKE_FLAKY_HOST:-}" = "$host" ] && [[ "$cmd" == *"${FAKE_FLAKY_MATCH:-}"* ]] && [ -s "$T/flaky" ]; then n="$(cat "$T/flaky")"; if [ "$n" -gt 0 ]; then echo $((n - 1)) > "$T/flaky"; echo "Connection timed out during banner exchange" >&2; exit 255; fi; fi
 if [ "$nflag" = 1 ]; then exec bash -c "$cmd" < /dev/null; else exec bash -c "$cmd"; fi
 SH
 printf '#!/usr/bin/env bash\nexec "$@"\n' > "$BIN/sudo"
@@ -77,6 +78,19 @@ reset; FAKE_FAIL_HOST=bmazur@vm S to-vm; [ "$?" = 1 ] && grep -q 'the transfer f
 reset; S to-vm; ! grep -E 'bmazur@vm' "$LOG" | grep -vq '\-i /k/vm' && ! grep -E 'pi@white' "$LOG" | grep -q '/k/vm'; check "the VM's ssh key options go to the VM and to nobody else" $?
 reset; S to-vm; ! grep -q 'rm -rf /\*\|--delete' "$LOG" && ! grep -q 'rsync -a --delete' "$HERE/uploads-sync.sh"; check "nothing in the transfer deletes (no --delete anywhere)" $?
 reset; S to-vm; [ -z "$(ls -d /var/tmp/uploads-sync.* 2>/dev/null)" ]; check "to-vm: the staging directory is removed afterwards" $?
+
+# ---- a flaky connection, and only what is missing goes over the wire
+reset; echo 1 > "$T/flaky"; FAKE_FLAKY_HOST=bmazur@vm FAKE_FLAKY_MATCH='tar -xf' S to-vm; code=$?
+[ "$code" = 0 ] && grep -q 'transfer attempt 1 failed' "$T/out" && [ "$(find "$V" -type f | wc -l | tr -d ' ')" = 3 ] && grep -q 'verified: all 3 source files' "$T/out"; check "to-vm: one «timed out during banner exchange» is retried and the copy succeeds" $?
+reset; echo 5 > "$T/flaky"; FAKE_FLAKY_HOST=bmazur@vm FAKE_FLAKY_MATCH='tar -xf' S to-vm; [ "$?" = 1 ] && grep -q 'failed 3 times' "$T/err"; check "to-vm: a connection that keeps failing stops after 3 attempts, with the merge-is-safe message" $?
+reset; S to-vm; : > "$LOG"; S to-vm; code=$?
+[ "$code" = 0 ] && grep -q 'all 3 files are already at .* with the same size — nothing to send' "$T/out" && ! grep -q 'cf - -T' "$LOG" && grep -q 'verified: all 3 source files' "$T/out"; check "to-vm: a second run sends nothing (the pre-seed did the bulk) and still verifies" $?
+reset; S to-vm; rm "$V/chat/cccc3333.png"; : > "$LOG"; S to-vm; code=$?
+[ "$code" = 0 ] && grep -q 'copying 1 of 3 files' "$T/out" && same "$W/chat/cccc3333.png" "$V/chat/cccc3333.png"; check "to-vm: a file that went missing at the destination is the only one sent again" $?
+reset; S to-vm; printf 'new-on-white' > "$W/eeee5555.zip"; S to-vm; [ "$?" = 0 ] && grep -q 'copying 1 of 4 files' "$T/out" && same "$W/eeee5555.zip" "$V/eeee5555.zip"; check "to-vm: a file added at white after the pre-seed is picked up at T-0 (only that one)" $?
+reset; MAX_MB=0 S to-vm; S to-vm; MAX_MB=0 S to-vm; [ "$?" = 0 ]; check "to-vm: MAX_MB counts what would be sent, not what is already there (a complete destination passes MAX_MB=0)" $?
+
+reset; echo 2 > "$T/flaky"; FAKE_FLAKY_HOST=bmazur@vm S to-vm; [ "$?" = 0 ] && [ "$(find "$V" -type f | wc -l | tr -d ' ')" = 3 ]; check "to-vm: a listing that times out is retried inside the listing (the copy does not mistake it for an empty directory)" $?
 
 # ---- to-white (the way back)
 reset; printf 'vm-file' > "$V/vvvv5555.zip"; mkdir -p "$V/chat"; printf 'vm-chat' > "$V/chat/wwww6666.png"; S to-white; code=$?

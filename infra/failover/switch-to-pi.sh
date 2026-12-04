@@ -284,7 +284,7 @@ note "white's backend and frontend services are set to the VM's images"
 
 say "== 4. white leads"
 STAGE=4
-white_ssh 'docker node ls -q | xargs -r docker node update --label-rm leader-site >/dev/null 2>&1; echo unlabelled' | grep -q unlabelled
+white_ssh 'for n in $(docker node ls -q); do docker node update --label-rm leader-site "$n" >/dev/null 2>&1 || true; done; left=$(docker node ls -q | xargs -r docker node inspect --format "{{.Spec.Labels}}" 2>/dev/null | grep -c leader-site || true); if [ "${left:-1}" = 0 ]; then echo unlabelled; fi' | grep -q unlabelled
 white_ssh "docker service scale bridge_backend=$WHITE_REPLICAS >/dev/null && echo scaled" | grep -q scaled
 note "the leader-site label is off the node; white's backend is scaled to $WHITE_REPLICAS"
 ok=0; waited=0

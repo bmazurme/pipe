@@ -25,6 +25,17 @@ Per-module detail for bridge, worker and chat lives in `docs/components.md` (mov
 
 Cross-cutting detail that spans more than one product — port assignments, the full secrets/env-var table, state-file formats, manifest versioning, the anonymization-completeness check, unified machine auth — lives in `ECOSYSTEM.md`. Read it before making a change that touches more than one product. Each product also has its own README with product-specific setup/usage detail (`sync/README.md`, `reports/README.md`, `bridge/README.md`).
 
+## Standing requirements (the owner's, 2026-12-04 — they apply to every design decision)
+
+1. **A pool, never a single choice.** Every external dependency — a model/API provider, an API key, a VPN link or relay, a server or site, a DNS or storage backend — has at least two interchangeable options, picked at call time with a fallback when the first one is unavailable (blocked, unpaid, down, throttled). Code with exactly one provider on its path is a defect to be reported, not a default to be kept. When adding a feature, say which pool it draws from and what happens when its first member fails.
+2. **Fault tolerant.** A failure of one machine, link, provider or account degrades the system, it does not stop it; a failure must be visible (a watcher, see R1 in `DEVELOPMENT-PLAN.md`), never silent.
+3. **Scalable.** Capacity is added by enrolling another node/worker/provider, not by editing code or configs by hand.
+4. **Mobile hardware.** The physical side must come apart quickly, travel and come up again quickly: no addresses, ports or hostnames tied to one room (names and discovery, DHCP reservations as an optimisation not a dependency), every node rebuilt from scripts + encrypted secrets + backups, nothing that exists only on one disk.
+5. **Fast migration between providers and servers.** Moving the software from one provider/server to another is a rehearsed procedure (`infra/failover/switch-to-*.sh`, age-encrypted backups, image digests, `bucket-copy.sh`/`uploads-sync.sh`), not a project. Provider-specific details live in configuration, not in code; a provider is replaced by editing a settings row.
+6. **Under evaluation, not yet a requirement:** a portable, wearable bootstrap device (e.g. a Raspberry Pi 4) that brings the infrastructure up quickly anywhere — assessed in `DEVELOPMENT-PLAN.md` §11.7.
+7. **The local model layer is for experiments and deferred background work only** (e.g. nights); it is never on an interactive or critical path, and nothing depends on it being up.
+8. **No hardware purchases are planned.** Work with the boards and VM that exist. Moving the home cluster into the new chassis (`home-lab`) happens only after that setup has been fully tested, and not before the real `switch-to-vm.sh` has been run and observed.
+
 ## Repository layout & install model
 
 `packages/protocol`, `harness`, `sync`, and `worker` are real npm workspaces, declared in the root `package.json` (IMPROVEMENTS_TECH.md 5.1 — `reports/` and `bridge/` were deliberately left out of this, see below). A single `npm install` from the repo root sets up all four; `sync/package.json` and `worker/package.json` depend on `@pipe/protocol` via a plain workspace-resolved range (`"@pipe/protocol": "*"`), not a `file:` path, and neither has its own lockfile or `node_modules` anymore — everything hoists into the root's.
