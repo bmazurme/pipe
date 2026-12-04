@@ -80,6 +80,16 @@ export class BoardMetricsService {
     }
   }
 
+  // When each board's agent last reported (whoever's key it used) — what the Nodes tile falls back on when the Swarm itself is out of reach
+  // (the cloud VM has a Swarm of its own: the home cluster is not visible from there, but the boards keep reporting to whoever leads).
+  async lastSeen(): Promise<Map<string, Date>> {
+    const rows = (await this.metrics.query(
+      `SELECT host, max("at") AS "at" FROM board_metrics GROUP BY host`,
+    )) as { host: string; at: Date | string }[];
+
+    return new Map(rows.map((row) => [row.host, new Date(row.at)]));
+  }
+
   // The newest reading of each board with the verdict, and the graph of the last `hours` hours (an average per bucket).
   async summary(
     userId: number,
