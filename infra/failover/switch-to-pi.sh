@@ -58,7 +58,12 @@ CLOUD_PG="${CLOUD_PG:-$CLOUD_DIR/cloud-pg.sh}"
 BRIDGE_PG="${BRIDGE_PG:-$CLOUD_DIR/bridge-pg.sh}"
 # the same lock as switch-to-vm.sh: the two directions must never run together
 LOCK_DIR="${LOCK_DIR:-${TMPDIR:-/tmp}/switch-to-vm.lock}"
-SSH_BASE=(-o BatchMode=yes -o ConnectTimeout=60)
+# The path from this machine to the hosts can be flaky (a VPN on the Mac drops about one new ssh connection in six at the banner: «Connection timed out during banner exchange»).
+# So ONE connection per host is opened up front, with retries, and every later command rides on it: no new banner exchange left to lose. connect_all re-opens one that dropped.
+SSH_CTL="$(mktemp -d /tmp/sw.XXXXXX)"   # /tmp, not $TMPDIR: a unix-socket path is limited to ~104 characters on macOS
+SSH_BASE=(-o BatchMode=yes -o ConnectTimeout=60 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ControlMaster=auto -o "ControlPath=$SSH_CTL/%C" -o ControlPersist=30m)
+close_ssh() { local s; for s in "$SSH_CTL"/*; do if [ -S "$s" ]; then ssh -o "ControlPath=$s" -O exit x >/dev/null 2>&1 || true; fi; done; rm -rf "$SSH_CTL"; }
+trap close_ssh EXIT
 WHITE_TOOLS='$HOME/.pipe-switch-back'
 
 MODE="${1:-}"; shift || true
@@ -79,6 +84,11 @@ red_ssh() { ssh -n "${SSH_BASE[@]}" "$RED" "$@"; }
 red_ssh_in() { ssh "${SSH_BASE[@]}" "$RED" "$@"; }
 notify() { white_ssh "[ -x /usr/local/bin/notify-telegram ] && /usr/local/bin/notify-telegram '$1' || true" >/dev/null 2>&1 || true; }
 nap() { sleep "${NAP_SECONDS:-$1}"; }   # tests set NAP_SECONDS=0
+warm_ssh() { # warm_ssh <label> <ssh function>: open (or re-open) the shared connection, 6 tries 10 s apart — only a refused connection (255) is retried, nothing runs on the host
+  local label="$1" fn="$2" n=0
+  until "$fn" true >/dev/null 2>&1; do n=$((n + 1)); [ "$n" -ge 6 ] && return 1; say "   ($label: the connection failed — again in 10 s, $n/6)"; nap 10; done
+}
+connect_all() { warm_ssh vm vm_ssh && warm_ssh white white_ssh && warm_ssh red red_ssh; }
 # bridge-pg.sh against white's postgres container (set once the facts are read): the swarm task's name, port 5432 inside it, no root needed
 pg_on_white() { printf 'PG_CONTAINER=%s PG_PORT=5432 PG_ALLOW_NONROOT=1 %s/bridge-pg.sh' "$white_pg" "$WHITE_TOOLS"; }
 
@@ -121,6 +131,7 @@ f_red() { printf '%s\n' "$facts_red" | sed -n "s/^$1=//p" | head -1; }
 # ---- preconditions → refusals; sets NEW (the new epoch), VM_REPLICAS, the images, white_pg
 preflight() {
   say "== what is there"
+  connect_all || die "a host did not answer over ssh (6 attempts, 10 s apart; nothing was changed) — check the path to it (a VPN on this machine?) and run it again"
   gather || die "a host did not answer over ssh (one attempt each; nothing was changed) — run it again"
   local term epoch site recs n_all n_vm rec_epoch hdr labelled
   term="$(f_vm term)"; [ -n "$term" ] || die "cannot read the term of the VM's database (bridge-pg down?)"
@@ -185,6 +196,7 @@ on_failure() {
   local rc=$?
   trap - ERR
   say; say "!! the switch stopped at step $STAGE (exit $rc)." >&2
+  connect_all || true   # a dropped shared connection must not also cost us the way back
   if [ "$STAGE" -ge 5 ]; then
     say "!! The leader record may already name the home. There is NO automatic way back: check $PUBLIC_URL, the VM's backend and white's; going back is a switch the other way (switch-to-vm.sh, higher epoch)." >&2
   elif [ "$STAGE" -lt 1 ]; then
@@ -219,6 +231,7 @@ smoke_on_home_address() {
 
 # ================================================================ abort
 if [ "$MODE" = abort ]; then
+  connect_all || die "a host did not answer over ssh (6 attempts) — nothing was changed; run it again"
   recs="$(white_ssh "cd ~/pipe-dns && ./regru.sh query _leader.ntlstl.dev TXT" 2>/dev/null | tr '\n\t' '|;' || true)"
   printf '%s' "$recs" | grep -q 'site=pi' && die "the leader record already names the home ($recs): DNS has moved, abort cannot undo that. Going back is a switch the other way (switch-to-vm.sh, higher epoch)"
   say "== abort: the record still names the VM — putting the VM back as the leader"
@@ -276,6 +289,7 @@ note "every table has the same number of rows on the VM and on white ($(printf '
 if "$LANDING_SYNC" to-white; then note "the promo landing: white's volume has the VM's live page"; else LANDING_OK=no; note "WARNING: the promo landing was NOT copied back (see above) — the public page is still the old one"; fi
 
 say "== 3. white is made ready: its term, the VM's images"
+connect_all || true
 STAGE=3
 white_ssh "$(pg_on_white) own-term set pi $NEW" | grep -q "^$NEW|pi$"
 note "white's database term is $NEW/pi"
@@ -283,6 +297,7 @@ white_ssh "docker service update --detach=true --image '$VM_BACKEND' bridge_back
 note "white's backend and frontend services are set to the VM's images"
 
 say "== 4. white leads"
+connect_all || true
 STAGE=4
 white_ssh 'for n in $(docker node ls -q); do docker node update --label-rm leader-site "$n" >/dev/null 2>&1 || true; done; left=$(docker node ls -q | xargs -r docker node inspect --format "{{.Spec.Labels}}" 2>/dev/null | grep -c leader-site || true); if [ "${left:-1}" = 0 ]; then echo unlabelled; fi' | grep -q unlabelled
 white_ssh "docker service scale bridge_backend=$WHITE_REPLICAS >/dev/null && echo scaled" | grep -q scaled
@@ -297,6 +312,7 @@ note "white's backend answers health 200 and leader 200 on its own port"
 smoke_on_home_address
 
 say "== 5. DNS — the record first, then the addresses (no automatic way back from here)"
+connect_all || true
 STAGE=5
 white_ssh "cd ~/pipe-dns && WAIT_SECS=600 ./flip.sh pi --epoch $NEW --apply"
 trap - ERR

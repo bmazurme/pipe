@@ -123,7 +123,9 @@ For a VM that is **alive and leading** (the state `switch-to-vm.sh` leaves); a d
 
 **It refuses** unless: ssh answers on all three hosts; the record at **both** name servers says `site=vm` with the epoch the VM's database holds; the public name is answered by the VM and its backend reports leader; white's backend is at 0 and its node carries `leader-site=vm`; white's postgres runs and is a primary; the VM's images are pinned by digest; white has its secrets file and `flip.sh`, and `flip.sh` accepts the new epoch. A white database with no streaming replica is a warning, not a refusal. It shares the lock of `switch-to-vm.sh`.
 
-**Afterwards:** the VM's database is a copy as of the switch — run `infra/bridge-cloud/refresh-vm-db.sh` before the next `switch-to-vm.sh`; drop white's kept previous database after the week. Tests: `test-switch-pi.sh` (66 checks, fake ssh) and `test-way-back-pg.sh` (the data path on two real Postgres containers: dump → staged load → swap → counts → term; skipped without docker).
+**A flaky path to the hosts.** Both switch scripts open ONE shared ssh connection per host up front (6 tries, 10 s apart; `ControlMaster=auto`, `ControlPersist=30m`, keep-alives) and every later command rides on it; the stages re-open one that dropped, and so does the way back. Reason: a VPN on the operator's machine dropped about one new connection in six at the ssh banner (`Connection timed out during banner exchange`), which stopped the 2026-12-04 switches at step 3 — before anything reached the VM — and rolled them back. If a host never answers, the check is refused and nothing is changed.
+
+**Afterwards:** the VM's database is a copy as of the switch — run `infra/bridge-cloud/refresh-vm-db.sh` before the next `switch-to-vm.sh`; drop white's kept previous database after the week. Tests: `test-switch-pi.sh` (71 checks, fake ssh) and `test-way-back-pg.sh` (the data path on two real Postgres containers: dump → staged load → swap → counts → term; skipped without docker).
 
 ## Rehearsal checklist (needs a window of about an hour; white switched off)
 

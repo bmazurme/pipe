@@ -36,6 +36,8 @@ cat > "$BIN/ssh" <<'SH'
 host=""; nflag=0; for a in "${@:1:$#-1}"; do case "$a" in *@*) host="$a";; -n) nflag=1;; esac; done
 cmd="${@: -1}"; stdin=""; if [ "$nflag" = 0 ] && [ ! -t 0 ]; then stdin="$(cat)"; fi
 echo "$host :: $(printf '%s' "$cmd" | tr '\n' ' ' | cut -c1-200)" >> "$LOG"
+case " $* " in *" ControlMaster=auto "*) : > "$T/shared";; esac
+if [ "$cmd" = true ] && [ -n "${FAKE_WARM_FAILS:-}" ]; then c="$(cat "$T/warm" 2>/dev/null || echo 0)"; if [ "$c" -lt "$FAKE_WARM_FAILS" ]; then echo $((c + 1)) > "$T/warm"; exit 255; fi; fi
 case "$host" in
   *@vm)
     case "$stdin" in
@@ -98,7 +100,7 @@ for n in refresh uploads landing cloudpg; do
 done
 chmod +x "$BIN/ssh" "$BIN/curl" "$BIN/refresh.sh" "$BIN/uploads.sh" "$BIN/landing.sh" "$BIN/cloudpg.sh"
 export T WHITE=pi@white RED=pi@red VM=bmazur@vm VM_SSH_OPTS="" REFRESH_VM_DB="$BIN/refresh.sh" UPLOADS_SYNC="$BIN/uploads.sh" LANDING_SYNC="$BIN/landing.sh" CLOUD_PG="$BIN/cloudpg.sh" LOCK_DIR="$T/lock" NAP_SECONDS=0 LEADER_WAIT_SECONDS=5 PUBLIC_WAIT_SECONDS=15
-S() { : > "$LOG"; rm -rf "$T/lock" "$T/flipped"; bash "$HERE/switch-to-vm.sh" "$@" > "$T/out" 2> "$T/err" < "${STDIN:-/dev/null}"; }
+S() { : > "$LOG"; rm -rf "$T/lock" "$T/flipped" "$T/shared"; bash "$HERE/switch-to-vm.sh" "$@" > "$T/out" 2> "$T/err" < "${STDIN:-/dev/null}"; }
 WORD="$T/word"; echo SWITCH-TO-VM > "$WORD"
 refused() { [ "$?" = 1 ] && grep -q 'REFUSED' "$T/err"; }
 mutated() { grep -qE 'LABEL-ADD|SCALE|REFRESH|^refresh|^uploads|LOAD-SECRETS|REDEPLOY|OWN-TERM|FLIP-APPLY|INSTALL-SCRIPTS|DUMP-NOW|FOLLOW-VM' "$LOG"; }
@@ -235,5 +237,11 @@ for script in switch-to-vm.sh switch-to-pi.sh; do
   out="$(PATH="$T/lbin:$PATH" LBL="$LBL" bash -c "${cmd//--label-rm/--no-such-flag-}" 2>&1)"
   [ "$out" != unlabelled ]; check "$script: when the label could not be removed «unlabelled» is NOT printed (the script then tells you to do it by hand)" $?
 done
+
+# ---- a flaky path to the hosts (a VPN on the Mac drops new ssh connections at the banner): the shared connection is opened with retries
+rm -f "$T/warm"; FAKE_WARM_FAILS=2 S check; code=$?
+[ "$code" = 0 ] && grep -q 'the connection failed — again in 10 s, 2/6' "$T/out" && grep -q 'check: every precondition holds' "$T/out"; check "two refused connections are retried (6 tries), then the check goes on" $?
+rm -f "$T/warm"; FAKE_WARM_FAILS=99 S check; refused && grep -q '6 attempts' "$T/err" && ! mutated; check "a host that never answers is refused after 6 tries, nothing changed" $?
+[ -f "$T/shared" ]; check "every ssh call asks for the shared connection (ControlMaster=auto), so one banner exchange per host serves the whole run" $?
 
 echo; echo "$NPASS passed, $NFAIL failed"; [ "$NFAIL" = 0 ]
