@@ -107,6 +107,17 @@ describe('CloudReportDto', () => {
     expect(await errorsOf(report())).toHaveLength(0);
   });
 
+  it('accepts leader.active (is THIS VM the leader?) as a boolean only', async () => {
+    const withActive = (active: unknown) => ({
+      ...report(),
+      leader: { site: 'pi', epoch: 1, active },
+    });
+
+    expect(await errorsOf(withActive(false))).toHaveLength(0);
+    expect(await errorsOf(withActive(true))).toHaveLength(0);
+    expect(await errorsOf(withActive('yes'))).not.toHaveLength(0);
+  });
+
   it('accepts the optional parts', async () => {
     const full = {
       ...report(),

@@ -21,11 +21,12 @@ case "$1 $2" in
   "service ps") cat "$FIX/ps_$3" 2>/dev/null ;;
   "ps -a") [ -f "$FIX/docker_down" ] && exit 1; cat "$FIX/ps" ;;
   "stats --no-stream") cat "$FIX/stats" ;;
-  "exec "*) cat "$FIX/psql" ;;
+  "exec "*) printf '%s\n' "$*" >> "$FIX/exec_args"; cat "$FIX/psql" ;;
 esac
 SH
 cat > "$BIN/curl" <<'SH'
 #!/usr/bin/env bash
+case "$*" in *health/leader*) cat "$FIX/leader_json" 2>/dev/null; exit 0;; esac
 if printf '%s ' "$@" | grep -q -- '-w'; then
   url="${@: -1}"; f="$FIX/probe_$(printf '%s' "$url" | tr -c 'A-Za-z0-9' '_')"
   cat "$f" 2>/dev/null || printf '000 0.000'
@@ -162,6 +163,33 @@ REPL_CONTAINER=bridge-pg python3 "$HERE/collect.py" | get 'print(d["replication"
 [ "$(cat "$T/out")" = "False" ]; check "collect: Postgres not answering means not connected" $?
 python3 "$HERE/collect.py" | get 'print("replication" in d)' > "$T/out" 2>&1
 [ "$(cat "$T/out")" = "False" ]; check "collect: no replication section unless a container is named" $?
+
+# bridge-pg listens on 5433 and its user's own database may not exist: the query names the port and a database that does
+rm -f "$FIX/exec_args"; printf '1|0.4\n' > "$FIX/psql"
+REPL_CONTAINER=bridge-pg REPL_USER=bridge REPL_PORT=5433 REPL_DB=ntlstl-db python3 "$HERE/collect.py" > /dev/null 2> "$T/out"
+grep -q -- '-U bridge -d ntlstl-db -p 5433 -Atc' "$FIX/exec_args"; check "collect: the replication query goes to REPL_PORT and REPL_DB (bridge-pg is on 5433)" $?
+rm -f "$FIX/exec_args"; REPL_CONTAINER=bridge-pg python3 "$HERE/collect.py" > /dev/null 2> "$T/out"
+grep -q -- '-U postgres -d postgres -Atc' "$FIX/exec_args" && ! grep -q -- ' -p ' "$FIX/exec_args"; check "collect: without REPL_PORT/REPL_DB the query is what it always was (postgres, default port)" $?
+
+# who leads: bridge's own answer on this VM, a fenced standby (503, same JSON) included
+printf '{"site":"vm","epoch":0,"enforce":true,"leader":false,"superseded":true,"record":{"epoch":1,"site":"pi"},"checkedAt":"x","unreadable":false}' > "$FIX/leader_json"
+LEADER_URL=http://127.0.0.1:3300/api/v1/health/leader python3 "$HERE/collect.py" | get 'print(d["leader"])' > "$T/out" 2>&1
+[ "$(cat "$T/out")" = "{'site': 'pi', 'epoch': 1, 'active': False}" ]; check "collect: a fenced standby VM reports the LEADER from the record (pi, epoch 1) and active=false" $?
+printf '{"site":"vm","epoch":2,"enforce":true,"leader":true,"superseded":false,"record":{"epoch":2,"site":"vm"},"checkedAt":"x","unreadable":false}' > "$FIX/leader_json"
+LEADER_URL=http://127.0.0.1:3300/api/v1/health/leader python3 "$HERE/collect.py" | get 'print(d["leader"])' > "$T/out" 2>&1
+[ "$(cat "$T/out")" = "{'site': 'vm', 'epoch': 2, 'active': True}" ]; check "collect: the leading VM reports itself (vm, epoch 2) and active=true" $?
+printf '{"site":"vm","epoch":3,"leader":true,"record":null}' > "$FIX/leader_json"
+LEADER_URL=http://127.0.0.1:3300/api/v1/health/leader python3 "$HERE/collect.py" | get 'print(d["leader"])' > "$T/out" 2>&1
+[ "$(cat "$T/out")" = "{'site': 'vm', 'epoch': 3, 'active': True}" ]; check "collect: no record readable → this site's own term is reported" $?
+for bad in '' 'not json' '{"site":"vm"}' '{"site":"VM!","epoch":1,"leader":true}' '{"site":"vm","epoch":-1,"leader":true}' '[1,2]'; do
+  printf '%s' "$bad" > "$FIX/leader_json"
+  LEADER_URL=http://127.0.0.1:3300/api/v1/health/leader python3 "$HERE/collect.py" | get 'print("leader" in d)' > "$T/out" 2>&1
+  [ "$(cat "$T/out")" = "False" ] || echo "accepted: $bad" >> "$T/out2"
+done
+[ ! -s "$T/out2" ]; check "collect: an answer that is not bridge's leader JSON (empty, text, missing fields, bad site/epoch, an array) gives NO leader" $?
+printf 'vm 3\n' > "$T/leader"; rm -f "$FIX/leader_json"
+LEADER_URL=http://127.0.0.1:3300/api/v1/health/leader LEADER_FILE="$T/leader" python3 "$HERE/collect.py" | get 'print(d["leader"])' > "$T/out" 2>&1
+[ "$(cat "$T/out")" = "{'site': 'vm', 'epoch': 3}" ]; check "collect: LEADER_FILE is the fallback when the URL says nothing" $?
 
 printf 'vm 3\n' > "$T/leader"; printf 'e676c710aabbccddeeff\n' > "$T/version"
 LEADER_FILE="$T/leader" VERSION_FILE="$T/version" python3 "$HERE/collect.py" | get 'print(d["leader"], d["version"])' > "$T/out" 2>&1

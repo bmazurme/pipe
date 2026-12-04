@@ -49,8 +49,11 @@ export interface CloudData {
   disk: { totalBytes: number; usedBytes: number };
   services: CloudService[];
   probes: CloudProbe[];
-  /** Which layer answers on this VM's side and under which epoch (docs: CLOUD-FIRST-PLAN.md §5.3); absent until the leader mechanism exists. */
-  leader?: { site: string; epoch: number } | null;
+  /**
+   * Who leads and under which epoch (docs: CLOUD-FIRST-PLAN.md §5.3). `active` is whether THIS VM acts as the leader (it is not fenced): a
+   * standby VM reports the leader from the record (`pi`) with `active: false`. Absent `active` (an older agent) means «not said».
+   */
+  leader?: { site: string; epoch: number; active?: boolean } | null;
   /** The standby's replication as the primary sees it; absent when no replica is expected yet. */
   replication?: { connected: boolean; lagSec: number | null } | null;
   backups?: CloudBackup[];

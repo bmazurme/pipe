@@ -4659,6 +4659,7 @@ export interface components {
         CloudLeaderDto: {
             site: string;
             epoch: number;
+            active?: boolean;
         };
         CloudReplicationDto: {
             connected: boolean;

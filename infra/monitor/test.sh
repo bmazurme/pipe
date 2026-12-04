@@ -69,7 +69,13 @@ ip="${@: -1}"; [ ! -f "$FIX/down-$ip" ]
 SH
 cat > "$BIN/curl" <<'SH'
 #!/usr/bin/env bash
-url="${@: -1}"; ip="${url#http://}"; ip="${ip%%:*}"
+url="${@: -1}"
+case "$url" in
+  https://api.bridge.ntlstl.dev/api/v1/health/leader) [ -f "$FIX/vm-down" ] && { printf '000'; exit 0; }; printf '%s' "$(cat "$FIX/vm-leader-code" 2>/dev/null || echo 200)"; exit 0;;
+  https://api.bridge.ntlstl.dev/api/v1/health) [ -f "$FIX/vm-down" ] && exit 7; [ -f "$FIX/vm-nodb" ] && { echo '{"status":"error","database":false}'; exit 0; }
+    echo '{"status":"ok","database":true,"pendingMigrations":false}'; exit 0;;
+esac
+ip="${url#http://}"; ip="${ip%%:*}"
 [ -f "$FIX/nohealth-$ip" ] && exit 22
 echo '{"status":"ok","database":true,"pendingMigrations":false}'
 SH
@@ -86,6 +92,8 @@ cat > "$BIN/docker" <<'SH'
 # docker node ls -q / docker node inspect <id> --format <fmt>
 case "$*" in
   "node ls -q") [ -f "$FIX/no-swarm" ] && exit 1; echo n1; echo n2;;
+  *"inspect n1"*"leader-site"*) cat "$FIX/leader-site-n1" 2>/dev/null;;
+  *"inspect n2"*"leader-site"*) cat "$FIX/leader-site-n2" 2>/dev/null;;
   *"inspect n1"*"bridge-primary"*) cat "$FIX/primary-label-n1";;
   *"inspect n2"*"bridge-primary"*) cat "$FIX/primary-label-n2";;
   *"inspect n1"*"Hostname"*) echo ubuntu-white;;
@@ -109,6 +117,22 @@ pw_reset; touch "$FIX/nohealth-192.168.50.11"; pw; pw; pw; grep -q 'отвеча
 pw_reset; touch "$FIX/down-192.168.50.11" "$FIX/nohealth-192.168.50.11" "$FIX/down-192.168.50.1" "$FIX/down-192.168.50.12" "$FIX/down-192.168.50.14"; pw; pw; pw; [ "$(sent)" = 0 ] && grep -q 'cannot reach' "$T/out"; check "watch: when THIS board is cut off (no gateway, no peers) it judges nothing — no false alarm" $?
 pw_reset; echo true > "$FIX/failover-n1"; : > "$FIX/primary-label-n1"; echo true > "$FIX/primary-label-n2"; echo true > "$FIX/failover-n2"; touch "$FIX/down-192.168.50.12" "$FIX/nohealth-192.168.50.12"; pw; pw; pw; grep -q 'после переключения' "$FIX/sent" && ! grep -q 'failover.sh --dry-run' "$FIX/sent"; check "watch: after a failover (primary = red) it does not suggest failing over again" $?
 pw_reset; touch "$FIX/no-swarm" "$FIX/down-192.168.50.11" "$FIX/nohealth-192.168.50.11"; pw; pw; pw; grep -q '192.168.50.11' "$FIX/sent"; check "watch: when the Swarm cannot say who is primary, it falls back to white's address" $?
+
+# ---- the VM leads: white's node is labelled leader-site=vm, its API is down ON PURPOSE
+vm_reset() { pw_reset; echo vm > "$FIX/leader-site-n1"; touch "$FIX/down-192.168.50.11" "$FIX/nohealth-192.168.50.11"; }
+vm_reset; pw; pw; pw; pw; [ "$(sent)" = 0 ] && grep -q '^ok: the VM' "$T/out"; check "VM leads: white's API being down is NOT an alert (it is a standby on purpose), a healthy VM says nothing" $?
+vm_reset; pw; ! grep -q 'ubuntu-white' "$T/out"; check "VM leads: the home board is not judged at all" $?
+vm_reset; touch "$FIX/vm-down"; pw; pw; [ "$(sent)" = 0 ]; check "VM leads: two bad minutes are not enough" $?
+pw; [ "$(sent)" = 1 ] && grep -q 'Лидер — облачная VM (89.169.132.49): облачная VM не отвечает' "$FIX/sent"; check "VM leads: three bad minutes alert once: the LEADER (the VM) is down" $?
+grep -q 'promote-pi.sh --dry-run' "$FIX/sent" && grep -q 'PROMOTE-PI' "$FIX/sent" && grep -q '97 с назад' "$FIX/sent" && ! grep -q 'failover.sh' "$FIX/sent"; check "VM leads: the advice is promote-pi.sh (never failover.sh next to a live leader), with the age of the VM's replica on red" $?
+rm -f "$FIX/vm-down"; pw; [ "$(sent)" = 2 ] && tail -2 "$FIX/sent" | head -1 | grep -q 'Облачная VM снова лидер'; check "VM leads: the VM coming back is announced" $?
+vm_reset; touch "$FIX/vm-nodb"; pw; pw; pw; grep -q 'база не здорова' "$FIX/sent"; check "VM leads: an API that answers but has no database is told apart from a dead VM" $?
+vm_reset; echo 503 > "$FIX/vm-leader-code"; pw; pw; pw; grep -q 'НЕ ЛИДЕР НИ ОДИН САЙТ' "$FIX/sent"; check "VM leads: a VM that answers but says 503 on /health/leader means NOBODY leads — said so, loudly" $?
+vm_reset; touch "$FIX/down-192.168.50.1" "$FIX/down-192.168.50.12" "$FIX/down-192.168.50.14" "$FIX/vm-down"; pw; pw; pw; [ "$(sent)" = 0 ] && grep -q 'cannot reach' "$T/out"; check "VM leads: when THIS board is cut off nothing is said about the VM either" $?
+# the label says pi (or nothing): exactly the old behaviour, and an old «VM is down» alert is closed
+vm_reset; touch "$FIX/vm-down"; pw; pw; pw; echo pi > "$FIX/leader-site-n1"; rm -f "$FIX/down-192.168.50.11" "$FIX/nohealth-192.168.50.11"; pw; [ "$(sent)" = 2 ] && tail -2 "$FIX/sent" | head -1 | grep -q 'Лидером снова стал дом'; check "back home (label gone): the open «VM is down» alert is closed with one message, and white is judged as the primary again" $?
+vm_reset; : > "$FIX/leader-site-n1"; pw; pw; pw; grep -q 'не отвечает (ни ping, ни API)' "$FIX/sent"; check "an empty leader-site label is the ordinary primary watch (white down → the old alert)" $?
+vm_reset; : > "$FIX/leader-site-n1"; pw; [ "$(sent)" = 0 ]; check "no label and no earlier VM alert: the «closed» message is NOT sent for nothing" $?
 
 # ---------------------------------------------------------------- install.sh
 cat > "$BIN/systemctl" <<'SH'

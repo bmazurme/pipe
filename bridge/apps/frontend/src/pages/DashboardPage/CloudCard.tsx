@@ -111,8 +111,12 @@ function CloudRow({ cloud }: { cloud: DashboardCloud }) {
         </Label>
         <Text variant="subheader-2">{cloud.host}</Text>
         {data.leader && (
-          <Label size="s" theme={data.leader.site === 'vm' ? 'info' : 'warning'}>
-            лидер: {data.leader.site} · эпоха {data.leader.epoch}
+          <Label size="s" theme={data.leader.active === false ? 'normal' : data.leader.site === 'vm' ? 'info' : 'warning'}>
+            {data.leader.active === false
+              ? `запасная · лидер: ${data.leader.site} · эпоха ${data.leader.epoch}`
+              : data.leader.active === true
+                ? `лидер: эта VM · эпоха ${data.leader.epoch}`
+                : `лидер: ${data.leader.site} · эпоха ${data.leader.epoch}`}
           </Label>
         )}
         {data.version && (

@@ -201,7 +201,7 @@ export interface DashboardCloud {
     disk: { totalBytes: number; usedBytes: number };
     services: CloudService[];
     probes: CloudProbe[];
-    leader?: { site: string; epoch: number } | null;
+    leader?: { site: string; epoch: number; active?: boolean } | null;
     replication?: { connected: boolean; lagSec: number | null } | null;
     backups?: { name: string; ageHours: number | null }[];
     certs?: { name: string; days: number }[];
