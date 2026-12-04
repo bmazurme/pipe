@@ -78,6 +78,19 @@ describe('CloudCard', () => {
     expect(screen.getByText('api.bridge.ntlstl.dev: 9 дн.')).toBeTruthy();
   });
 
+  it('says whether THIS VM leads or is the fenced standby (and who leads then)', async () => {
+    const withLeader = (leader: unknown) => [{ ...CLOUD, data: { ...CLOUD.data, leader } }];
+    vi.stubGlobal('fetch', vi.fn(async () => json(withLeader({ site: 'vm', epoch: 3, active: true }))));
+    const first = renderCard();
+    expect(await screen.findByText('лидер: эта VM · эпоха 3')).toBeTruthy();
+    first.unmount();
+
+    store.dispatch(dashboardApi.util.resetApiState());
+    vi.stubGlobal('fetch', vi.fn(async () => json(withLeader({ site: 'pi', epoch: 1, active: false }))));
+    renderCard();
+    expect(await screen.findByText('запасная · лидер: pi · эпоха 1')).toBeTruthy();
+  });
+
   it('lists the services with their state and the probes with their codes', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json([CLOUD])));
     renderCard();

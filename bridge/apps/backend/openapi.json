@@ -11333,6 +11333,9 @@
             "type": "number",
             "minimum": 0,
             "maximum": 1000000000000000
+          },
+          "active": {
+            "type": "boolean"
           }
         },
         "required": [

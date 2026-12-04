@@ -9,6 +9,10 @@ Two small things that were missing (the alerts that existed covered backups, the
 
 The watch does **not** switch by itself: `failover.sh` needs your age key and the typed word FAILOVER (`docs/ha-dr-plan.md` §8). It judges nothing when *it* is the one cut off (no gateway, no other board answers), so a network blip of the watcher is not an alarm about white. After a failover (primary = red) it does not suggest failing over again.
 
+## When the VM leads
+
+`switch-to-vm.sh` labels white's node `leader-site=vm` and stops its backend: white's API is down **on purpose**. `primary-watch.sh` reads that label from the Swarm and, instead of judging the board (which would call a planned state «the primary is dead» and advise `failover.sh` next to a live leader), watches the **leader**: the VM's API over its own address and the real certificate (`--resolve`) must say the database is healthy **and** `/health/leader` must say 200. Three bad minutes → «Лидер — облачная VM … не отвечает» with the age of the VM's replica on red and the advice `promote-pi.sh --dry-run` (which itself refuses while the VM answers on any path) — or, when the VM answers but is fenced, «сейчас НЕ ЛИДЕР НИ ОДИН САЙТ». When the label is gone (`switch-to-pi.sh`) an open VM alert is closed with one message and the board is judged as the primary again. Settings: `VM_IP`, `API_HOST`, `VM_REPLICA_FILTER`. This is also the outside view of the VM that `infra/watchdog` (which runs ON the VM) cannot be while the VM leads.
+
 ## Thresholds (`resource-check.sh`, overridable by environment)
 
 From the capacity analysis (idle boards: 1–3 % CPU, 7–9 % RAM, 9–28 % disk, 47–52 °C): load15 per core > 0.6; MemAvailable < 25 %; root disk ≥ 80 %; SoC ≥ 75 °C or throttling/under-voltage *right now* (the sticky "happened since boot" bits are ignored); Swarm state ≠ active.

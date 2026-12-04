@@ -121,6 +121,11 @@ export class CloudLeaderDto {
   @Min(0)
   @Max(BIG)
   epoch: number;
+
+  // Does THIS VM act as the leader (not fenced)? Without it (an older agent) the tile cannot say.
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
 }
 
 export class CloudReplicationDto {
