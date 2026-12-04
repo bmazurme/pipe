@@ -54,7 +54,12 @@ LANDING_SYNC="${LANDING_SYNC:-$CLOUD_DIR/landing-sync.sh}"
 LANDING_OK=yes
 CLOUD_PG="${CLOUD_PG:-$CLOUD_DIR/cloud-pg.sh}"
 LOCK_DIR="${LOCK_DIR:-${TMPDIR:-/tmp}/switch-to-vm.lock}"
-SSH_BASE=(-o BatchMode=yes -o ConnectTimeout=60)
+# The path from this machine to the hosts can be flaky (a VPN on the Mac drops about one new ssh connection in six at the banner: «Connection timed out during banner exchange»).
+# So ONE connection per host is opened up front, with retries, and every later command rides on it: no new banner exchange left to lose. connect_all re-opens one that dropped.
+SSH_CTL="$(mktemp -d /tmp/sw.XXXXXX)"   # /tmp, not $TMPDIR: a unix-socket path is limited to ~104 characters on macOS
+SSH_BASE=(-o BatchMode=yes -o ConnectTimeout=60 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ControlMaster=auto -o "ControlPath=$SSH_CTL/%C" -o ControlPersist=30m)
+close_ssh() { local s; for s in "$SSH_CTL"/*; do if [ -S "$s" ]; then ssh -o "ControlPath=$s" -O exit x >/dev/null 2>&1 || true; fi; done; rm -rf "$SSH_CTL"; }
+trap close_ssh EXIT
 # what is carried from white's ~/.pipe/bridge.env (deploy-cloud.sh load-secrets takes exactly these, and refuses the rest)
 CARRY="JWT_SECRET REFRESH_JWT_SECRET CREDENTIALS_ENC_KEY CREDENTIALS_ENC_KEY_CURRENT CREDENTIALS_ENC_KEY_V2 CREDENTIALS_ENC_KEY_V3 CREDENTIALS_ENC_KEY_V4 EMAILS YANDEX_ID YANDEX_SECRET GITHUB_ID GITHUB_SECRET TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID ALERT_WEBHOOK_URL ALERT_WEBHOOK_TOKEN ALERT_WEBHOOK_FORMAT ALERT_SMTP_URL ALERT_EMAIL_TO ALERT_EMAIL_FROM LOOP_GITHUB_TOKEN GITHUB_WEBHOOK_SECRET GITHUB_REPO GITHUB_BASE_BRANCH"
 NEEDED="JWT_SECRET REFRESH_JWT_SECRET CREDENTIALS_ENC_KEY EMAILS"
@@ -78,6 +83,11 @@ red_ssh() { ssh -n "${SSH_BASE[@]}" "$RED" "$@"; }
 red_ssh_in() { ssh "${SSH_BASE[@]}" "$RED" "$@"; }
 notify() { white_ssh "[ -x /usr/local/bin/notify-telegram ] && /usr/local/bin/notify-telegram '$1' || true" >/dev/null 2>&1 || true; }
 nap() { sleep "${NAP_SECONDS:-$1}"; }   # tests set NAP_SECONDS=0
+warm_ssh() { # warm_ssh <label> <ssh function>: open (or re-open) the shared connection, 6 tries 10 s apart — only a refused connection (255) is retried, nothing runs on the host
+  local label="$1" fn="$2" n=0
+  until "$fn" true >/dev/null 2>&1; do n=$((n + 1)); [ "$n" -ge 6 ] && return 1; say "   ($label: the connection failed — again in 10 s, $n/6)"; nap 10; done
+}
+connect_all() { warm_ssh vm vm_ssh && warm_ssh white white_ssh && warm_ssh red red_ssh; }
 digest_of() { printf '%s' "$1" | sed -n 's/.*@\(sha256:[0-9a-f]*\).*/\1/p'; }
 
 # ---- the facts: read-only, one ssh session per host
@@ -122,6 +132,7 @@ f_red() { printf '%s\n' "$facts_red" | sed -n "s/^$1=//p" | head -1; }
 # ---- preconditions → refusals; sets NEW (the new epoch)
 preflight() {
   say "== what is there"
+  connect_all || die "a host did not answer over ssh (6 attempts, 10 s apart; nothing was changed) — check the path to it (a VPN on this machine?) and run it again"
   gather || die "a host did not answer over ssh (one attempt each; nothing was changed) — run it again"
   local term epoch site replica rstate rlag recs n_pi n_all hdr bi wi fi_ wfi days missing k rec_epoch
   term="$(f_vm term)"; [ -n "$term" ] || die "cannot read the term of the VM's database (bridge-pg down?)"
@@ -198,6 +209,7 @@ on_failure() {
   local rc=$?
   trap - ERR
   say; say "!! the switch stopped at step $STAGE (exit $rc)." >&2
+  connect_all || true   # a dropped shared connection must not also cost us the way back
   if [ "$STAGE" -ge 5 ]; then
     say "!! The leader record may already name the VM. There is NO automatic way back: check $PUBLIC_URL and the VM's backend; going back is a switch the other way (higher epoch)." >&2
   else
@@ -224,6 +236,7 @@ smoke_on_vm_address() { # from HERE, over the real certificate, against the VM's
 
 # ================================================================ abort
 if [ "$MODE" = abort ]; then
+  connect_all || die "a host did not answer over ssh (6 attempts) — nothing was changed; run it again"
   recs="$(white_ssh "cd ~/pipe-dns && ./regru.sh query _leader.ntlstl.dev TXT" 2>/dev/null | tr '\n\t' '|;' || true)"
   printf '%s' "$recs" | grep -q 'site=vm' && die "the leader record already names the VM ($recs): DNS has moved, abort cannot undo that. Going back is a switch the other way, with a higher epoch"
   say "== abort: the record still names the home — putting the home back"
@@ -265,6 +278,7 @@ if "$LANDING_SYNC" to-vm; then note "the promo landing volume is on the VM (the 
 
 say "== 3. the secrets, then the stack — still fenced"
 STAGE=3
+connect_all || true
 tar -C "$CLOUD_DIR" -c deploy-cloud.sh bridge-cloud.yml bridge-pg.sh 2>/dev/null | vm_ssh_in "sudo install -d -m 755 $LIB && sudo tar -x -C $LIB 2>/dev/null; sudo chmod 755 $LIB/*.sh"
 carry_pattern="^($(printf '%s' "$CARRY" | tr ' ' '|'))="
 white_ssh "grep -E '$carry_pattern.' ~/.pipe/bridge.env" | vm_ssh_in "sudo $LIB/deploy-cloud.sh load-secrets"
@@ -286,6 +300,7 @@ REMOTE
 
 say "== 4. the VM's term $NEW — the VM leads"
 STAGE=4
+connect_all || true
 vm_ssh "sudo $LIB/bridge-pg.sh own-term set vm $NEW" | grep -q "^$NEW|vm$"
 note "the VM's own term is $NEW/vm; its backend reads it within 15 s"
 ok=0; waited=0
@@ -299,6 +314,7 @@ smoke_on_vm_address
 
 say "== 5. DNS — the record first, then the addresses (no automatic way back from here)"
 STAGE=5
+connect_all || true
 white_ssh "cd ~/pipe-dns && WAIT_SECS=600 ./flip.sh vm --epoch $NEW --apply"
 trap - ERR
 notify "✅ Лидер — облачная VM (эпоха $NEW). Дом остановлен (leader-site=vm). Проверьте бота: /status."
