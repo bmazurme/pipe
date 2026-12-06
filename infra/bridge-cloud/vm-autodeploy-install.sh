@@ -7,6 +7,7 @@
 #   - the «Облако (VM)» tile (infra/cloudagent) is told where to look: VERSION_FILE (the commit the stack runs), a `release` entry in BACKUP_FILES (the age of «up to date» — the drift),
 #     and a `bridge-cert` entry in CERT_FILES (days left of the certificate of the bridge names). Only those three lines of /etc/pipe-cloudagent.env are touched, nothing is printed
 #     (the file holds the owner's key), and an entry already there is not added twice.
+#   - the release REPORTS to bridge need the same key: when this VM's env has no BRIDGE_API_KEY yet, the one in /etc/pipe-cloudagent.env is copied over (never printed, the env stays 600); one already there is not touched.
 # Environment (tests): PIPE_LIB, PIPE_ETC, PIPE_SYSTEMD, PIPE_STATE.
 set -euo pipefail
 
@@ -87,6 +88,15 @@ PY
   chmod 600 "$AGENT_ENV"
   echo "the Dashboard tile is told: VERSION_FILE, release (age), bridge-cert (days left)"
 else echo "no $AGENT_ENV — the tile's settings are not touched (infra/cloudagent is not installed here)"; fi
+
+if [ -f "$AGENT_ENV" ] && ! grep -q '^BRIDGE_API_KEY=.' "$ENV"; then
+  key="$(sed -n 's/^BRIDGE_API_KEY=//p' "$AGENT_ENV" | head -1)"
+  if [ -n "$key" ]; then
+    printf 'BRIDGE_API_KEY=%s\n' "$key" >> "$ENV"
+    echo "the release reports to bridge are on: the cloud agent's key was copied into $ENV"
+  else echo "no BRIDGE_API_KEY in $AGENT_ENV — releases will not be reported to bridge until one is set in $ENV"; fi
+elif grep -q '^BRIDGE_API_KEY=.' "$ENV"; then echo "the release reports to bridge are on (BRIDGE_API_KEY already in $ENV)"
+else echo "no key for the release reports: set BRIDGE_API_KEY in $ENV (the owner's boards-only key) to report releases to bridge"; fi
 
 systemctl daemon-reload
 systemctl enable --now pipe-vm-autodeploy.timer >/dev/null
