@@ -33,6 +33,12 @@ cat > "$BIN/curl" <<SH
 #!/usr/bin/env bash
 url=""; for a in "\$@"; do case "\$a" in http*) url="\$a";; esac; done
 echo "curl \$url" >> "$LOG"
+if [ "\$url" != "\${url%/api/v1/loop/deploys}" ]; then   # a deploy report: the body is the --data argument, the key arrives on stdin (-K -)
+  body=""; prev=""; for a in "\$@"; do [ "\$prev" = --data ] && body="\$a"; prev="\$a"; done
+  stdin="\$(cat)"; echo "POST \$url" >> "$T/posts"
+  case "\$url" in https://*) [ -z "\${FAKE_PUBLIC_DOWN:-}" ] || exit 22;; *) [ -z "\${FAKE_LOCAL_DOWN:-}" ] || exit 22;; esac
+  printf '%s\n' "\$body" >> "$T/reports"; printf '%s' "\$stdin" > "$T/last_stdin"; exit 0
+fi
 case "\$url" in
   https://ghcr.io/token*) echo '{"token":"t"}' ;;
   https://ghcr.io/v2/*/manifests/stable) img="\$(echo "\$url" | sed 's|.*/\\(pipe-[a-z-]*\\)/manifests.*|\\1|')"; printf 'HTTP/2 200\r\ndocker-content-digest: sha256:%s-%s\r\n\r\n' "\$img" "\$(cat $T/ver)" ;;
@@ -50,7 +56,7 @@ chmod +x "$BIN/flock" "$BIN/docker" "$BIN/curl"
 mkdir -p "$T/lib" "$T/svc" "$T/state"; printf '#!/usr/bin/env bash\ncat "%s/term"\n' "$T" > "$T/lib/bridge-pg.sh"; chmod +x "$T/lib/bridge-pg.sh"; echo "0|vm" > "$T/term"
 SHA8=abcdef01
 digests() { echo "sha256:pipe-bridge-backend-$(cat "$T/ver")" "sha256:pipe-bridge-frontend-$(cat "$T/ver")"; }
-reset() { rm -rf "$T/state"; mkdir -p "$T/state"; rm -f "$T/svc/none" "$T/commits.json"; echo "0|vm" > "$T/term"; echo v1 > "$T/ver"; printf 'ghcr.io/o/pipe-bridge-backend:stable@sha256:old-b' > "$T/svc/img_b"; printf 'ghcr.io/o/pipe-bridge-frontend:stable@sha256:old-f' > "$T/svc/img_f"; echo 1 > "$T/svc/wanted_b"; echo 1 > "$T/svc/running_b"; : > "$LOG"; }
+reset() { rm -rf "$T/state"; rm -f "$T/posts" "$T/reports" "$T/last_stdin"; mkdir -p "$T/state"; rm -f "$T/svc/none" "$T/commits.json"; echo "0|vm" > "$T/term"; echo v1 > "$T/ver"; printf 'ghcr.io/o/pipe-bridge-backend:stable@sha256:old-b' > "$T/svc/img_b"; printf 'ghcr.io/o/pipe-bridge-frontend:stable@sha256:old-f' > "$T/svc/img_f"; echo 1 > "$T/svc/wanted_b"; echo 1 > "$T/svc/running_b"; : > "$LOG"; }
 AD() { STATE_DIR="$T/state" LIB="$T/lib" MAX_WAIT_SECONDS=2 POLL_SECONDS=1 SETTLE_SECONDS=0 VERIFY_SIGNATURES="${VERIFY_SIGNATURES:-off}" SOAK_MINUTES="${SOAK_MINUTES:-0}" bash "$HERE/vm-autodeploy.sh" "$@" > "$T/out" 2> "$T/err" < /dev/null; }
 updates() { grep -c 'docker service update' "$LOG" | tr -d ' '; }
 
@@ -73,7 +79,7 @@ set -- $(digests)
 ! grep -q 'stack deploy' "$LOG"; check "the stack file is NOT reapplied (the fence lives there and changes only through cloud-stack.sh)" $?
 grep -q "$SHA8" "$T/state/deployed.txt" && grep -q "^$SHA8 " "$T/state/version" && [ -f "$T/state/last-current" ]; check "success: deployed.txt, the version file and «last-current» are written" $?
 grep -q 'deployed (still fenced, healthy)' "$T/state/alerts.log"; check "success is logged for the owner (alerts.log)" $?
-! grep -q 'loop/deploys' "$LOG"; check "nothing is reported to bridge's «Releases» tile (it has no notion of a site and a rolled-back report would PAUSE the automation)" $?
+! grep -q 'loop/deploys' "$LOG"; check "no BRIDGE_API_KEY: nothing is reported to bridge (silent, the deploy is unaffected)" $?
 ! grep -qE 'pipe-worker-vm|worker-vm.sh' "$LOG"; check "the worker container is not touched (replacing it would kill a running job)" $?
 
 # ---- a release that does not come up
@@ -102,6 +108,29 @@ reset; VERIFY_SIGNATURES=warn AD; [ "$?" = 0 ] && grep -q 'deploying anyway' "$T
 # ---- status
 AD status; [ "$?" = 0 ] && grep -q '^deployed:' "$T/out" && grep -q '^published:' "$T/out" && grep -q 'up to date as of' "$T/out"; check "status: deployed / failed / published / the age of «up to date»" $?
 
+# ---- reporting to bridge (site vm)
+KEY=SECRETKEY-xyz
+rep() { sed -n "$1p" "$T/reports"; }
+reset; BRIDGE_API_KEY=$KEY AD; code=$?
+[ "$code" = 0 ] && [ "$(wc -l < "$T/reports" | tr -d ' ')" = 1 ] && rep 1 | grep -q '"result": "deployed"' && rep 1 | grep -q '"sha": "abcdef0123456789abcdef0123456789abcdef01"' && rep 1 | grep -q '"site": "vm"'; check "a release that came up is reported: result deployed, the full sha, site vm" $?
+[ "$(head -1 "$T/posts")" = "POST https://api.bridge.ntlstl.dev/api/v1/loop/deploys" ]; check "…to the public name first (it follows the leader)" $?
+grep -q 'Authorization: Bearer SECRETKEY-xyz' "$T/last_stdin" && ! grep -q 'SECRETKEY' "$LOG" "$T/out" "$T/err"; check "…the key travels on curl's stdin, never in an argument, the log or the output" $?
+reset; echo v1 > "$T/ver"; echo "oldrel 0123abcd 2026-01-01T00:00:00Z" > "$T/state/deployed.txt"; BRIDGE_API_KEY=$KEY AD
+rep 1 | grep -q '"previousSha": "0123abcd"'; check "the release it replaced is sent as previousSha (bridge lists the PRs in between)" $?
+reset; BRIDGE_API_KEY=$KEY FAKE_PUBLIC_DOWN=1 AD; code=$?
+[ "$code" = 0 ] && [ "$(grep -c '^POST' "$T/posts")" = 2 ] && [ "$(tail -1 "$T/posts")" = "POST http://127.0.0.1:3300/api/v1/loop/deploys" ] && [ "$(wc -l < "$T/reports" | tr -d ' ')" = 1 ] && [ ! -e "$T/state/deploy-report.pending" ]; check "the public name does not answer from the VM: this VM's own backend takes the report (a second way, not a single one)" $?
+reset; BRIDGE_API_KEY=$KEY FAKE_PUBLIC_DOWN=1 FAKE_LOCAL_DOWN=1 AD; code=$?
+[ "$code" = 0 ] && grep -q "$SHA8" "$T/state/deployed.txt" && [ ! -s "$T/reports" ] && [ -s "$T/state/deploy-report.pending" ] && grep -q 'keeping it for later' "$T/out"; check "neither way takes it: the deploy is unaffected and the report is kept for later" $?
+BRIDGE_API_KEY=$KEY AD; [ "$(wc -l < "$T/reports" | tr -d ' ')" = 1 ] && rep 1 | grep -q '"result": "deployed"' && [ ! -e "$T/state/deploy-report.pending" ]; check "the next pass sends the kept report and forgets it" $?
+reset; BRIDGE_API_KEY=$KEY FAKE_UNHEALTHY=1 AD; code=$?
+[ "$code" = 1 ] && rep 1 | grep -q '"result": "rolled_back"' && rep 1 | grep -q 'did not become healthy'; check "a release that never came up healthy is reported rolled_back (this is what pauses the automation on the serving site)" $?
+reset; BRIDGE_API_KEY=$KEY FAKE_UPDATE_FAIL=1 AD; rep 1 | grep -q '"result": "failed"'; check "a service update that fails outright is reported failed" $?
+reset; FAKE_LEADER_TRUE=1 BRIDGE_API_KEY=$KEY AD; code=$?
+[ "$code" = 1 ] && rep 1 | grep -q '"result": "rolled_back"' && rep 1 | grep -q 'fence broke'; check "a release that broke the fence is reported rolled_back" $?
+reset; echo "4|vm" > "$T/term"; BRIDGE_API_KEY=$KEY AD
+grep -q 'deployed (leader, healthy)' "$T/state/alerts.log" && ! grep -q 'still fenced' "$T/state/alerts.log"; check "on a leading VM the alert no longer says «still fenced»" $?
+reset; BRIDGE_API_KEY=$KEY SITE_ID=vm2 AD; rep 1 | grep -q '"site": "vm2"'; check "the site name is a setting (SITE_ID), not code" $?
+
 # ---- the installer
 mkdir -p "$T/ins/lib" "$T/ins/etc" "$T/ins/units"
 cat > "$BIN/systemctl" <<'SH'
@@ -117,7 +146,11 @@ A="$T/ins/etc/pipe-cloudagent.env"
 grep -q "^VERSION_FILE=$T/ins/state/version$" "$A" && grep -q "release=$T/ins/state/last-current" "$A" && grep -q 'bridge=/srv/backups/bridge/latest/meta.env' "$A" && grep -q 'bridge-cert=/etc/pipe-certs/bridge-names/fullchain.pem' "$A"; check "install: the Dashboard tile is told the version file, the «up to date» age and the certificate — added next to what was there" $?
 grep -q '^BRIDGE_API_KEY=SECRETKEY-abc$' "$A" && ! grep -q 'SECRETKEY' "$T/out" "$T/err" && [ "$(mode "$A")" = 600 ]; check "install: the owner's key in that file is kept, never printed, the file stays 600" $?
 cp "$A" "$T/agent_before"; IN; cmp -s "$A" "$T/agent_before" && grep -q 'left alone' "$T/out"; check "install again: nothing is added twice, the env is not overwritten" $?
-rm -f "$A"; IN; [ "$?" = 0 ] && grep -q 'not touched' "$T/out"; check "install: no cloudagent on the VM: says so and installs the timer anyway" $?
+E="$T/ins/etc/pipe-vm-autodeploy.env"
+[ "$(grep -c '^BRIDGE_API_KEY=SECRETKEY-abc$' "$E")" = 1 ] && [ "$(mode "$E")" = 600 ] && ! grep -q 'SECRETKEY' "$T/out" "$T/err"; check "install: the cloud agent's key is copied into the release timer's env for the reports to bridge, never printed, the env stays 600, copied once" $?
+printf 'BRIDGE_API_KEY=OTHER\n' > "$E"; IN; [ "$(grep -c '^BRIDGE_API_KEY=' "$E")" = 1 ] && grep -q '^BRIDGE_API_KEY=OTHER$' "$E" && grep -q 'already in' "$T/out"; check "install: a key already set there is left alone" $?
+rm -f "$E"; sed -i.bak '/^BRIDGE_API_KEY=/d' "$A" 2>/dev/null; IN; ! grep -q '^BRIDGE_API_KEY=' "$E" && grep -q 'no key for the release reports\|no BRIDGE_API_KEY' "$T/out"; check "install: no key anywhere: says what to set, installs the timer anyway" $?
+rm -f "$A" "$A.bak"; IN; [ "$?" = 0 ] && grep -q 'not touched' "$T/out"; check "install: no cloudagent on the VM: says so and installs the timer anyway" $?
 
 # ---- the workstation driver
 cat > "$BIN/ssh" <<'SH'

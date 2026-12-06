@@ -16,10 +16,13 @@
 #     makes the VM claim leadership is a failure, rolled back, never «deployed»;
 #   - it does nothing while `bridge_backend` is wanted at 0 replicas (the VM was fenced or is following the home after a failback) and when there is no stack yet (cloud-stack.sh deploys the first one);
 #   - the worker container (`pipe-worker-vm`) is NOT touched: replacing it would kill a running job; `UPDATE=1 worker-vm.sh start` is the deliberate way, and the drift below shows it is due;
-#   - it does NOT report to bridge's «Releases» tile yet (the endpoint now takes a `site` and pauses the automation only for the site the receiving bridge runs on, so a standby's failure would not pause it; the VM does not send reports and has no key for it). What the owner sees instead
-#     is the «Облако (VM)» tile (infra/cloudagent): the running commit (VERSION_FILE) and the age of `last-current` — touched on every pass where the VM is up to date, so a VM that has fallen behind (a failed or held release,
+#   - it REPORTS every release's outcome to bridge (POST /api/v1/loop/deploys, site `vm`), like white's does: a release that came up is recorded and lifts a pause that an earlier failed release set; one that did not come up
+#     stops the automation (only when this VM's bridge is the one that serves — the endpoint ignores a standby's failure for the pause) and tells the owner which PRs were in it. Needs BRIDGE_API_KEY (the owner's boards-only key,
+#     the same one the cloud agent uses; the installer copies it, never printing it); without it nothing is reported. Two ways to reach bridge, tried in this order (API_URLS): the public name (which follows the leader —
+#     the home bridge when the home leads) and this VM's own backend (127.0.0.1:3300, when the public name does not answer from here). A report bridge cannot take is kept in STATE_DIR/deploy-report.pending and sent on a later pass.
+#     The «Облако (VM)» tile (infra/cloudagent) shows the running commit (VERSION_FILE) and the age of `last-current` — touched on every pass where the VM is up to date, so a VM that has fallen behind (a failed or held release,
 #     a stuck timer) turns into a remark after 26 h and a problem after 50 h.
-# Settings (/etc/pipe-vm-autodeploy.env): OWNER, REPO, STATE_DIR (/var/lib/pipe-vm-autodeploy), MAX_WAIT_SECONDS (420; POLL_SECONDS 10 and SETTLE_SECONDS 8 are test hooks), SOAK_MINUTES (30), VERIFY_SIGNATURES (off|warn|enforce, default warn; needs cosign), NOTIFY_CMD (optional), LIB.
+# Settings (/etc/pipe-vm-autodeploy.env): OWNER, REPO, STATE_DIR (/var/lib/pipe-vm-autodeploy), MAX_WAIT_SECONDS (420; POLL_SECONDS 10 and SETTLE_SECONDS 8 are test hooks), SOAK_MINUTES (30), VERIFY_SIGNATURES (off|warn|enforce, default warn; needs cosign), NOTIFY_CMD (optional), BRIDGE_API_KEY (optional, see above), SITE_ID (vm), API_URLS (space-separated, tried in order), LIB.
 set -euo pipefail
 
 OWNER="${OWNER:-bmazurme}"
@@ -37,10 +40,51 @@ FRONT_URL="${FRONT_URL:-http://127.0.0.1:3305/}"
 SIGN_IDENTITY="${SIGN_IDENTITY:-https://github.com/$OWNER/$REPO/.github/workflows/publish-images.yml@refs/heads/main}"
 SIGN_ISSUER="${SIGN_ISSUER:-https://token.actions.githubusercontent.com}"
 IMAGES=(pipe-bridge-backend pipe-bridge-frontend pipe-worker)
+SITE_ID="${SITE_ID:-vm}"
+API_URLS="${API_URLS:-https://api.bridge.ntlstl.dev http://127.0.0.1:3300}"
 
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
 alert() { log "$1"; echo "[$(date -u +%FT%TZ)] $1" >> "$STATE_DIR/alerts.log"; if [ -n "${NOTIFY_CMD:-}" ]; then $NOTIFY_CMD "$1" || true; fi; }
 mkdir -p "$STATE_DIR"
+
+# Tells bridge how a release went: report_deploy <deployed|rolled_back|failed> <full sha> [detail]. Never fails the deploy: no key = silent, bridge not reachable by any of API_URLS = kept for the next pass.
+# The key goes to curl on stdin, never in argv.
+report_body() { # result sha previous detail
+  RESULT="$1" SHA="$2" PREVIOUS="$3" DETAIL="$4" SITE="$SITE_ID" python3 -c '
+import json, os
+body = {"result": os.environ["RESULT"], "sha": os.environ["SHA"], "site": os.environ["SITE"]}
+if os.environ.get("PREVIOUS"):
+    body["previousSha"] = os.environ["PREVIOUS"]
+if os.environ.get("DETAIL"):
+    body["detail"] = os.environ["DETAIL"][:500]
+print(json.dumps(body))
+'
+}
+send_report() { # json-body → success when bridge took it (the first of API_URLS that does)
+  local url
+  for url in $API_URLS; do
+    printf 'header = "Authorization: Bearer %s"\n' "$BRIDGE_API_KEY" \
+      | curl -K - -fsS --max-time 10 -X POST -H 'Content-Type: application/json' --data "$1" "$url/api/v1/loop/deploys" >/dev/null 2>&1 && return 0
+  done
+  return 1
+}
+report_deploy() {
+  [ -n "${BRIDGE_API_KEY:-}" ] || return 0
+  local body
+  body="$(report_body "$1" "$2" "${previous_sha:-}" "${3:-}")" || return 0
+  send_report "$body" || { log "bridge did not take the deploy report - keeping it for later"; echo "$body" >> "$STATE_DIR/deploy-report.pending"; }
+}
+flush_pending_reports() {
+  local pending="$STATE_DIR/deploy-report.pending" kept="$STATE_DIR/deploy-report.kept" line
+  [ -n "${BRIDGE_API_KEY:-}" ] && [ -s "$pending" ] || return 0
+  : > "$kept"
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    send_report "$line" || echo "$line" >> "$kept"
+  done < "$pending"
+  mv "$kept" "$pending"
+  [ -s "$pending" ] || rm -f "$pending"
+}
 
 registry_digest() { # image → the digest of its `stable` index, or nothing
   local image="$1" token
@@ -142,6 +186,7 @@ w_back="$(wanted bridge_backend)"
 [ "$w_back" != 0 ] || { log "bridge_backend is wanted at 0 replicas (fenced, or following the home) — not deploying"; exit 0; }
 
 previous_sha="$(cut -d' ' -f2 "$STATE_DIR/deployed.txt" 2>/dev/null || true)"
+flush_pending_reports
 sha="$(release_sha)" || { log "GitHub unreachable — nothing done"; exit 0; }
 [ -n "$sha" ] || { log "no successful publication yet"; exit 0; }
 digests=""
@@ -195,17 +240,20 @@ docker service update --with-registry-auth --image "$b_ref" --detach=true bridge
 if [ "$deploy_failed" = 0 ] && wait_healthy; then
   if ! running_matches_release "$backend_d" "$frontend_d"; then
     echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/failed.txt"
+    report_deploy rolled_back "$sha" 'Swarm rolled the services back to the previous images'
     alert "VM: release ${sha:0:8} did not hold — Swarm rolled the services back to the previous images"; exit 1
   fi
   if ! fence_holds; then
     log "the new backend reports leader:true while this database's term is epoch 0 — the fence is broken"
     docker service rollback bridge_backend >/dev/null 2>&1 || true; docker service rollback bridge_frontend >/dev/null 2>&1 || true
     echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/failed.txt"
+    report_deploy rolled_back "$sha" 'the new backend made the standby VM claim leadership (the fence broke)'
     alert "VM: release ${sha:0:8} ROLLED BACK — it made the standby VM claim leadership (the fence broke). Do not retry until it is fixed."; exit 1
   fi
   echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/deployed.txt"; rm -f "$STATE_DIR/failed.txt"
   write_version "${sha:0:8}" "$release_id"; current
-  alert "VM: release ${sha:0:8} deployed (still fenced, healthy)"
+  report_deploy deployed "$sha"
+  if fenced_by_term; then alert "VM: release ${sha:0:8} deployed (still fenced, healthy)"; else alert "VM: release ${sha:0:8} deployed (leader, healthy)"; fi
   exit 0
 fi
 
@@ -213,5 +261,6 @@ log "release $release_id did not come up healthy — rolling back"
 docker service rollback bridge_backend >/dev/null 2>&1 || log "could not roll back bridge_backend (back to $old_backend)"
 docker service rollback bridge_frontend >/dev/null 2>&1 || log "could not roll back bridge_frontend (back to $old_frontend)"
 echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/failed.txt"
+if [ "$deploy_failed" = 1 ]; then report_deploy failed "$sha" 'docker service update failed'; else report_deploy rolled_back "$sha" 'the services did not become healthy in time'; fi
 alert "VM: release ${sha:0:8} did not come up healthy — rolled back to the previous one; the next release will be tried"
 exit 1
