@@ -12,6 +12,7 @@ export STATE_DIR="$T/state" NOTIFY_CMD="$BIN/notify"
 cat > "$BIN/notify" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n--\n' "$1" >> "$FIX/sent"
+printf '%s\n' "${NOTIFY_URGENT:-0}" >> "$FIX/urgency"
 SH
 chmod +x "$BIN/notify"
 sent() { grep -c '^--$' "$FIX/sent" 2>/dev/null || echo 0; }
@@ -28,6 +29,14 @@ printf '2 %s\n' "$(( $(date +%s) - 7 * 3600 ))" > "$STATE_DIR/x"; transition x 1
 transition x 0 "P" "R"; [ "$(sent)" = 3 ] && tail -2 "$FIX/sent" | head -1 | grep -q '^R$'; check "lib: recovery is announced" $?
 transition x 0 "P" "R"; [ "$(sent)" = 3 ]; check "lib: an OK run after recovery says nothing" $?
 reset; transition y 1 "P" "R"; transition y 0 "P" "R"; transition y 1 "P" "R"; [ "$(sent)" = 0 ]; check "lib: a flapping value (bad, ok, bad) never reaches the threshold" $?
+
+# urgent: the 5th argument reaches the notifier as NOTIFY_URGENT=1 for the problem AND for its recovery; without it nothing is urgent
+reset; CONFIRM_RUNS=1
+transition u 1 "P" "R" urgent; transition u 0 "P" "R" urgent
+[ "$(sent)" = 2 ] && [ "$(sort -u "$FIX/urgency" | tr -d '\n')" = 1 ]; check "lib: an urgent transition sends the problem and the recovery with NOTIFY_URGENT=1" $?
+reset; transition n 1 "P" "R"; transition n 0 "P" "R"
+[ "$(sent)" = 2 ] && [ "$(sort -u "$FIX/urgency" | tr -d '\n')" = 0 ]; check "lib: an ordinary transition is not urgent (the quiet hours apply)" $?
+CONFIRM_RUNS=2
 
 # ---------------------------------------------------------------- resource-check
 LOAD="$T/loadavg"; MEM="$T/meminfo"; TH="$T/temp"
@@ -132,6 +141,10 @@ vm_reset; touch "$FIX/down-192.168.50.1" "$FIX/down-192.168.50.12" "$FIX/down-19
 # the label says pi (or nothing): exactly the old behaviour, and an old «VM is down» alert is closed
 vm_reset; touch "$FIX/vm-down"; pw; pw; pw; echo pi > "$FIX/leader-site-n1"; rm -f "$FIX/down-192.168.50.11" "$FIX/nohealth-192.168.50.11"; pw; [ "$(sent)" = 2 ] && tail -2 "$FIX/sent" | head -1 | grep -q 'Лидером снова стал дом'; check "back home (label gone): the open «VM is down» alert is closed with one message, and white is judged as the primary again" $?
 vm_reset; : > "$FIX/leader-site-n1"; pw; pw; pw; grep -q 'не отвечает (ни ping, ни API)' "$FIX/sent"; check "an empty leader-site label is the ordinary primary watch (white down → the old alert)" $?
+vm_reset; touch "$FIX/vm-down"; pw; pw; pw; rm -f "$FIX/vm-down"; pw
+[ "$(sent)" = 2 ] && [ "$(sort -u "$FIX/urgency" | tr -d '\n')" = 1 ]; check "VM leads: «the leader is down» and «the leader is back» are URGENT (they must get through the quiet hours)" $?
+vm_reset; : > "$FIX/leader-site-n1"; pw; pw; pw; [ "$(sort -u "$FIX/urgency" | tr -d '\n')" = 1 ]; check "home leads: «the primary board is down» is URGENT too" $?
+vm_reset; pw; pw; pw; pw; [ "$(sent)" = 0 ] && [ ! -s "$FIX/urgency" ]; check "a healthy leader sends nothing at all, urgent or not" $?
 vm_reset; : > "$FIX/leader-site-n1"; pw; [ "$(sent)" = 0 ]; check "no label and no earlier VM alert: the «closed» message is NOT sent for nothing" $?
 
 # ---------------------------------------------------------------- install.sh

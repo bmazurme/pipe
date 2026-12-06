@@ -5,7 +5,7 @@ Two small things that were missing (the alerts that existed covered backups, the
 | What | Where | How often | What it says |
 |---|---|---|---|
 | `resource-check.sh` | **every board** (`pipe-resource-check.timer`) | 5 min | load, memory, disk, heat/throttling/under-voltage, Swarm membership — only when a problem **stays** (2 runs ≈ 10 min), every 6 h while it lasts, and "fixed" when it ends |
-| `primary-watch.sh` | **blue only** (`pipe-primary-watch.timer`, `install.sh --watch-primary`) | 1 min | the board that holds the stack (label `bridge-primary`) stopped answering: after 3 bad minutes — what it saw, how old the replica is, and the **exact command** to switch over |
+| `primary-watch.sh` | **blue only** (`pipe-primary-watch.timer`, `install.sh --watch-primary`) | 1 min | the board that holds the stack (label `bridge-primary`) stopped answering: after 3 bad minutes — what it saw, how old the replica is, and the **exact command** to switch over | — **urgent**: sent through the 23:00–08:00 quiet hours too (as is its «answers again»), not held for the morning digest |
 
 The watch does **not** switch by itself: `failover.sh` needs your age key and the typed word FAILOVER (`docs/ha-dr-plan.md` §8). It judges nothing when *it* is the one cut off (no gateway, no other board answers), so a network blip of the watcher is not an alarm about white. After a failover (primary = red) it does not suggest failing over again.
 

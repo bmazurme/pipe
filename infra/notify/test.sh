@@ -96,6 +96,26 @@ fresh; NOTIFY_QUIET_HOURS=23:00-08:00 NOTIFY_NOW=02:00 run "kept until it can go
 FAKE_OUT='{"ok":false}' NOTIFY_QUIET_HOURS=23:00-08:00 NOTIFY_NOW=09:00 run --flush
 [ "$(held)" = 1 ]; check "a digest that did not go out stays queued for the next try" $?
 
+# --- urgent: goes out through the quiet hours, and leaves the held digest where it is
+fresh; NOTIFY_QUIET_HOURS=23:00-08:00 NOTIFY_NOW=03:15 run --urgent "leader is down"
+[ "$(calls)" = 1 ] && [ "$(cat "$T/text")" = "leader is down" ] && [ "$(held)" = 0 ]; check "--urgent in the quiet hours is sent at once, not held" $?
+
+fresh; NOTIFY_QUIET_HOURS=23:00-08:00 NOTIFY_NOW=03:15 NOTIFY_URGENT=1 run "leader is down"
+[ "$(calls)" = 1 ] && [ "$(cat "$T/text")" = "leader is down" ] && [ "$(held)" = 0 ]; check "NOTIFY_URGENT=1 does the same (how monitor-lib passes it on)" $?
+
+fresh; NOTIFY_QUIET_HOURS=23:00-08:00 NOTIFY_NOW=02:00 run "ordinary, held"
+NOTIFY_QUIET_HOURS=23:00-08:00 NOTIFY_NOW=03:00 run --urgent "urgent"
+[ "$(calls)" = 1 ] && [ "$(cat "$T/text")" = "urgent" ] && [ "$(held)" = 1 ]; check "an urgent message does not drag the held digest along: the ordinary one still waits for the morning" $?
+
+fresh; NOTIFY_QUIET_HOURS=23:00-08:00 NOTIFY_NOW=03:15 NOTIFY_URGENT=0 run "ordinary"
+[ "$(calls)" = 0 ] && [ "$(held)" = 1 ]; check "NOTIFY_URGENT=0 (or unset) leaves the quiet hours in force" $?
+
+fresh; FAKE_OUT='{"ok":false}' NOTIFY_QUIET_HOURS=23:00-08:00 NOTIFY_NOW=03:15 run --urgent "not delivered"
+[ "$(cat "$T/code")" = 0 ] && grep -q 'not delivered' "$T/stderr"; check "an urgent message that cannot be delivered still exits 0 and says so" $?
+
+fresh; run --urgent
+[ "$(cat "$T/code")" = 0 ] && grep -q 'usage' "$T/stderr" && [ "$(calls)" = 0 ]; check "--urgent with no text is a usage error, nothing sent" $?
+
 fresh; mkdir -p "$T/ro" && chmod 500 "$T/ro"
 NOTIFY_QUEUE_DIR="$T/ro/queue" NOTIFY_QUIET_HOURS=23:00-08:00 NOTIFY_NOW=03:00 run "cannot be queued"
 chmod 700 "$T/ro"

@@ -11,6 +11,9 @@
 # call a planned state «the primary is dead» and advise failover.sh next to a live leader. Then this watches the LEADER instead — the VM, from the home, through its own address over the real
 # certificate (`--resolve`): the API must say the database is healthy AND /health/leader must say 200. After 3 bad minutes the advice is promote-pi.sh (which itself refuses while the VM answers on any path).
 #
+# Both alerts («the leader / the primary does not answer» and its «answers again») are URGENT: they go out through the notifier's quiet hours
+# (23:00–08:00), not into the morning digest — the one thing worth waking up for.
+#
 # It refuses to judge when IT is the one cut off: if this board cannot reach the gateway or any other board, nothing is said about the primary.
 #
 # Environment: PRIMARY_FALLBACK (192.168.50.11, used when the Swarm cannot say who is primary), GATEWAY (192.168.50.1),
@@ -78,7 +81,7 @@ if [ -n "$leader_site" ] && [ "$leader_site" != pi ]; then
   else
     problem=""
   fi
-  transition "vm-leader" "$bad" "$problem" "✅ Облачная VM снова лидер и отвечает, база здорова."
+  transition "vm-leader" "$bad" "$problem" "✅ Облачная VM снова лидер и отвечает, база здорова." urgent
   [ "$bad" = 0 ] && echo "ok: the VM ($VM_IP) leads and is healthy" || echo "bad: the VM ($VM_IP) leads but is not healthy"
   exit 0
 fi
@@ -105,6 +108,6 @@ else
   problem=""
 fi
 
-transition "primary" "$bad" "$problem" "✅ Основная плата $primary_name снова отвечает, база здорова."
+transition "primary" "$bad" "$problem" "✅ Основная плата $primary_name снова отвечает, база здорова." urgent
 [ "$bad" = 0 ] && echo "ok: $primary_name ($primary_ip) healthy" || echo "bad: $primary_name ($primary_ip) not healthy"
 exit 0
