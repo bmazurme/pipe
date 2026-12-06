@@ -70,6 +70,8 @@ export class LoopDeployService {
     );
 
     if (report.result === 'deployed') {
+      await this.resumeAfterRecovery(report, site);
+
       return { prNumbers, paused: false, duplicate: false };
     }
 
@@ -111,6 +113,34 @@ export class LoopDeployService {
     );
 
     return { prNumbers, paused: Boolean(this.control), duplicate: false };
+  }
+
+  // The automation was stopped by a release that did not come up. A later release that DID come up on the site this bridge runs on proves main
+  // runs again (the failure was transient, or a newer commit fixed it), and the reason for the pause is gone: leaving it on would keep the
+  // automation stopped for days over a problem nobody has any more. Only a pause set by a deploy is cleared this way — one the owner set
+  // (Telegram, the page) stays until the owner lifts it — and only by a release of this bridge's own site. Best effort: a broken switch
+  // must not make the report fail.
+  private async resumeAfterRecovery(
+    report: DeployReport,
+    site: string,
+  ): Promise<void> {
+    if (!this.control || !this.pausesFor(site)) return;
+
+    try {
+      const state = await this.control.state();
+
+      if (!state.paused || state.pausedBy !== 'deploy') return;
+
+      if (!(await this.control.resume())) return;
+
+      await this.notifier.send(
+        `▶️ Автоматика возобновлена: версия ${report.sha.slice(0, 7)} поднялась${site === DEFAULT_DEPLOY_SITE ? '' : ` на площадке ${site}`}. Пауза стояла из-за релиза, который не поднялся: ${state.reason ?? 'причина не записана'}. Нужна пауза — /pause.`,
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Could not lift the deploy pause after ${report.sha.slice(0, 7)}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   // Does a failed release at `site` stop the automation? Yes at the site this bridge runs on. A bridge with no SITE_ID (`single`, one site, nothing

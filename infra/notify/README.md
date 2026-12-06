@@ -17,6 +17,10 @@ text to your Telegram chat, and `install.sh` points those scripts at it.
   `install.sh`, runs `notify-telegram --flush`) — sends everything held as ONE digest ("🌙 Пока были тихие часы (N): …"). The window and
   zone are `NOTIFY_QUIET_HOURS` (`HH:MM-HH:MM`, or `off`) and `NOTIFY_TZ` in `/etc/pipe-notify.env`. A queue that cannot be written to
   never loses a message — it is sent at once. A digest that fails to go out stays queued for the next try.
+- **Urgent messages ignore the quiet hours.** `notify-telegram --urgent "text"` (or `NOTIFY_URGENT=1 notify-telegram "text"`, which is how
+  `infra/monitor/monitor-lib.sh` passes it on) is sent at once at any hour and does not carry the held digest along — that still waits for
+  the morning. Used for «the leader / the primary board does not answer» and its «answers again» (`primary-watch.sh` on blue): the one
+  alert worth waking up for. Everything else keeps the quiet hours. An undeliverable urgent message still exits 0 and logs to stderr.
 - **Separate from the bridge's own bot traffic.** The messages do not pass through the bridge (its quiet-hours *setting* in the profile
   is not read here — the window above is the same default), so they are kept in step by configuration, not by code.
 

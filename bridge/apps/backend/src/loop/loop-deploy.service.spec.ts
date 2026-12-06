@@ -14,6 +14,8 @@ function setup(
     githubFails?: boolean;
     githubReady?: boolean;
     ownSite?: string;
+    pause?: { pausedBy: string | null; reason?: string } | null;
+    resumeThrows?: boolean;
   } = {},
 ) {
   const saved: object[] = [];
@@ -36,7 +38,22 @@ function setup(
           .mockResolvedValue(over.subjects ?? ['Fix A (#41)', 'Fix B (#42)']),
   };
   const notifier = { send: jest.fn().mockResolvedValue(true) };
-  const control = { pause: jest.fn().mockResolvedValue(undefined) };
+  const control = {
+    pause: jest.fn().mockResolvedValue(undefined),
+    state: jest.fn().mockResolvedValue(
+      over.pause
+        ? {
+            paused: true,
+            reason: over.pause.reason ?? 'версия 105fe6f (#1353) откатилась',
+            pausedBy: over.pause.pausedBy,
+            pausedAt: '2026-11-27T11:58:13.000Z',
+          }
+        : { paused: false, reason: null, pausedBy: null, pausedAt: null },
+    ),
+    resume: over.resumeThrows
+      ? jest.fn().mockRejectedValue(new Error('db down'))
+      : jest.fn().mockResolvedValue(true),
+  };
   const service = new LoopDeployService(
     records as never,
     runs as never,
@@ -231,6 +248,107 @@ describe('LoopDeployService.record — the site of a release', () => {
 
     await service.record({ result: 'failed', sha: SHA, site: 'vm' });
 
+    expect(control.pause).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('LoopDeployService.record — a release that came up lifts a deploy pause', () => {
+  it('lifts a pause that a failed release set, and tells the owner why and which release', async () => {
+    const { service, control, notifier } = setup({
+      pause: { pausedBy: 'deploy' },
+    });
+
+    const outcome = await service.record({ result: 'deployed', sha: SHA });
+
+    expect(control.resume).toHaveBeenCalledTimes(1);
+    expect(outcome.paused).toBe(false);
+    expect(notifier.send).toHaveBeenCalledTimes(1);
+    expect(notifier.send).toHaveBeenCalledWith(
+      expect.stringContaining('Автоматика возобновлена'),
+    );
+    expect(notifier.send).toHaveBeenCalledWith(
+      expect.stringContaining('9781a0d'),
+    );
+    expect(notifier.send).toHaveBeenCalledWith(
+      expect.stringContaining('105fe6f (#1353) откатилась'),
+    );
+  });
+
+  it('leaves a pause the owner set alone, whoever released what', async () => {
+    const owner = setup({ pause: { pausedBy: 'owner' } });
+    await owner.service.record({ result: 'deployed', sha: SHA });
+    expect(owner.control.resume).not.toHaveBeenCalled();
+
+    const telegram = setup({ pause: { pausedBy: 'telegram' } });
+    await telegram.service.record({ result: 'deployed', sha: SHA });
+    expect(telegram.control.resume).not.toHaveBeenCalled();
+    expect(telegram.notifier.send).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when the automation is not paused', async () => {
+    const { service, control, notifier } = setup();
+
+    await service.record({ result: 'deployed', sha: SHA });
+
+    expect(control.resume).not.toHaveBeenCalled();
+    expect(notifier.send).not.toHaveBeenCalled();
+  });
+
+  it("a release of another site does not lift this bridge's pause", async () => {
+    const { service, control } = setup({
+      ownSite: 'vm',
+      pause: { pausedBy: 'deploy' },
+    });
+
+    await service.record({ result: 'deployed', sha: SHA, site: 'pi' });
+
+    expect(control.resume).not.toHaveBeenCalled();
+  });
+
+  it("a release of this bridge's own site lifts it, and names the site when it is not the home", async () => {
+    const { service, control, notifier } = setup({
+      ownSite: 'vm',
+      pause: { pausedBy: 'deploy' },
+    });
+
+    await service.record({ result: 'deployed', sha: SHA, site: 'vm' });
+
+    expect(control.resume).toHaveBeenCalledTimes(1);
+    expect(notifier.send).toHaveBeenCalledWith(
+      expect.stringContaining('на площадке vm'),
+    );
+  });
+
+  it('a retry of the same report (a duplicate) does not touch the pause again', async () => {
+    const { service, control } = setup({
+      existing: { prNumbers: [41], sha: SHA, result: 'deployed' },
+      pause: { pausedBy: 'deploy' },
+    });
+
+    const outcome = await service.record({ result: 'deployed', sha: SHA });
+
+    expect(outcome.duplicate).toBe(true);
+    expect(control.resume).not.toHaveBeenCalled();
+  });
+
+  it('a switch that cannot be read or written does not fail the report', async () => {
+    const { service, saved } = setup({
+      pause: { pausedBy: 'deploy' },
+      resumeThrows: true,
+    });
+
+    const outcome = await service.record({ result: 'deployed', sha: SHA });
+
+    expect(outcome.duplicate).toBe(false);
+    expect(saved).toHaveLength(1);
+  });
+
+  it('a failed release still pauses, and does not lift anything', async () => {
+    const { service, control } = setup({ pause: { pausedBy: 'deploy' } });
+
+    await service.record({ result: 'rolled_back', sha: SHA });
+
+    expect(control.resume).not.toHaveBeenCalled();
     expect(control.pause).toHaveBeenCalledTimes(1);
   });
 });
