@@ -152,6 +152,28 @@ describe('verifyJob', () => {
     assert.match(result?.summary ?? '', /did not finish/);
   });
 
+  it('a signal the worker is not allowed to send (kill EPERM) does not fail the check: the script\'s own end does', async () => {
+    const spawn = (() => {
+      const child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter; pid?: number; kill: (signal?: string) => boolean };
+
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      child.kill = () => {
+        // what Node does when the target belongs to another uid: an `error` EVENT, not a throw
+        setImmediate(() => child.emit('error', Object.assign(new Error('kill EPERM'), { code: 'EPERM', syscall: 'kill' })));
+        setTimeout(() => child.emit('close', null), 30);
+
+        return false;
+      };
+
+      return child;
+    }) as unknown as SpawnFn;
+    const result = await verifyJob(jobDir(), { spawn, timeoutSec: 0.05 });
+
+    assert.equal(result?.status, 'unverified');
+    assert.match(result?.summary ?? '', /did not finish/);
+  });
+
   it('removes secrets from what it keeps', async () => {
     const result = await verifyJob(jobDir(), { spawn: fakeSpawn([{ code: 1, output: 'token sk-ant-secret-1234567890 leaked' }]), redact: (text) => text.replace('sk-ant-secret-1234567890', '[redacted]') });
 

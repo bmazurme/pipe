@@ -439,6 +439,10 @@ The `docker run` command the Add-worker dialog generates caps the container: `--
 2. worker запускает код задачи через `setpriv --reuid=pipe-runner --regid=pipe-jobs --init-groups --inh-caps=-all --ambient-caps=-all --no-new-privs …` (`src/runAs.ts`): процесс задачи —
    `pipe-runner` **без единой capability** и без возможности её получить; `HOME`/`USER` ему задаёт worker.
 3. uid/gid пользователей закреплены в `Dockerfile` (`100/101`, `101/102`): том, созданный старым образом, хранит файлы под этими номерами.
+4. Остановить такой процесс (лимит времени, «стоп» на странице Worker) worker сам не может: `setpriv` не остаётся в памяти, а запускает `claude` на месте, так что
+   процесс задачи имеет uid `pipe-runner`, а у worker нет `CAP_KILL` (и не должно быть) — `kill(2)` отвечал `EPERM`, задача падала с «kill EPERM» вместо
+   «таймаут»/«отменено», а `claude` и его процессы продолжали работать. Теперь сигнал всей группе процессов посылает короткоживущий процесс **того же пользователя
+   `pipe-runner`** (тем же `setpriv`, без capabilities; `src/jobSignal.ts`). Под `sudo` это не нужно: setuid-`sudo` сохраняет реальный uid worker'а, и ему можно слать сигналы.
 
 Контейнер можно запускать так (агент плат делает это сам, см. `infra/boardagent/README.md`, `WORKER_HARDEN=1`):
 

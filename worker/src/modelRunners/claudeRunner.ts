@@ -3,6 +3,7 @@ import { chmodSync, mkdtempSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 import { CancelledError } from '../cancelled.js';
+import { isKillError, signalJobTree } from '../jobSignal.js';
 import { applyRunnerIdentity, asUser } from '../runAs.js';
 import { ClaudeStreamParser, type ClaudeReport, type StreamDelta } from './claudeUsage.js';
 
@@ -175,18 +176,9 @@ export function runClaude(
     // it goes into the result's tail too, not just the streamed log.
     child.stderr?.on('data', (chunk: Buffer) => collect(chunk.toString('utf-8')));
 
-    // The CLI leads its own process group, so the tool subprocesses it started die with it.
-    const killTree = (sig: NodeJS.Signals) => {
-      if (process.platform !== 'win32' && child.pid) {
-        try {
-          process.kill(-child.pid, sig);
-          return;
-        } catch {
-          // no such group any more — fall back to the CLI itself
-        }
-      }
-      child.kill(sig);
-    };
+    // The CLI leads its own process group, so the tool subprocesses it started die with it. With WORKER_RUN_AS the worker may not be allowed to signal
+    // it itself (the container image): jobSignal.ts sends the signal as the runner user then.
+    const killTree = (sig: NodeJS.Signals) => signalJobTree(child, sig, runAsUser || undefined);
 
     let timedOut = false;
     let killTimer: NodeJS.Timeout | undefined;
@@ -229,6 +221,8 @@ export function runClaude(
     };
 
     child.on('error', (error) => {
+      // A refused signal is not the run's failure (see isKillError): the CLI is still running and its exit ends the run.
+      if (isKillError(error)) return;
       clearTimers();
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
         reject(new Error('"claude" binary not found on PATH — install Claude Code on this server first.'));
