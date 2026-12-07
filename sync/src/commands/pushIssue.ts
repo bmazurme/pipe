@@ -38,13 +38,19 @@ export interface PushedIssueParcel {
   storedSize: number;
   encrypted: boolean;
   // Set when `run` was requested: the worker job queued for this parcel.
-  job?: { id: number; status: string; model: string };
+  job?: { id: number; status: string; model: string; withHistory?: boolean };
 }
 
 export const RUN_MODELS = ['sonnet', 'opus', 'haiku', 'gpt', 'deepseek', 'qwen'] as const;
 
-// Fails before anything is uploaded: unknown model, --dry-run, or an encrypting project (worker holds no private key).
-export function assertRunOptions(project: ProjectConfig, options: { run?: string; dryRun?: boolean }): void {
+// Fails before anything is uploaded: --with-history without --run, unknown model, --dry-run, or an encrypting project (worker holds no private key).
+export function assertRunOptions(
+  project: ProjectConfig,
+  options: { run?: string; dryRun?: boolean; withHistory?: boolean },
+): void {
+  if (options.withHistory && options.run === undefined) {
+    throw new Error('--with-history only applies to a queued job: add --run <model>.');
+  }
   if (options.run === undefined) return;
   if (!(RUN_MODELS as readonly string[]).includes(options.run)) {
     throw new Error(`--run: unknown model "${options.run}" — expected one of ${RUN_MODELS.join('|')}.`);
@@ -72,7 +78,7 @@ export async function buildAndUploadIssueParcel(
   issue: GitlabIssue,
   branch: string,
   gitlabToken: string,
-  options: { strict?: boolean; dryRun?: boolean; note?: string; run?: string } = {},
+  options: { strict?: boolean; dryRun?: boolean; note?: string; run?: string; withHistory?: boolean } = {},
 ): Promise<PushedIssueParcel | null> {
   assertRunOptions(project, options);
   const dictionary = loadOptionalDictionary(project.dictionary);
@@ -192,7 +198,13 @@ export async function buildAndUploadIssueParcel(
     direction: 'outbound',
   });
 
-  const job = options.run ? { ...(await client.createJob(stored.id, options.run)), model: options.run } : undefined;
+  const job = options.run
+    ? {
+        ...(await client.createJob(stored.id, options.run, options.withHistory ? { includeHistory: true } : {})),
+        model: options.run,
+        ...(options.withHistory ? { withHistory: true } : {}),
+      }
+    : undefined;
 
   return {
     filename,
@@ -208,7 +220,7 @@ export async function pushIssueCommand(
   name: string,
   projectId: string,
   iid: string,
-  options: { strict?: boolean; dryRun?: boolean; note?: string; run?: string } = {},
+  options: { strict?: boolean; dryRun?: boolean; note?: string; run?: string; withHistory?: boolean } = {},
 ): Promise<void> {
   const config = loadConfig();
   const project = findProject(config, name);
@@ -238,7 +250,7 @@ export async function pushIssueCommand(
   );
   if (result.job) {
     log.info(
-      `Queued worker job #${result.job.id} (${result.job.model}) — pull the result with: ` +
+      `Queued worker job #${result.job.id} (${result.job.model}${result.job.withHistory ? ', with history' : ''}) — pull the result with: ` +
         `sync-cli pull-issue ${name} ${projectId} ${iid}`,
     );
   }
