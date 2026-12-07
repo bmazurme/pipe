@@ -34,6 +34,7 @@ import {
   StoredFileDirection,
 } from '../storage/entities/stored-file.entity';
 import { isWorkerCapability } from './capabilities';
+import { MAX_JOB_LOG_CHARS, jobLogTruncationMarker } from './worker.limits';
 import { ClaudeCredentialsService } from './claude-credentials.service';
 import {
   clock,
@@ -1414,11 +1415,17 @@ export class WorkerService implements OnModuleInit {
       .createQueryBuilder()
       .update(Job)
       .set({
-        logs: () => 'logs || :chunk',
+        // Append-only and capped: past the cap exactly one marker is stored, then appends are no-ops.
+        logs: () =>
+          'CASE WHEN CHAR_LENGTH(logs) >= :max OR RIGHT(logs, CHAR_LENGTH(CAST(:marker AS text))) = :marker THEN logs ' +
+          'WHEN CHAR_LENGTH(logs) + CHAR_LENGTH(CAST(:chunk AS text)) > :max THEN logs || :marker ' +
+          'ELSE logs || :chunk END',
         updatedAt: () => 'now()',
       })
       .where('id = :id AND "userId" = :userId', { id, userId })
       .setParameter('chunk', chunk)
+      .setParameter('max', MAX_JOB_LOG_CHARS)
+      .setParameter('marker', jobLogTruncationMarker())
       .execute();
 
     if (!result.affected) {

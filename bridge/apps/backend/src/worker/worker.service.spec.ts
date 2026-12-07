@@ -911,6 +911,23 @@ describe('WorkerService', () => {
       expect(repository.save).not.toHaveBeenCalled();
     });
 
+    it('caps the stored log: one marker past the cap, then no-ops, under-cap chunks append', async () => {
+      const builder = mockUpdateBuilder(repository, 1);
+
+      await service.appendLog(5, 7, 'chunk\n');
+
+      const set = builder.set.mock.calls[0][0] as { logs: () => string };
+      const sql = set.logs();
+      expect(sql).toContain('WHEN CHAR_LENGTH(logs) >= :max');
+      expect(sql).toContain('THEN logs || :marker');
+      expect(sql).toContain('ELSE logs || :chunk END');
+      expect(builder.setParameter).toHaveBeenCalledWith('max', 4_000_000);
+      expect(builder.setParameter).toHaveBeenCalledWith(
+        'marker',
+        expect.stringContaining('[log truncated at 4000000 chars'),
+      );
+    });
+
     it('throws NotFoundException for an unknown or foreign job, loading nothing', async () => {
       const builder = mockUpdateBuilder(repository, 0);
 
