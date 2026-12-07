@@ -101,6 +101,25 @@ describe('BridgeClient.createJob', () => {
     assert.equal(headers['Content-Type'], 'application/json');
   });
 
+  it('sends includeHistory only when it is true, so a plain call posts exactly the old body', async () => {
+    const bodies: unknown[] = [];
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return Response.json({ id: 5, status: 'queued' }, { status: 201 });
+    }) as typeof fetch;
+    const client = new BridgeClient('https://bridge.example.com');
+
+    await client.createJob(9, 'opus', { includeHistory: true });
+    await client.createJob(9, 'opus', { includeHistory: false });
+    await client.createJob(9, 'opus', {});
+
+    assert.deepEqual(bodies, [
+      { sourceFileId: 9, model: 'opus', includeHistory: true },
+      { sourceFileId: 9, model: 'opus' },
+      { sourceFileId: 9, model: 'opus' },
+    ]);
+  });
+
   it('keeps Content-Type on the retry after a 401 with refresh-token login', async () => {
     saveCredentials({ refreshToken: 'rt', gitlabToken: '' });
     try {
