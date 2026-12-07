@@ -12,6 +12,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { buildClaudeEnv } from './modelRunners/claudeRunner.js';
+import { isKillError, signalJobTree } from './jobSignal.js';
 import { applyRunnerIdentity, asUser } from './runAs.js';
 
 export const BASELINE_FILE = '.pipe-baseline.json';
@@ -98,7 +99,7 @@ function command(jobDir: string, runAs: string | undefined, probe = false): { co
 
 function run(
   cmd: { command: string; args: string[] },
-  options: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs: number; signal?: AbortSignal; spawn: SpawnFn; onOutput?: (text: string) => void },
+  options: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs: number; signal?: AbortSignal; spawn: SpawnFn; runAs?: string; onOutput?: (text: string) => void },
 ): Promise<{ code: number | null; output: string; timedOut: boolean; aborted: boolean; error?: Error }> {
   return new Promise((resolve) => {
     let child: ReturnType<typeof nodeSpawn>;
@@ -124,20 +125,9 @@ function run(
     child.stdout?.on('data', collect);
     child.stderr?.on('data', collect);
 
-    // The script leads its own process group: the npm/jest/tsc children it started die with it.
-    const killTree = (signal: NodeJS.Signals) => {
-      if (process.platform !== 'win32' && child.pid) {
-        try {
-          process.kill(-child.pid, signal);
-
-          return;
-        } catch {
-          // no such group any more
-        }
-      }
-
-      child.kill(signal);
-    };
+    // The script leads its own process group: the npm/jest/tsc children it started die with it. As the runner user in the container image, where the
+    // worker may not signal it itself (jobSignal.ts).
+    const killTree = (signal: NodeJS.Signals) => signalJobTree(child, signal, options.runAs);
     let killTimer: NodeJS.Timeout | undefined;
     const stop = () => {
       killTree('SIGTERM');
@@ -154,6 +144,8 @@ function run(
 
     options.signal?.addEventListener('abort', onAbort, { once: true });
     child.on('error', (error) => {
+      // A refused signal is not a failure of the check (see isKillError): the script is still running and its exit ends it.
+      if (isKillError(error)) return;
       clearTimeout(timer);
       clearTimeout(killTimer);
       options.signal?.removeEventListener('abort', onAbort);
@@ -195,7 +187,7 @@ export async function verifyJob(jobDir: string, options: VerifyOptions = {}): Pr
 
   // The image may predate the wrapper (a worker not updated yet): say that, instead of calling a sudo refusal «the checks failed».
   if (options.runAs) {
-    const probe = await run(command(jobDir, options.runAs, true), { cwd: jobDir, env, timeoutMs: 20_000, spawn });
+    const probe = await run(command(jobDir, options.runAs, true), { cwd: jobDir, env, timeoutMs: 20_000, spawn, runAs: options.runAs });
 
     if (probe.error || probe.code !== 0) {
       return done('unverified', `this worker's image has no ${VERIFY_WRAPPER} (or the user switch is refused) — update the worker image to get the checks before the pull request`);
@@ -210,6 +202,7 @@ export async function verifyJob(jobDir: string, options: VerifyOptions = {}): Pr
     timeoutMs: (options.timeoutSec ?? DEFAULT_VERIFY_TIMEOUT_SEC) * 1000,
     signal: options.signal,
     spawn,
+    runAs: options.runAs,
     onOutput: (text) => log(redact(text)),
   });
 
