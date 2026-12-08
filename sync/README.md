@@ -224,7 +224,7 @@ node dist/cli.js pull-issue bridge 123 45 --watch 30
 На машине с агентом: `node dist/cli.js agent-runner bridge --watch 30`.
 
 Запуск Claude ограничен по времени: `SYNC_AGENT_TIMEOUT_SEC` (по умолчанию 1800 с). По истечении времени процесс получает SIGTERM, затем SIGKILL — вместе со всем, что он запустил (dev-серверы, наблюдатели тестов): Claude ведёт свою группу процессов (`@pipe/protocol/claudeCli`, общий с worker).
-По истечении — `SIGTERM`, через 10 с `SIGKILL`, ошибка `claude timed out after Ns and
+По истечении — `SIGTERM`, через 10 с `SIGKILL` (всей группе процессов Claude: dev-серверы и наблюдатели тестов, которые он запустил, гибнут с ним; код общий с worker, `@pipe/protocol/claudeCli`), ошибка `claude timed out after Ns and
 was killed` попадает в лог, worktree остаётся для разбора, а `--watch` идёт дальше.
 
 Claude получает не всё окружение sync, а только разрешённые переменные (`PATH`, `HOME`,
