@@ -19,6 +19,9 @@
   "engines": {
     "node": ">=22"
   },
+  "overrides": {
+    "unzipper": "^0.12.5"
+  },
   "devDependencies": {
     "concurrently": "^9.1.0",
     "typescript": "^5.7.2"
