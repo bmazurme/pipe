@@ -11,8 +11,10 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { SpawnDeadlineError, spawnWithDeadline } from '@pipe/protocol/claudeCli';
+
 import { buildClaudeEnv } from './modelRunners/claudeRunner.js';
-import { isKillError, signalJobTree } from './jobSignal.js';
+import { signalJobTree } from './jobSignal.js';
 import { applyRunnerIdentity, asUser } from './runAs.js';
 
 export const BASELINE_FILE = '.pipe-baseline.json';
@@ -97,67 +99,39 @@ function command(jobDir: string, runAs: string | undefined, probe = false): { co
   return asUser(runAs, [VERIFY_WRAPPER, probe ? '--probe' : jobDir]);
 }
 
-function run(
+async function run(
   cmd: { command: string; args: string[] },
   options: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs: number; signal?: AbortSignal; spawn: SpawnFn; runAs?: string; onOutput?: (text: string) => void },
 ): Promise<{ code: number | null; output: string; timedOut: boolean; aborted: boolean; error?: Error }> {
-  return new Promise((resolve) => {
-    let child: ReturnType<typeof nodeSpawn>;
+  // stdout and stderr are one stream here (the tail of both is what the check says), so the callbacks keep it, not the helper.
+  let output = '';
+  const collect = (text: string) => {
+    output = (output + text).slice(-1024 * 1024);
+    options.onOutput?.(text);
+  };
 
-    try {
-      child = options.spawn(cmd.command, cmd.args, { cwd: options.cwd, env: options.env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
-    } catch (error) {
-      resolve({ code: null, output: '', timedOut: false, aborted: false, error: error as Error });
-
-      return;
-    }
-
-    let output = '';
-    let timedOut = false;
-    let aborted = false;
-    const collect = (chunk: Buffer) => {
-      const text = chunk.toString('utf-8');
-
-      output = (output + text).slice(-1024 * 1024);
-      options.onOutput?.(text);
-    };
-
-    child.stdout?.on('data', collect);
-    child.stderr?.on('data', collect);
-
+  try {
     // The script leads its own process group: the npm/jest/tsc children it started die with it. As the runner user in the container image, where the
     // worker may not signal it itself (jobSignal.ts).
-    const killTree = (signal: NodeJS.Signals) => signalJobTree(child, signal, options.runAs);
-    let killTimer: NodeJS.Timeout | undefined;
-    const stop = () => {
-      killTree('SIGTERM');
-      killTimer = setTimeout(() => killTree('SIGKILL'), KILL_GRACE_MS);
-    };
-    const timer = setTimeout(() => {
-      timedOut = true;
-      stop();
-    }, options.timeoutMs);
-    const onAbort = () => {
-      aborted = true;
-      stop();
-    };
+    const { code } = await spawnWithDeadline(cmd.command, cmd.args, {
+      cwd: options.cwd,
+      env: options.env,
+      timeoutMs: options.timeoutMs,
+      killGraceMs: KILL_GRACE_MS,
+      signal: options.signal,
+      spawn: options.spawn,
+      maxOutputChars: 0,
+      onStdout: collect,
+      onStderr: collect,
+      killTree: (child, signal) => signalJobTree(child, signal, options.runAs),
+    });
 
-    options.signal?.addEventListener('abort', onAbort, { once: true });
-    child.on('error', (error) => {
-      // A refused signal is not a failure of the check (see isKillError): the script is still running and its exit ends it.
-      if (isKillError(error)) return;
-      clearTimeout(timer);
-      clearTimeout(killTimer);
-      options.signal?.removeEventListener('abort', onAbort);
-      resolve({ code: null, output, timedOut, aborted, error });
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      clearTimeout(killTimer);
-      options.signal?.removeEventListener('abort', onAbort);
-      resolve({ code, output, timedOut, aborted });
-    });
-  });
+    return { code, output, timedOut: false, aborted: false };
+  } catch (error) {
+    if (error instanceof SpawnDeadlineError) return { code: error.code, output, timedOut: error.kind === 'timeout', aborted: error.kind === 'aborted' };
+
+    return { code: null, output, timedOut: false, aborted: false, error: error as Error };
+  }
 }
 
 // Null when the job is not one the gate applies to (no baseline, no verifier) or was stopped; otherwise what the check said.
