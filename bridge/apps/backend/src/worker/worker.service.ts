@@ -115,6 +115,9 @@ function laterOf(a: Date | null, b: Date | undefined): Date | null {
 export const DEFAULT_JOBS_PAGE = 200;
 export const MAX_JOBS_PAGE = 500;
 
+// A managed worker asking again within this window of its claim gets the same job back (see claim()).
+const REDELIVER_CLAIMED_WITHIN_MS = 2 * 60 * 1000;
+
 @Injectable()
 export class WorkerService implements OnModuleInit {
   private readonly logger = new Logger(WorkerService.name);
@@ -1134,6 +1137,25 @@ export class WorkerService implements OnModuleInit {
 
       name = worker.name;
       await touchWorker(this.workerRepository, worker.id, worker.lastSeenAt);
+
+      // A job claimed moments ago and never started is most likely one whose claim response the worker lost
+      // (a slow answer past its timeout): hand it back instead of sweeping it as lost. A worker sets `running`
+      // itself as soon as it starts, so a restarted worker's `running` job is still swept below.
+      if (worker.enabled) {
+        const justClaimed = await this.jobRepository.findOne({
+          where: {
+            userId,
+            workerId: worker.id,
+            status: JobStatus.Claimed,
+            claimedAt: MoreThan(
+              new Date(Date.now() - REDELIVER_CLAIMED_WITHIN_MS),
+            ),
+          },
+          order: { claimedAt: 'DESC' },
+        });
+
+        if (justClaimed) return justClaimed;
+      }
 
       // It is asking for work, so it is idle: whatever it still "holds" is lost (the process was restarted).
       // Immediately — unlike a legacy name, a key belongs to exactly one process.
