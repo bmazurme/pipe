@@ -471,14 +471,25 @@ describe('Worker fleet (e2e)', () => {
           .send({ name, token })
           .expect(201)
       ).body as { id: number };
-    const claimToken = async (key: string) =>
-      (
+    // Claims the next job and starts it, as a real worker does at once: a job that is claimed and not started is handed back
+    // by the next claim of the same worker (a lost claim response), which these tests are not about.
+    const claimToken = async (key: string) => {
+      const claimed = (
         await request(server())
           .post('/api/v1/worker/jobs/claim')
           .set('Authorization', `Bearer ${key}`)
           .send({})
           .expect(200)
-      ).body.claudeToken as string | null;
+      ).body as { id: number; claudeToken: string | null };
+
+      await request(server())
+        .post(`/api/v1/worker/jobs/${claimed.id}/status`)
+        .set('Authorization', `Bearer ${key}`)
+        .send({ status: 'running' })
+        .expect(201);
+
+      return claimed.claudeToken;
+    };
 
     it('each worker uses the token set in its settings; a token picked for the job wins; unset = the first token', async () => {
       const { accessToken, userId } = await owner();
