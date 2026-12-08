@@ -16,5 +16,17 @@
     "root": "bridge",
     "until": "2027-02-28",
     "reason": "markdown-it smartquotes quadratic - not reachable: needs `typographer: true`, which transform never passes to MarkdownIt (it builds it with html/linkify/highlight/breaks only); reached through @gravity-ui/aikit -> @diplodoc/transform 4, which pins markdown-it 13 (no fix exists in 13.x; transform 5 drops the lib/plugins.js entry aikit imports and needs Node 24; a markdown-it 14 override breaks transform's deep markdown-it/lib/* imports). Same tripwire"
+  },
+  {
+    "id": "GHSA-2756-j7rr-9464",
+    "root": "bridge",
+    "until": "2027-01-31",
+    "reason": "unzipper Extract zip slip - not reachable: unzipper comes only through exceljs 4.4.0 (pins ^0.10.11, the latest exceljs), which uses it only in its streaming WorkbookReader (unzip.Parse), and Extract is never called; bridge reads xlsx with workbook.xlsx.load (JSZip), reports client only writes. An `overrides: {unzipper: ^0.12.4}` was tried in both roots and npm 11.12 leaves the locked 0.10.14 in place (workspace roots), so no lockfile bump is possible yet. Drop when exceljs or an override takes it to >= 0.12.4"
+  },
+  {
+    "id": "GHSA-2756-j7rr-9464",
+    "root": "reports",
+    "until": "2027-01-31",
+    "reason": "unzipper Extract zip slip - not reachable: unzipper comes only through exceljs 4.4.0 (pins ^0.10.11, the latest exceljs), which uses it only in its streaming WorkbookReader (unzip.Parse), and Extract is never called; bridge reads xlsx with workbook.xlsx.load (JSZip), reports client only writes. An `overrides: {unzipper: ^0.12.4}` was tried in both roots and npm 11.12 leaves the locked 0.10.14 in place (workspace roots), so no lockfile bump is possible yet. Drop when exceljs or an override takes it to >= 0.12.4"
   }
 ]
