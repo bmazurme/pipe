@@ -103,6 +103,12 @@ describe('spawnWithDeadline', () => {
     assert.equal(result.stdout, 'HELLO');
   });
 
+  it('a child that exits without reading its stdin (EPIPE) is no failure: its exit code is the answer', async () => {
+    const result = await spawnWithDeadline(node, ['-e', 'process.exit(4)'], { stdin: 'x'.repeat(8 * 1024 * 1024) });
+
+    assert.equal(result.code, 4);
+  });
+
   it('closes stdin when none is given (a child that reads it does not hang)', async () => {
     const result = await spawnWithDeadline(node, ['-e', 'process.stdin.on("data",()=>{}).on("end",()=>process.stdout.write("eof"))'], { timeoutMs: 5000 });
 
