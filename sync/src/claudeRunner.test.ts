@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
@@ -41,6 +41,52 @@ describe('runClaude', () => {
     const started = Date.now();
     await assert.rejects(runClaude(dir, 'p', undefined, 200, 200), /timed out/);
     assert.ok(Date.now() - started < 3000);
+  });
+
+  it('a timed-out run takes down what the agent started too (the whole process group)', async () => {
+
+    // The fake CLI starts a dev-server-like grandchild that ignores SIGTERM, writes its pid to a file and hangs itself.
+    const pidFile = join(dir, 'grandchild.pid');
+
+    fakeClaude(`
+      const { spawn } = require('node:child_process');
+      const grand = spawn(process.execPath, ['-e', 'process.on("SIGTERM",()=>{});setInterval(()=>{},1000)'], { stdio: 'ignore' });
+      require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(grand.pid));
+      setInterval(() => {}, 1000);
+    `);
+    await assert.rejects(runClaude(dir, 'p', undefined, 2500, 300), /timed out/);
+
+    const pid = Number(readFileSync(pidFile, 'utf-8'));
+    const until = Date.now() + 3000;
+    let alive = true;
+
+    while (alive && Date.now() < until) {
+      try {
+        process.kill(pid, 0);
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      } catch {
+        alive = false;
+      }
+    }
+
+    assert.equal(alive, false, 'the grandchild is gone');
+  });
+
+  it('says so when the claude binary is not installed', async () => {
+    process.env.PATH = dir; // no `claude` in it
+    await assert.rejects(runClaude(dir, 'p', undefined, 5000), /"claude" binary not found on PATH/);
+  });
+
+  it('reports exit code 1 for a CLI that was killed by a signal', async () => {
+
+    fakeClaude("process.kill(process.pid, 'SIGKILL');");
+    assert.equal((await runClaude(dir, 'p', undefined, 10_000)).exitCode, 1);
+  });
+
+  it('passes stdout back and streams stderr on, whatever the exit code', async () => {
+    fakeClaude("process.stderr.write('warn\\n'); process.stdout.write('said'); process.exitCode = 2;");
+
+    assert.deepEqual(await runClaude(dir, 'p', undefined, 10_000), { exitCode: 2, output: 'said' });
   });
 
   it('keeps only the tail of stdout and the exit code', async () => {

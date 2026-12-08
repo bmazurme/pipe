@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { describe, it } from 'node:test';
 
-import { isKillError, signalGroupCommand, signalJobTree, type SignalSpawn } from './jobSignal.js';
+import { signalGroupCommand, signalJobTree, type SignalSpawn } from './jobSignal.js';
 
 const setpriv = { WORKER_RUN_AS_VIA: 'setpriv', WORKER_RUN_AS_GROUP: 'pipe-jobs' } as NodeJS.ProcessEnv;
 const sudo = { WORKER_RUN_AS_VIA: 'sudo' } as NodeJS.ProcessEnv;
@@ -99,14 +99,5 @@ describe('signalJobTree', () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
 
     assert.throws(() => process.kill(grandchildPid, 0), /ESRCH/, 'the grandchild is gone too');
-  });
-});
-
-describe('isKillError', () => {
-  it('is true for the error event a refused child.kill produces, false for a spawn failure', () => {
-    assert.equal(isKillError(Object.assign(new Error('kill EPERM'), { code: 'EPERM', syscall: 'kill' })), true);
-    assert.equal(isKillError(Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT', syscall: 'spawn claude' })), false);
-    assert.equal(isKillError(new Error('x')), false);
-    assert.equal(isKillError(undefined), false);
   });
 });
