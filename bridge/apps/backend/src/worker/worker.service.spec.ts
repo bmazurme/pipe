@@ -2497,6 +2497,27 @@ describe('WorkerService', () => {
         expect(claimSql()).not.toContain('"requiredCapability" = ANY');
       });
 
+      it('a managed worker whose claim response was lost gets the same job back, without a sweep', async () => {
+        workerRepository.findOneBy.mockResolvedValue(managed());
+        const held = { id: 77, status: 'claimed', workerId: 5 };
+
+        repository.findOne!.mockResolvedValue(held);
+
+        await expect(service.claim(7, undefined, 5)).resolves.toBe(held);
+        await expect(service.claim(7, undefined, 5)).resolves.toBe(held);
+        expect(repository.query).not.toHaveBeenCalled();
+      });
+
+      it('with nothing claimed recently, the sweep and claim run as before', async () => {
+        workerRepository.findOneBy.mockResolvedValue(managed());
+        repository.findOne!.mockResolvedValue(null);
+
+        await service.claim(7, undefined, 5);
+
+        expect(claimSql()).toContain('SKIP LOCKED');
+        expect(repository.query).toHaveBeenCalledTimes(2);
+      });
+
       it('a paused worker is given nothing — and nothing is claimed', async () => {
         workerRepository.findOneBy.mockResolvedValue(
           managed({ enabled: false }),
