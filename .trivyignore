@@ -11,3 +11,46 @@
 # VLESS Reality over TCP, never DTLS. `bash infra/xray-pin/linked-code.sh` proves it for the pinned image (exit 0 = init only); run it again on every
 # bump of the pin, and drop this line as soon as an Xray release with pion/dtls >= 3.1.13 is pinned. If the script exits 1 the finding stands.
 CVE-2026-135388 exp:2027-01-31
+
+# The same pion/dtls v3.1.5 in xray: three more advisories published against it (CVE-2026-135389 client authentication bypass, CVE-2026-135390
+# authentication bypass, CVE-2026-135392 denial of service — all in DTLS handshake/record code, fixed in 3.1.13/3.1.14). Same facts as above: v26.11.9 is
+# still the latest Xray release, the binary links only the package's init, and the tunnels are VLESS Reality over TCP, never DTLS. Same expiry; the same
+# `infra/xray-pin/linked-code.sh` decides it again on the next bump of the pin.
+CVE-2026-135389 exp:2027-01-31
+CVE-2026-135390 exp:2027-01-31
+CVE-2026-135392 exp:2027-01-31
+
+# unzipper 0.10.14 (HIGH, GHSA-2756-j7rr-9464: zip slip in Extract's sibling-prefix path check) in the bridge-backend image, pulled in only by exceljs 4.4.0,
+# which pins ^0.10.11 (4.4.0 is the latest exceljs, no release moves it). Not reachable: unzipper's Extract is never called; exceljs touches unzipper
+# only in its streaming WorkbookReader (`unzip.Parse`), which the backend does not use (time-report-import.util.ts calls `workbook.xlsx.load`, which is
+# JSZip). A `overrides: {unzipper: ^0.12.4}` was tried in bridge and reports and npm 11.12 leaves the locked 0.10.14 in place in both (workspace roots),
+# so the fix is the same entry in scripts/audit-exceptions.json (until 2027-01-31). Drop both when exceljs or the override takes it to >= 0.12.4.
+CVE-2026-59972 exp:2027-01-31
+
+# npm's own bundled tar 7.5.22 (usr/local/lib/node_modules/npm/node_modules/tar) in the worker image — 22 advisories, the fix is tar 8.0.0 or later (one of them also has 7.5.24).
+# Nothing to rebuild or bump: npm 11.21.3 and 12.2.3 (latest) both still bundle ^7.5.22, and tar 8 cannot be dropped into npm (`tar.c(...).on is not a
+# function` — checked: npm install fails with it). The worker needs npm (the claude CLI is installed with it, Improve jobs run `npm ci`/`npm test`); the
+# backend image does not, so its runtime stage deletes npm instead (Dockerfile). tar here only unpacks registry tarballs that npm has already checked
+# against the lockfile's integrity hash. Drop these lines when an npm release bundles a tar >= 8.0.2 (the 22nd, CVE-2026-140242, is already fixed in 7.5.24).
+CVE-2026-140118 exp:2027-01-31
+CVE-2026-140119 exp:2027-01-31
+CVE-2026-140229 exp:2027-01-31
+CVE-2026-140230 exp:2027-01-31
+CVE-2026-140231 exp:2027-01-31
+CVE-2026-140234 exp:2027-01-31
+CVE-2026-140235 exp:2027-01-31
+CVE-2026-140236 exp:2027-01-31
+CVE-2026-140238 exp:2027-01-31
+CVE-2026-140239 exp:2027-01-31
+CVE-2026-140240 exp:2027-01-31
+CVE-2026-140241 exp:2027-01-31
+CVE-2026-140242 exp:2027-01-31
+CVE-2026-140244 exp:2027-01-31
+CVE-2026-140245 exp:2027-01-31
+CVE-2026-140246 exp:2027-01-31
+CVE-2026-140247 exp:2027-01-31
+CVE-2026-140248 exp:2027-01-31
+CVE-2026-140249 exp:2027-01-31
+CVE-2026-140250 exp:2027-01-31
+CVE-2026-140251 exp:2027-01-31
+CVE-2026-140252 exp:2027-01-31
