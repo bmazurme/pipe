@@ -19,6 +19,12 @@ export interface Scored {
   /** Topic keys, strongest first. */
   topics: string[];
   primary: string;
+  /** Habr's daily top had it. */
+  top?: boolean;
+  /** What the topic score was before a model's rating was blended in. */
+  base?: number;
+  /** A model's rating of this article, if it was rated. */
+  rating?: { score: number; why: string; model: string };
 }
 
 const WORD_CHAR = '[\\p{L}\\p{N}]';
@@ -127,6 +133,7 @@ export function scoreCandidate(
       Math.round((strengths[0].strength + rest / 2 + top + fresh) * 100) / 100,
     topics: strengths.map((entry) => entry.key),
     primary: strengths[0].key,
+    top: top > 0,
   };
 }
 

@@ -150,3 +150,17 @@ export const DEFAULT_TIMEZONE = 'Europe/Moscow';
 export const MAX_AGE_HOURS = 36;
 // At most this many of the digest's articles share one main topic (while there are other good ones to take).
 export const PER_TOPIC_CAP = 2;
+
+// The models asked to rate the articles, in this order: Haiku first (cheap, and the one every Claude worker has), then the other providers' models. The one
+// that does not answer in time is skipped for the next; none = the digest goes by topics alone.
+export const DEFAULT_LLM_MODELS = ['haiku', 'deepseek', 'qwen', 'gpt'];
+export const LLM_MODEL_CHOICES = [
+  'haiku',
+  'sonnet',
+  'opus',
+  'gpt',
+  'deepseek',
+  'qwen',
+];
+// How many of the best by topic score are put to the model in one question.
+export const LLM_BATCH = 30;

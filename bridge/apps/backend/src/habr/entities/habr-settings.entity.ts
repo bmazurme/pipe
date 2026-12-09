@@ -43,6 +43,17 @@ export class HabrSettings {
   @Column({ type: 'timestamp', nullable: true })
   lastFetchAt: Date | null;
 
+  // Rating by a model through the workers: on/off, the models to try in this order (a pool: the next one is asked when one does not answer), and how
+  // the last attempt went (shown in /habr). Off, or no model answering = the digest is chosen by topics alone.
+  @Column({ type: 'boolean', default: true })
+  llmEnabled: boolean;
+
+  @Column({ type: 'jsonb' })
+  llmModels: string[];
+
+  @Column({ type: 'text', nullable: true })
+  llmStatus: string | null;
+
   // Why the last send failed (Telegram's own reason); cleared by the next success.
   @Column({ type: 'text', nullable: true })
   lastError: string | null;

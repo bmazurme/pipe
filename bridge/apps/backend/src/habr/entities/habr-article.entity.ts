@@ -42,4 +42,14 @@ export class HabrArticle {
 
   @Column({ type: 'real', nullable: true })
   score: number | null;
+
+  // The model's rating (0–10) of this article and its one-line reason; kept so a digest that is retried does not ask again. llmModel = who rated.
+  @Column({ type: 'real', nullable: true })
+  llmScore: number | null;
+
+  @Column({ type: 'varchar', length: 160, nullable: true })
+  llmReason: string | null;
+
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  llmModel: string | null;
 }

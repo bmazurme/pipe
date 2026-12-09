@@ -64,7 +64,12 @@ function article(id: number, over: Row = {}): Row {
 }
 
 function make(
-  options: { settings?: Row; articles?: Row[]; send?: (body: any) => any } = {},
+  options: {
+    settings?: Row;
+    articles?: Row[];
+    send?: (body: any) => any;
+    llm?: { rate: jest.Mock };
+  } = {},
 ) {
   const settingsRepo = repo(
     options.settings ? [{ id: 1, ...options.settings }] : [],
@@ -98,6 +103,7 @@ function make(
     notifier as any,
     chats as any,
     commands,
+    options.llm as any,
   );
 
   service.onModuleInit();
@@ -455,6 +461,7 @@ describe('HabrService', () => {
       expect(commands.list()).toEqual([
         '/habr',
         '/habr_chat',
+        '/habr_llm',
         '/habr_now',
         '/habr_off',
         '/habr_on',
@@ -546,6 +553,152 @@ describe('HabrService', () => {
         'Отправил подборку',
       );
       expect(sent).toHaveLength(1);
+    });
+  });
+  describe('rating by a model', () => {
+    const llmSettings = {
+      ...base,
+      llmEnabled: true,
+      llmModels: ['haiku', 'deepseek'],
+      llmStatus: null,
+    };
+    const rows = () => [
+      article(101, { title: 'Docker: обычный разбор' }),
+      article(102, { title: 'Docker: разбор с цифрами' }),
+    ];
+    const rating = (id: number, score: number, why = 'полезно') =>
+      [id, { score, why }] as const;
+
+    it('puts the unrated best to the model once, blends its rating in, keeps it on the article and shows the reason', async () => {
+      const llm = {
+        rate: jest.fn<Promise<any>, any[]>(async () => ({
+          ratings: new Map([
+            rating(101, 1, 'реклама'),
+            rating(102, 10, 'с цифрами'),
+          ]),
+          model: 'haiku',
+          status: 'оценила haiku: 2 из 2',
+        })),
+      };
+      const { service, sent, articles, settingsRepo } = make({
+        settings: llmSettings,
+        articles: rows(),
+        llm,
+      });
+
+      expect(await service.sendDigest(MSK_MORNING)).toBe('sent');
+      expect(llm.rate).toHaveBeenCalledTimes(1);
+      expect(llm.rate.mock.calls[0][0]).toEqual(['haiku', 'deepseek']);
+      expect(sent[0].text.indexOf('с цифрами')).toBeLessThan(
+        sent[0].text.indexOf('обычный разбор'),
+      );
+      expect(sent[0].text).toContain('💡 с цифрами');
+      expect(articles.rows.get(102)).toMatchObject({
+        llmScore: 10,
+        llmModel: 'haiku',
+        status: 'sent',
+      });
+      expect(settingsRepo.rows.get(1)!.llmStatus).toBe('оценила haiku: 2 из 2');
+    });
+
+    it('does not ask again for what is already rated (a digest sent again)', async () => {
+      const llm = { rate: jest.fn() };
+      const { service } = make({
+        settings: llmSettings,
+        articles: [
+          article(101, { llmScore: 8, llmReason: 'ок', llmModel: 'haiku' }),
+        ],
+        llm,
+      });
+
+      expect(await service.sendDigest(MSK_MORNING)).toBe('sent');
+      expect(llm.rate).not.toHaveBeenCalled();
+    });
+
+    it('goes by topics alone, and says so, when no model answers', async () => {
+      const llm = {
+        rate: jest.fn<Promise<any>, any[]>(async () => ({
+          ratings: new Map(),
+          model: null,
+          status: 'модели не справились (haiku — не ответила) — по темам',
+        })),
+      };
+      const { service, sent, settingsRepo } = make({
+        settings: llmSettings,
+        articles: rows(),
+        llm,
+      });
+
+      expect(await service.sendDigest(MSK_MORNING)).toBe('sent');
+      expect(sent[0].text).not.toContain('💡');
+      expect(settingsRepo.rows.get(1)!.llmStatus).toContain('по темам');
+    });
+
+    it('asks nobody when the rating is off', async () => {
+      const llm = { rate: jest.fn() };
+      const { service } = make({
+        settings: { ...llmSettings, llmEnabled: false },
+        articles: rows(),
+        llm,
+      });
+
+      expect(await service.sendDigest(MSK_MORNING)).toBe('sent');
+      expect(llm.rate).not.toHaveBeenCalled();
+    });
+
+    it('says «busy» to a second send while one is waiting for the model', async () => {
+      let release: (value: any) => void = () => undefined;
+      const llm = {
+        rate: jest.fn(
+          () =>
+            new Promise((resolve) => {
+              release = resolve;
+            }),
+        ),
+      };
+      const { service, commands } = make({
+        settings: llmSettings,
+        articles: rows(),
+        llm,
+      });
+      const first = service.sendDigest(MSK_MORNING);
+
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(await service.sendDigest(MSK_MORNING)).toBe('busy');
+      jest.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () => '<rss/>',
+      } as Response);
+      expect(await commands.dispatch('/habr_now', '')).toContain(
+        'уже собирается',
+      );
+      release({ ratings: new Map(), model: null, status: 'x' });
+      expect(await first).toBe('sent');
+    });
+
+    it('/habr_llm shows, switches and sets the models, refusing unknown ones; /habr shows the last status', async () => {
+      const { commands, settingsRepo } = make({
+        settings: { ...llmSettings, llmStatus: 'оценила haiku: 5 из 5' },
+      });
+
+      expect(await commands.dispatch('/habr_llm', '')).toContain(
+        'haiku → deepseek',
+      );
+      expect(await commands.dispatch('/habr_llm', 'gpt qwen')).toContain(
+        'gpt → qwen',
+      );
+      expect(settingsRepo.rows.get(1)!.llmModels).toEqual(['gpt', 'qwen']);
+      expect(await commands.dispatch('/habr_llm', 'llama')).toContain(
+        'Не знаю модель: llama',
+      );
+      expect(settingsRepo.rows.get(1)!.llmModels).toEqual(['gpt', 'qwen']);
+      expect(await commands.dispatch('/habr_llm', 'off')).toContain('по темам');
+      expect(settingsRepo.rows.get(1)!.llmEnabled).toBe(false);
+      expect(await commands.dispatch('/habr_llm', 'on')).toContain('включена');
+      expect(await commands.dispatch('/habr', '')).toContain(
+        'Последняя оценка: оценила haiku',
+      );
     });
   });
 });

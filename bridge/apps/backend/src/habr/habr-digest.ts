@@ -46,6 +46,7 @@ export function formatDigest(
     lines.push(`${index + 1}. ${item.title}`);
     if (meta) lines.push(meta);
     if (item.preview) lines.push(shorten(item.preview, PREVIEW_CHARS));
+    if (entry.rating?.why) lines.push(`💡 ${entry.rating.why}`);
     lines.push(item.link, '');
   });
 

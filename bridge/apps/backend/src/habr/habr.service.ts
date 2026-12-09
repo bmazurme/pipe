@@ -11,9 +11,14 @@ import { TelegramService } from '../telegram/telegram.service';
 import { HabrArticle } from './entities/habr-article.entity';
 import { HabrSettings } from './entities/habr-settings.entity';
 import { formatDigest } from './habr-digest';
+import { HabrLlmService } from './habr-llm.service';
+import { blendScore, type LlmItem } from './habr-llm';
 import {
   DEFAULT_DIGEST_HOUR,
   DEFAULT_DIGEST_SIZE,
+  DEFAULT_LLM_MODELS,
+  LLM_BATCH,
+  LLM_MODEL_CHOICES,
   DEFAULT_STOP_WORDS,
   DEFAULT_TIMEZONE,
   DEFAULT_TOPICS,
@@ -39,7 +44,7 @@ export interface Feed {
   url: string;
 }
 
-export type DigestOutcome = 'sent' | 'empty' | 'failed' | 'off';
+export type DigestOutcome = 'sent' | 'empty' | 'failed' | 'off' | 'busy';
 
 // The Habr digest: reads the feeds of the chosen hubs (and the daily top) every half hour, keeps what it has not shown yet, and once a morning picks the best
 // few for the owner's topics and sends them to the bound Telegram chat. Pool: each feed is its own source — one that does not answer is skipped and
@@ -63,6 +68,7 @@ export class HabrService implements OnModuleInit {
     private readonly notifier: NotifyService,
     @Optional() private readonly chats?: TelegramChatsService,
     @Optional() private readonly commands?: TelegramCommandRegistry,
+    @Optional() private readonly llm?: HabrLlmService,
   ) {}
 
   onModuleInit(): void {
@@ -77,6 +83,7 @@ export class HabrService implements OnModuleInit {
     reg.register('/habr_unstop', (args) => this.stopCommand(args, false));
     reg.register('/habr_on', () => this.enabledCommand(true));
     reg.register('/habr_off', () => this.enabledCommand(false));
+    reg.register('/habr_llm', (args) => this.llmCommand(args));
   }
 
   async settings(): Promise<HabrSettings> {
@@ -101,6 +108,9 @@ export class HabrService implements OnModuleInit {
         lastDigestAt: null,
         lastFetchAt: null,
         lastError: null,
+        llmEnabled: true,
+        llmModels: DEFAULT_LLM_MODELS,
+        llmStatus: null,
       }),
     );
   }
@@ -244,6 +254,9 @@ export class HabrService implements OnModuleInit {
           firstSeenAt: now,
           sentAt: null,
           score: null,
+          llmScore: null,
+          llmReason: null,
+          llmModel: null,
         }),
       );
     }
@@ -342,10 +355,88 @@ export class HabrService implements OnModuleInit {
         now,
       );
 
-      if (entry) scored.push(entry);
+      if (entry) {
+        scored.push(
+          row.llmScore !== null && row.llmModel
+            ? {
+                ...entry,
+                rating: {
+                  score: row.llmScore,
+                  why: row.llmReason ?? '',
+                  model: row.llmModel,
+                },
+              }
+            : entry,
+        );
+      }
     }
 
     return scored;
+  }
+
+  /**
+   * The candidates with a model's rating blended into their score. The best by topic (LLM_BATCH of them) that are not rated yet are put to the models in one
+   * question; ratings are kept on the articles, so a digest that is sent again does not ask again. No rating at all (off, every model failed) = the
+   * candidates are returned as they were, scored by topic alone. The status of the attempt is kept for /habr.
+   */
+  async rated(settings: HabrSettings, candidates: Scored[]): Promise<Scored[]> {
+    if (!settings.llmEnabled || !this.llm || candidates.length === 0) {
+      return candidates;
+    }
+
+    const best = [...candidates]
+      .sort((a, b) => b.score - a.score || b.item.id - a.item.id)
+      .slice(0, LLM_BATCH);
+    const unrated = best.filter((entry) => !entry.rating);
+    const byId = new Map(candidates.map((entry) => [entry.item.id, entry]));
+    let status: string | null = null;
+
+    if (unrated.length > 0) {
+      const items: LlmItem[] = unrated.map((entry) => ({
+        id: entry.item.id,
+        title: entry.item.title,
+        tags: entry.item.tags,
+        preview: entry.item.preview,
+        top: entry.top === true,
+      }));
+      const result = await this.llm.rate(
+        settings.llmModels,
+        settings.topics,
+        settings.stopWords,
+        items,
+      );
+
+      status = result.status;
+
+      for (const [id, rating] of result.ratings) {
+        const entry = byId.get(id);
+
+        if (!entry || !result.model) continue;
+
+        entry.rating = { ...rating, model: result.model };
+        await this.articles.update(
+          { id },
+          {
+            llmScore: rating.score,
+            llmReason: rating.why || null,
+            llmModel: result.model,
+          },
+        );
+      }
+    }
+
+    if (status !== null && status !== settings.llmStatus) {
+      settings.llmStatus = status;
+      await this.settingsRepo.save(settings);
+    }
+
+    if (!candidates.some((entry) => entry.rating)) return candidates;
+
+    return candidates.map((entry) => ({
+      ...entry,
+      base: entry.score,
+      score: blendScore(entry.score, entry.rating ?? null),
+    }));
   }
 
   /**
@@ -353,7 +444,7 @@ export class HabrService implements OnModuleInit {
    * A send that fails leaves everything as it was: the next tick tries again.
    */
   async sendDigest(now = new Date(), force = false): Promise<DigestOutcome> {
-    if (this.sending) return 'failed';
+    if (this.sending) return 'busy';
 
     this.sending = true;
 
@@ -363,7 +454,7 @@ export class HabrService implements OnModuleInit {
       if (!settings.enabled && !force) return 'off';
 
       const picked = pickDigest(
-        await this.candidates(settings, now),
+        await this.rated(settings, await this.candidates(settings, now)),
         settings.digestSize,
       );
       const { date } = this.localParts(now, settings.timezone);
@@ -472,6 +563,10 @@ export class HabrService implements OnModuleInit {
       `Темы: ${settings.topics.map((topic) => topic.label).join(', ')}`,
       `Исключено: ${settings.stopWords.join(', ')}`,
       `Прочитано лент: последний раз ${settings.lastFetchAt ? settings.lastFetchAt.toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'ещё не читал'}; ждут отбора: ${waiting}`,
+      `Оценка моделью: ${settings.llmEnabled ? `вкл, модели по порядку: ${settings.llmModels.join(' → ')}` : 'выкл (по темам)'}`,
+      ...(settings.llmEnabled && settings.llmStatus
+        ? [`Последняя оценка: ${settings.llmStatus}`]
+        : []),
       `Последняя подборка: ${settings.lastDigestAt ? settings.lastDigestAt.toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'ещё не было'}`,
     ];
 
@@ -484,6 +579,7 @@ export class HabrService implements OnModuleInit {
       '/habr_now — прислать подборку сейчас',
       '/habr_chat [id|off] — чат подборки',
       '/habr_stop слово — не показывать (слово* — по началу); /habr_unstop слово',
+      '/habr_llm [on|off|модели через пробел] — оценка статей моделью',
       '/habr_on, /habr_off',
     );
 
@@ -502,6 +598,9 @@ export class HabrService implements OnModuleInit {
 
     if (outcome === 'sent') return `Отправил подборку: ${where}.`;
     if (outcome === 'empty') return 'Подходящих статей за последние сутки нет.';
+    if (outcome === 'busy') {
+      return 'Подборка уже собирается (модель оценивает статьи, это до нескольких минут) — придёт сама.';
+    }
 
     return `Не отправилось: ${(await this.settings()).lastError ?? 'причина неизвестна'}`;
   }
@@ -590,6 +689,39 @@ export class HabrService implements OnModuleInit {
     return add
       ? `Не показываю статьи со словом «${word}».`
       : `Снова показываю «${word}».`;
+  }
+
+  private async llmCommand(args: string): Promise<string> {
+    const settings = await this.settings();
+    const arg = args.trim().toLowerCase();
+    const show = () =>
+      `Оценка моделью: ${settings.llmEnabled ? 'включена' : 'выключена'}; модели по порядку: ${settings.llmModels.join(' → ')}.\nДоступно: ${LLM_MODEL_CHOICES.join(', ')}. Пример: /habr_llm haiku deepseek`;
+
+    if (!arg) return show();
+
+    if (arg === 'on' || arg === 'off') {
+      settings.llmEnabled = arg === 'on';
+      await this.settingsRepo.save(settings);
+
+      return arg === 'on'
+        ? 'Оценка моделью включена.'
+        : 'Оценка моделью выключена: подборка по темам.';
+    }
+
+    const models = [...new Set(arg.split(/[\s,]+/).filter(Boolean))];
+    const unknown = models.filter(
+      (model) => !LLM_MODEL_CHOICES.includes(model),
+    );
+
+    if (models.length === 0 || unknown.length > 0) {
+      return `Не знаю модель: ${unknown.join(', ') || arg}. Доступно: ${LLM_MODEL_CHOICES.join(', ')}.`;
+    }
+
+    settings.llmModels = models;
+    settings.llmEnabled = true;
+    await this.settingsRepo.save(settings);
+
+    return `Модели оценки по порядку: ${models.join(' → ')}. Если первая не ответит, спрошу следующую; если не ответит ни одна — подборка по темам.`;
   }
 
   private async enabledCommand(enabled: boolean): Promise<string> {
