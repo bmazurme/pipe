@@ -117,6 +117,38 @@ describe('ChatTurnsController claim', () => {
       expect.objectContaining({ toolless: true }),
     );
   });
+
+  it.each([
+    ['habr', true],
+    ['something-else', false],
+  ])(
+    'a chat with the purpose %s is toolless: %s',
+    async (purpose, toolless) => {
+      const chatService = {
+        claim: jest.fn().mockResolvedValue({
+          chat: { id: 2, model: 'haiku', contextText: null, purpose },
+          message: { id: 3 },
+          history: [],
+        }),
+      };
+      const controller = controllerWith({
+        chatService,
+        workersService: {},
+        runCredentials: {
+          resolve: jest
+            .fn()
+            .mockResolvedValue({ claudeToken: 'tok', provider: null }),
+        },
+      });
+      const r = res();
+
+      await controller.claim({ id: 1 }, r as never);
+
+      expect(r.json).toHaveBeenCalledWith(
+        expect.objectContaining({ toolless }),
+      );
+    },
+  );
 });
 
 describe('ChatTurnsController claim — the system snapshot (A11)', () => {
