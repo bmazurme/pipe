@@ -13,7 +13,10 @@ import { TelegramService } from '../telegram/telegram.service';
 import { LoopControlService } from './loop-control.service';
 import { LoopService } from './loop.service';
 import { MergeService } from './merge.service';
-import { TelegramCallbackRegistry } from './telegram-callbacks';
+import {
+  TelegramCallbackRegistry,
+  TelegramCommandRegistry,
+} from './telegram-callbacks';
 
 export interface TelegramUpdate extends ObservedUpdate {
   update_id?: number;
@@ -53,6 +56,8 @@ export class TelegramCommandsService {
     @Optional() private readonly access?: DeploymentAccessService,
     // Buttons other modules own (A13: `plan:ok:<run>` / `plan:no:<run>`).
     @Optional() private readonly callbacks?: TelegramCallbackRegistry,
+    // Commands other modules own (`/habr…`).
+    @Optional() private readonly commands?: TelegramCommandRegistry,
   ) {}
 
   // The one destructive action waiting for a code. In memory on purpose: a restart cancels it, which is the safe way to forget.
@@ -171,7 +176,18 @@ export class TelegramCommandsService {
     } else if (command === '/confirm') {
       await this.confirm(text.trim().split(/\s+/).slice(1).join(' '));
     } else if (command === '/help' || command === '/start') {
-      await this.telegram.send(HELP_TEXT);
+      const owned = this.commands?.list() ?? [];
+
+      await this.telegram.send(
+        owned.length > 0 ? `${HELP_TEXT}\nЕщё: ${owned.join(' ')}` : HELP_TEXT,
+      );
+    } else {
+      const args = text.trim().split(/\s+/).slice(1).join(' ');
+      const owned = await this.commands?.dispatch(command, args);
+
+      if (owned !== null && owned !== undefined) {
+        await this.telegram.send(owned);
+      }
     }
   }
 

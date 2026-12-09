@@ -28,3 +28,35 @@ export class TelegramCallbackRegistry {
     }
   }
 }
+
+// Slash commands that belong to other modules, for the same reason as the buttons above. A module registers a command word — `/habr` — and gets the
+// rest of the line; what it returns is sent to the owner (null = «not mine», the next one is tried). Only the owner's chat ever reaches this.
+@Injectable()
+export class TelegramCommandRegistry {
+  private readonly handlers = new Map<
+    string,
+    (args: string) => Promise<string>
+  >();
+
+  register(command: string, handler: (args: string) => Promise<string>): void {
+    this.handlers.set(command.toLowerCase(), handler);
+  }
+
+  /** The text to answer with, or null when no module owns this command. Never throws: a failing handler answers with its failure. */
+  async dispatch(command: string, args: string): Promise<string | null> {
+    const handler = this.handlers.get(command.toLowerCase());
+
+    if (!handler) return null;
+
+    try {
+      return await handler(args);
+    } catch (error) {
+      return `⛔ ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
+
+  /** The command words that are registered, for /help. */
+  list(): string[] {
+    return [...this.handlers.keys()].sort();
+  }
+}
