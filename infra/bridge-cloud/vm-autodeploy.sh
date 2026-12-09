@@ -15,7 +15,7 @@
 #   - the SAFETY check no other deploy has: while this database's own term is epoch 0 (this site is not the leader), the new backend must still report `leader:false` on /health/leader. A release that
 #     makes the VM claim leadership is a failure, rolled back, never «deployed»;
 #   - it does nothing while `bridge_backend` is wanted at 0 replicas (the VM was fenced or is following the home after a failback) and when there is no stack yet (cloud-stack.sh deploys the first one);
-#   - the worker container (`pipe-worker-vm`) is NOT touched: replacing it would kill a running job; `UPDATE=1 worker-vm.sh start` is the deliberate way, and the drift below shows it is due;
+#   - the worker container (`pipe-worker-vm`) is NOT touched here: replacing it would kill a running job. It has its own timer, worker-update.sh, which waits for an idle worker, proves the new image (ready + selftest) and rolls back;
 #   - it REPORTS every release's outcome to bridge (POST /api/v1/loop/deploys, site `vm`), like white's does: a release that came up is recorded and lifts a pause that an earlier failed release set; one that did not come up
 #     stops the automation (only when this VM's bridge is the one that serves — the endpoint ignores a standby's failure for the pause) and tells the owner which PRs were in it. Needs BRIDGE_API_KEY (the owner's boards-only key,
 #     the same one the cloud agent uses; the installer copies it, never printing it); without it nothing is reported. Two ways to reach bridge, tried in this order (API_URLS): the public name (which follows the leader —

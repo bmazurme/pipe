@@ -191,6 +191,7 @@ jobs:
       - run: bash infra/pi-apps/test-places.sh
       - run: bash infra/bridge-cloud/test.sh
       - run: bash infra/bridge-cloud/test-autodeploy.sh
+      - run: bash infra/bridge-cloud/test-worker-update.sh
       - run: bash infra/bridge-cloud/test-uploads.sh
       - run: bash infra/bridge-cloud/test-landing.sh
       - run: bash infra/bridge-cloud/test-backup.sh
