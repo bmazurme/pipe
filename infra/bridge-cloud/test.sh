@@ -441,5 +441,6 @@ CI; code=$?; CE="$T/ci/etc/pipe-vm-standby.env"
 grep -q 'OnUnitActiveSec=5min' "$T/ci/units/pipe-vm-standby-check.timer" && grep -q "ExecStart=$T/ci/lib/vm-standby-check.sh" "$T/ci/units/pipe-vm-standby-check.service" && grep -q 'enable --now pipe-vm-standby-check.timer' "$LOG" && [ ! -e "$T/ci/units/pipe-standby-check.timer" ]; check "check install: every 5 minutes, its own unit names (pipe-vm-standby-check), enabled" $?
 echo "MAX_SILENT_SECONDS=60" >> "$CE"; cp "$CE" "$T/ci_before"; CI; cmp -s "$CE" "$T/ci_before" && grep -q 'left alone' "$T/out"; check "check install again: the env is never overwritten" $?
 grep -q 'CONTAINER_FILTER' "$HERE/../standby/check.sh" && grep -q 'bridgesb_postgres-standby' "$HERE/../standby/check.sh"; check "standby/check.sh: the container is selectable, and the home replica's default is unchanged" $?
+for f in cloud-worker.sh cloud-stack.sh; do grep -q 'sudo tar -x --no-same-owner -C \$LIB' "$HERE/$f" || { bad=1; }; done; [ -z "${bad:-}" ]; check "installers: files unpacked into the VM's lib dir belong to root, not to the uid of the Mac they were packed on (--no-same-owner)" $?
 
 echo; echo "passed $NPASS, failed $NFAIL"; [ "$NFAIL" -eq 0 ]

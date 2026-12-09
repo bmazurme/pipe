@@ -39,7 +39,7 @@ vm_retry_in() { # the input (a pipe, a file, a heredoc) is read ONCE and given t
 
 case "${1:-}" in
   install)
-    tar -C "$HERE" -c worker-vm.sh worker-update.sh 2>/dev/null | vm_retry_in "sudo install -d -m 755 $LIB && sudo tar -x -C $LIB 2>/dev/null; sudo chmod 755 $LIB/worker-vm.sh $LIB/worker-update.sh"
+    tar -C "$HERE" -c worker-vm.sh worker-update.sh 2>/dev/null | vm_retry_in "sudo install -d -m 755 $LIB && sudo tar -x --no-same-owner -C $LIB 2>/dev/null; sudo chmod 755 $LIB/worker-vm.sh $LIB/worker-update.sh"
     vm_retry_in "sudo tee /etc/systemd/system/pipe-worker-vm-fw.service >/dev/null" <<UNIT
 [Unit]
 Description=Firewall rules of the restricted worker's network (cloud VM, Stage 7)
