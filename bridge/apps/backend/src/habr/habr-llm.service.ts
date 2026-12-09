@@ -7,6 +7,7 @@ import { LLM_MODEL_CHOICES } from './habr-defaults';
 import {
   type LlmItem,
   type LlmRating,
+  type TasteTitles,
   buildPrompt,
   parseRatings,
 } from './habr-llm';
@@ -42,6 +43,7 @@ export class HabrLlmService {
     stopWords: string[],
     items: LlmItem[],
     timeoutMs?: number,
+    taste?: TasteTitles,
   ): Promise<RateResult> {
     const none = (status: string): RateResult => ({
       ratings: new Map(),
@@ -59,7 +61,7 @@ export class HabrLlmService {
 
     if (userId === null) return none('нет владельца для чата с моделью');
 
-    const prompt = buildPrompt(topics, stopWords, items);
+    const prompt = buildPrompt(topics, stopWords, items, taste);
     const ids = items.map((item) => item.id);
     const failures: string[] = [];
 

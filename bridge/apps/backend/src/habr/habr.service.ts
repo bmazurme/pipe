@@ -1,16 +1,20 @@
 import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, LessThan, Repository } from 'typeorm';
+import { In, IsNull, LessThan, Not, Repository } from 'typeorm';
 
 import { LeaderOnly } from '../leader/leader-only.decorator';
-import { TelegramCommandRegistry } from '../loop/telegram-callbacks';
+import {
+  TelegramCallbackRegistry,
+  TelegramCommandRegistry,
+} from '../loop/telegram-callbacks';
 import { NotifyService } from '../telegram/notify.service';
 import { TelegramChatsService } from '../telegram/telegram-chats.service';
 import { TelegramService } from '../telegram/telegram.service';
 import { HabrArticle } from './entities/habr-article.entity';
 import { HabrSettings } from './entities/habr-settings.entity';
-import { formatDigest } from './habr-digest';
+import { digestKeyboard, formatDigest } from './habr-digest';
+import { type Taste, affinity, learnTaste, strongest } from './habr-learn';
 import { HabrLlmService } from './habr-llm.service';
 import { blendScore, type LlmItem } from './habr-llm';
 import {
@@ -33,6 +37,9 @@ const FEED_TIMEOUT_MS = 15_000;
 // A pause between two feeds: seven hubs and the top are eight requests, and Habr is not in a hurry to be asked eight times a second.
 const FEED_PAUSE_MS = 1_500;
 const KEEP_ARTICLES_DAYS = 30;
+// An article the owner voted on is kept longer: the taste is learned from it.
+const KEEP_VOTED_DAYS = 180;
+const TASTE_ROWS = 300;
 // The morning digest is for the morning: a bridge that was down all day does not send it at midnight.
 const DIGEST_LATEST_HOUR = 21;
 const USER_AGENT = 'ntlstl-bridge-habr-digest/1 (personal reading list)';
@@ -69,6 +76,7 @@ export class HabrService implements OnModuleInit {
     @Optional() private readonly chats?: TelegramChatsService,
     @Optional() private readonly commands?: TelegramCommandRegistry,
     @Optional() private readonly llm?: HabrLlmService,
+    @Optional() private readonly callbacks?: TelegramCallbackRegistry,
   ) {}
 
   onModuleInit(): void {
@@ -84,6 +92,8 @@ export class HabrService implements OnModuleInit {
     reg.register('/habr_on', () => this.enabledCommand(true));
     reg.register('/habr_off', () => this.enabledCommand(false));
     reg.register('/habr_llm', (args) => this.llmCommand(args));
+    reg.register('/habr_taste', (args) => this.tasteCommand(args));
+    this.callbacks?.register('habr', (rest) => this.feedbackCallback(rest));
   }
 
   async settings(): Promise<HabrSettings> {
@@ -204,6 +214,12 @@ export class HabrService implements OnModuleInit {
         firstSeenAt: LessThan(
           new Date(now.getTime() - KEEP_ARTICLES_DAYS * 86_400_000),
         ),
+        feedback: IsNull(),
+      });
+      await this.articles.delete({
+        firstSeenAt: LessThan(
+          new Date(now.getTime() - KEEP_VOTED_DAYS * 86_400_000),
+        ),
       });
 
       return { feeds: feeds.length, failed, added };
@@ -257,6 +273,8 @@ export class HabrService implements OnModuleInit {
           llmScore: null,
           llmReason: null,
           llmModel: null,
+          feedback: null,
+          feedbackAt: null,
         }),
       );
     }
@@ -330,7 +348,11 @@ export class HabrService implements OnModuleInit {
     }
   }
 
-  async candidates(settings: HabrSettings, now: Date): Promise<Scored[]> {
+  async candidates(
+    settings: HabrSettings,
+    now: Date,
+    taste?: Taste,
+  ): Promise<Scored[]> {
     const since = new Date(now.getTime() - MAX_AGE_HOURS * 3_600_000);
     const rows = await this.articles.find({ where: { status: 'new' } });
     const scored: Scored[] = [];
@@ -356,17 +378,28 @@ export class HabrService implements OnModuleInit {
       );
 
       if (entry) {
+        // What the owner's votes say about this article's tags and author moves its topic score a little (−3…+3).
+        const nudged = taste
+          ? {
+              ...entry,
+              score: Math.max(
+                0,
+                Math.round((entry.score + affinity(row, taste)) * 100) / 100,
+              ),
+            }
+          : entry;
+
         scored.push(
           row.llmScore !== null && row.llmModel
             ? {
-                ...entry,
+                ...nudged,
                 rating: {
                   score: row.llmScore,
                   why: row.llmReason ?? '',
                   model: row.llmModel,
                 },
               }
-            : entry,
+            : nudged,
         );
       }
     }
@@ -374,12 +407,65 @@ export class HabrService implements OnModuleInit {
     return scored;
   }
 
+  /** What the owner's votes on earlier digests say; empty when there are none. */
+  async taste(): Promise<Taste> {
+    const voted = await this.articles.find({
+      where: { feedback: Not(IsNull()) },
+      order: { feedbackAt: 'DESC' },
+      take: TASTE_ROWS,
+    });
+
+    return learnTaste(
+      voted.map((row) => ({
+        title: row.title,
+        tags: row.tags,
+        author: row.author,
+        feedback: row.feedback ?? 0,
+      })),
+    );
+  }
+
+  /** `up:<id>` / `down:<id>` from the buttons under a digest. The same button again takes the vote back. The answer is the toast on the button. */
+  async feedbackCallback(rest: string): Promise<string> {
+    const match = /^(up|down):(\d{1,10})$/.exec(rest);
+
+    if (!match) return 'Не понял кнопку';
+
+    const row = await this.articles.findOne({
+      where: { id: Number(match[2]) },
+    });
+
+    if (!row) return 'Эта статья уже удалена из памяти';
+
+    const vote = match[1] === 'up' ? 1 : -1;
+    const same = row.feedback === vote;
+    const short =
+      row.title.length > 60 ? `${row.title.slice(0, 59)}…` : row.title;
+
+    await this.articles.update(
+      { id: row.id },
+      same
+        ? { feedback: null, feedbackAt: null }
+        : { feedback: vote, feedbackAt: new Date() },
+    );
+
+    if (same) return `Отметка снята: «${short}»`;
+
+    return vote > 0
+      ? `👍 Учту: больше такого. «${short}»`
+      : `👎 Учту: меньше такого. «${short}»`;
+  }
+
   /**
    * The candidates with a model's rating blended into their score. The best by topic (LLM_BATCH of them) that are not rated yet are put to the models in one
    * question; ratings are kept on the articles, so a digest that is sent again does not ask again. No rating at all (off, every model failed) = the
    * candidates are returned as they were, scored by topic alone. The status of the attempt is kept for /habr.
    */
-  async rated(settings: HabrSettings, candidates: Scored[]): Promise<Scored[]> {
+  async rated(
+    settings: HabrSettings,
+    candidates: Scored[],
+    taste?: Taste,
+  ): Promise<Scored[]> {
     if (!settings.llmEnabled || !this.llm || candidates.length === 0) {
       return candidates;
     }
@@ -404,6 +490,8 @@ export class HabrService implements OnModuleInit {
         settings.topics,
         settings.stopWords,
         items,
+        undefined,
+        taste ? { liked: taste.liked, disliked: taste.disliked } : undefined,
       );
 
       status = result.status;
@@ -453,8 +541,13 @@ export class HabrService implements OnModuleInit {
 
       if (!settings.enabled && !force) return 'off';
 
+      const taste = await this.taste();
       const picked = pickDigest(
-        await this.rated(settings, await this.candidates(settings, now)),
+        await this.rated(
+          settings,
+          await this.candidates(settings, now, taste),
+          taste,
+        ),
         settings.digestSize,
       );
       const { date } = this.localParts(now, settings.timezone);
@@ -488,6 +581,7 @@ export class HabrService implements OnModuleInit {
         chat_id: target,
         text,
         disable_web_page_preview: true,
+        reply_markup: { inline_keyboard: digestKeyboard(picked) },
       });
 
       if (!result.ok) {
@@ -556,6 +650,7 @@ export class HabrService implements OnModuleInit {
       ? `${settings.chatTitle ?? settings.chatId}`
       : 'не привязан (подборка идёт в этот чат)';
     const failing = Object.keys(this.sourceErrors);
+    const taste = await this.taste();
     const lines = [
       `📰 Хабр: ${settings.enabled ? 'включён' : 'выключен'}`,
       `Чат подборки: ${chat}`,
@@ -567,6 +662,7 @@ export class HabrService implements OnModuleInit {
       ...(settings.llmEnabled && settings.llmStatus
         ? [`Последняя оценка: ${settings.llmStatus}`]
         : []),
+      `Отметки под подборками: 👍 ${taste.likes} · 👎 ${taste.dislikes}${taste.likes + taste.dislikes > 0 ? ' (/habr_taste)' : ''}`,
       `Последняя подборка: ${settings.lastDigestAt ? settings.lastDigestAt.toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'ещё не было'}`,
     ];
 
@@ -580,6 +676,7 @@ export class HabrService implements OnModuleInit {
       '/habr_chat [id|off] — чат подборки',
       '/habr_stop слово — не показывать (слово* — по началу); /habr_unstop слово',
       '/habr_llm [on|off|модели через пробел] — оценка статей моделью',
+      '/habr_taste [reset] — чему научился по 👍/👎',
       '/habr_on, /habr_off',
     );
 
@@ -689,6 +786,34 @@ export class HabrService implements OnModuleInit {
     return add
       ? `Не показываю статьи со словом «${word}».`
       : `Снова показываю «${word}».`;
+  }
+
+  private async tasteCommand(args: string): Promise<string> {
+    if (args.trim().toLowerCase() === 'reset') {
+      await this.articles.update(
+        { feedback: Not(IsNull()) },
+        { feedback: null, feedbackAt: null },
+      );
+
+      return 'Все отметки 👍/👎 сброшены: подборка снова по темам и модели.';
+    }
+
+    const taste = await this.taste();
+
+    if (taste.likes + taste.dislikes === 0) {
+      return 'Отметок пока нет. Под каждой подборкой есть кнопки 👍/👎 — по ним я пойму, что вам интересно.';
+    }
+
+    const { liked, disliked } = strongest(taste);
+    const lines = [`Отметок: 👍 ${taste.likes} · 👎 ${taste.dislikes}.`];
+
+    if (liked.length > 0) lines.push(`Больше: ${liked.join(', ')}`);
+    if (disliked.length > 0) lines.push(`Меньше: ${disliked.join(', ')}`);
+    lines.push(
+      'Теги и авторы сдвигают оценку статьи до ±3, примеры отметок идут в вопрос модели. /habr_taste reset — забыть всё.',
+    );
+
+    return lines.join('\n');
   }
 
   private async llmCommand(args: string): Promise<string> {

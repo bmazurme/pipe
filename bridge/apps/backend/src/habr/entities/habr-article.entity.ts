@@ -52,4 +52,11 @@ export class HabrArticle {
 
   @Column({ type: 'varchar', length: 16, nullable: true })
   llmModel: string | null;
+
+  // The owner's 👍 (1) / 👎 (-1) under the digest, null = no vote; the last press wins. A voted article is kept past the usual 30 days: the taste is learned from it.
+  @Column({ type: 'smallint', nullable: true })
+  feedback: number | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  feedbackAt: Date | null;
 }

@@ -29,6 +29,31 @@ describe('habr-llm', () => {
     });
   });
 
+  describe('buildPrompt with a taste', () => {
+    const item = { id: 1, title: 'x', tags: [], preview: '', top: false };
+
+    it('shows what the reader liked and disliked, as data', () => {
+      const prompt = buildPrompt(DEFAULT_TOPICS, [], [item], {
+        liked: ['Про Docker'],
+        disliked: ['Про PHP'],
+      });
+
+      expect(prompt).toContain('Понравилось: «Про Docker».');
+      expect(prompt).toContain('Не понравилось: «Про PHP».');
+      expect(prompt.indexOf('Понравилось')).toBeLessThan(
+        prompt.indexOf('ВАЖНО'),
+      );
+    });
+
+    it('says nothing about taste without votes', () => {
+      for (const taste of [undefined, { liked: [], disliked: [] }]) {
+        expect(buildPrompt(DEFAULT_TOPICS, [], [item], taste)).not.toContain(
+          'Вкус читателя',
+        );
+      }
+    });
+  });
+
   describe('parseRatings', () => {
     it('reads a bare array and one inside a code fence with chatter around it', () => {
       const bare = parseRatings('[{"id":1,"score":7,"why":"ок"}]', [1]);
