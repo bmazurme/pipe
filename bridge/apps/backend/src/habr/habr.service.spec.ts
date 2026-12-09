@@ -1,0 +1,551 @@
+import { TelegramCommandRegistry } from '../loop/telegram-callbacks';
+import { HabrService } from './habr.service';
+import { DEFAULT_STOP_WORDS, DEFAULT_TOPICS } from './habr-defaults';
+
+type Row = Record<string, any>;
+
+// Just enough of a TypeORM repository: an in-memory list keyed by `id`.
+function repo(initial: Row[] = []) {
+  const rows = new Map<number, Row>(initial.map((row) => [row.id, { ...row }]));
+
+  return {
+    rows,
+    create: (value: Row) => ({ ...value }),
+    findOne: jest.fn(
+      async ({ where }: { where: Row }) => rows.get(where.id) ?? null,
+    ),
+    find: jest.fn(async (options?: { where?: Row }) => {
+      const where = options?.where ?? {};
+      const all = [...rows.values()].map((row) => ({ ...row }));
+
+      if (where.status) return all.filter((row) => row.status === where.status);
+      if (where.id?._value)
+        return all.filter((row) => where.id._value.includes(row.id));
+
+      return all;
+    }),
+    save: jest.fn(async (value: Row | Row[]) => {
+      for (const row of Array.isArray(value) ? value : [value])
+        rows.set(row.id, { ...rows.get(row.id), ...row });
+
+      return value;
+    }),
+    update: jest.fn(async (where: Row, patch: Row) => {
+      Object.assign(rows.get(where.id) ?? {}, patch);
+    }),
+    count: jest.fn(
+      async ({ where }: { where: Row }) =>
+        [...rows.values()].filter((row) => row.status === where.status).length,
+    ),
+    delete: jest.fn(async () => undefined),
+  };
+}
+
+const MSK_MORNING = new Date('2026-12-09T06:30:00Z'); // 09:30 in Moscow
+const MSK_EARLY = new Date('2026-12-09T03:00:00Z'); // 06:00
+const MSK_NIGHT = new Date('2026-12-09T20:30:00Z'); // 23:30
+
+function article(id: number, over: Row = {}): Row {
+  return {
+    id,
+    title: `DevOps статья ${id}`,
+    link: `https://habr.com/ru/articles/${id}/`,
+    author: 'a',
+    tags: [],
+    preview: 'о Docker',
+    publishedAt: new Date(MSK_MORNING.getTime() - 3_600_000),
+    sources: ['hub:devops'],
+    status: 'new',
+    firstSeenAt: MSK_MORNING,
+    sentAt: null,
+    score: null,
+    ...over,
+  };
+}
+
+function make(
+  options: { settings?: Row; articles?: Row[]; send?: (body: any) => any } = {},
+) {
+  const settingsRepo = repo(
+    options.settings ? [{ id: 1, ...options.settings }] : [],
+  );
+  const articles = repo(options.articles ?? []);
+  const sent: any[] = [];
+  const telegram = {
+    chatId: () => '111',
+    request: jest.fn(async (_method: string, body: any) => {
+      sent.push(body);
+
+      return options.send ? options.send(body) : { ok: true, result: true };
+    }),
+  };
+  const notifier = { send: jest.fn(async () => true) };
+  const chats = {
+    list: jest.fn(async () => [
+      {
+        chatId: '-100500',
+        title: 'Хабр для меня',
+        type: 'supergroup',
+        botStatus: 'member',
+      },
+    ]),
+  };
+  const commands = new TelegramCommandRegistry();
+  const service = new HabrService(
+    settingsRepo as any,
+    articles as any,
+    telegram as any,
+    notifier as any,
+    chats as any,
+    commands,
+  );
+
+  service.onModuleInit();
+
+  return {
+    service,
+    settingsRepo,
+    articles,
+    telegram,
+    notifier,
+    commands,
+    sent,
+  };
+}
+
+const base = {
+  enabled: true,
+  chatId: null,
+  chatTitle: null,
+  digestHour: 9,
+  timezone: 'Europe/Moscow',
+  digestSize: 5,
+  topics: DEFAULT_TOPICS,
+  stopWords: DEFAULT_STOP_WORDS,
+  lastDigestDate: null,
+  lastDigestAt: null,
+  lastFetchAt: null,
+  lastError: null,
+};
+
+describe('HabrService', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it("creates its settings with the owner's topics and stop words on first use", async () => {
+    const { service, settingsRepo } = make();
+    const settings = await service.settings();
+
+    expect(settings.topics.map((t) => t.key)).toEqual([
+      'js',
+      'ml',
+      'ai',
+      'devops',
+      'algo',
+      'diy',
+    ]);
+    expect(settings.stopWords).toEqual(
+      expect.arrayContaining(['wordpress', 'госзакупк*']),
+    );
+    expect(settings.digestSize).toBe(5);
+    expect(settingsRepo.rows.size).toBe(1);
+  });
+
+  it('reads every hub of every topic once, plus the daily top', async () => {
+    const { service } = make();
+    const feeds = service.feeds(await service.settings());
+
+    expect(feeds.map((feed) => feed.source)).toEqual([
+      'hub:javascript',
+      'hub:typescript',
+      'hub:machine_learning',
+      'hub:artificial_intelligence',
+      'hub:devops',
+      'hub:algorithms',
+      'hub:diy',
+      'top',
+    ]);
+    expect(feeds[0].url).toBe(
+      'https://habr.com/ru/rss/hubs/javascript/articles/?fl=ru',
+    );
+  });
+
+  describe('digestDue', () => {
+    const { service } = make();
+
+    it('is due from the digest hour until the evening, once a local day', () => {
+      expect(service.digestDue({ ...base } as any, MSK_MORNING)).toBe(true);
+      expect(service.digestDue({ ...base } as any, MSK_EARLY)).toBe(false);
+      expect(service.digestDue({ ...base } as any, MSK_NIGHT)).toBe(false);
+      expect(
+        service.digestDue(
+          { ...base, lastDigestDate: '2026-12-09' } as any,
+          MSK_MORNING,
+        ),
+      ).toBe(false);
+      expect(
+        service.digestDue(
+          { ...base, lastDigestDate: '2026-12-08' } as any,
+          MSK_MORNING,
+        ),
+      ).toBe(true);
+    });
+
+    it('is never due while it is off', () => {
+      expect(
+        service.digestDue({ ...base, enabled: false } as any, MSK_MORNING),
+      ).toBe(false);
+    });
+
+    it("counts the day in the owner's time zone, not UTC", () => {
+      // 21:30 UTC on the 8th is already 00:30 on the 9th in Moscow
+      expect(
+        service.digestDue(
+          { ...base, digestHour: 0, lastDigestDate: '2026-12-08' } as any,
+          new Date('2026-12-08T21:30:00Z'),
+        ),
+      ).toBe(true);
+    });
+  });
+
+  describe('fetchAll', () => {
+    const feedXml = (id: number, title: string) =>
+      `<rss><channel><item><title>${title}</title><guid>https://habr.com/ru/articles/${id}/</guid><description>превью</description><pubDate>Wed, 09 Dec 2026 05:00:00 GMT</pubDate><category>docker</category></item></channel></rss>`;
+
+    it('keeps going when some feeds fail: the others are stored, the failures named', async () => {
+      const { service, articles } = make({ settings: base });
+
+      jest.spyOn(global, 'fetch').mockImplementation((async (url: string) => {
+        if (url.includes('/devops/'))
+          return { ok: false, status: 503, text: async () => '' } as Response;
+        if (url.includes('/diy/')) throw new Error('timeout');
+
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            feedXml(url.includes('top') ? 200002 : 100001, 'DevOps'),
+        } as Response;
+      }) as any);
+
+      const result = await service.fetchAll(MSK_MORNING, 0);
+
+      expect(result.failed).toEqual(['hub:devops', 'hub:diy']);
+      expect(result.feeds).toBe(8);
+      expect([...articles.rows.keys()].sort()).toEqual([100001, 200002]);
+      expect(articles.rows.get(100001)!.sources).toEqual(
+        expect.arrayContaining(['hub:javascript', 'hub:typescript']),
+      );
+      expect(articles.rows.get(200002)!.sources).toEqual(['top']);
+      expect((await service.settings()).lastFetchAt).toEqual(MSK_MORNING);
+    });
+
+    it('does not mark the read as done when every feed failed', async () => {
+      const { service } = make({ settings: base });
+
+      jest.spyOn(global, 'fetch').mockRejectedValue(new Error('network down'));
+
+      const result = await service.fetchAll(MSK_MORNING, 0);
+
+      expect(result.failed).toHaveLength(8);
+      expect((await service.settings()).lastFetchAt).toBeNull();
+    });
+
+    it('asks Habr politely: a user agent of its own, a timeout, no body kept for a refusal', async () => {
+      const { service } = make({ settings: base });
+      const spy = jest.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () => '<rss/>',
+      } as Response);
+
+      await service.fetchAll(MSK_MORNING, 0);
+
+      const init = spy.mock.calls[0][1] as RequestInit;
+
+      expect((init.headers as Record<string, string>)['User-Agent']).toContain(
+        'ntlstl-bridge',
+      );
+      expect(init.signal).toBeDefined();
+    });
+
+    it('does nothing while it is switched off', async () => {
+      const { service } = make({ settings: { ...base, enabled: false } });
+      const spy = jest.spyOn(global, 'fetch');
+
+      await service.fetchAll(MSK_MORNING, 0);
+
+      expect(spy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('sendDigest', () => {
+    it('sends the best five to the bound chat, marks them sent and the day done', async () => {
+      const rows = [1, 2, 3, 4, 5, 6, 7].map((id) =>
+        article(id, { sources: ['hub:devops', 'top'] }),
+      );
+      const { service, sent, articles, settingsRepo } = make({
+        settings: { ...base, chatId: '-100500', chatTitle: 'Хабр для меня' },
+        articles: rows,
+      });
+
+      expect(await service.sendDigest(MSK_MORNING)).toBe('sent');
+      expect(sent).toHaveLength(1);
+      expect(sent[0].chat_id).toBe('-100500');
+      expect(sent[0].text).toContain('📰 Хабр — подборка на 9 декабря');
+      expect(sent[0].text.match(/^\d\. /gm) ?? []).toHaveLength(5);
+      expect(sent[0].text).not.toContain('Отдельный чат не привязан');
+      expect(
+        [...articles.rows.values()].filter((row) => row.status === 'sent'),
+      ).toHaveLength(5);
+      expect(settingsRepo.rows.get(1)!.lastDigestDate).toBe('2026-12-09');
+    });
+
+    it("goes to the owner's chat with a hint while no separate chat is bound", async () => {
+      const { service, sent } = make({
+        settings: base,
+        articles: [article(1)],
+      });
+
+      await service.sendDigest(MSK_MORNING);
+
+      expect(sent[0].chat_id).toBe('111');
+      expect(sent[0].text).toContain('/habr_chat');
+    });
+
+    it('never sends an article twice, an old one, or one with a stop word', async () => {
+      const { service, sent } = make({
+        settings: base,
+        articles: [
+          article(1, { status: 'sent' }),
+          article(2, {
+            publishedAt: new Date(MSK_MORNING.getTime() - 48 * 3_600_000),
+          }),
+          article(3, { title: 'DevOps для WordPress' }),
+          article(4, { title: 'Госзакупки и DevOps' }),
+          article(5),
+        ],
+      });
+
+      expect(await service.sendDigest(MSK_MORNING)).toBe('sent');
+      expect(sent[0].text).toContain('/articles/5/');
+      for (const id of [1, 2, 3, 4])
+        expect(sent[0].text).not.toContain(`/articles/${id}/`);
+    });
+
+    it('says «empty» and still counts the day when nothing fits, without sending anything', async () => {
+      const { service, sent, settingsRepo } = make({
+        settings: base,
+        articles: [article(1, { status: 'sent' })],
+      });
+
+      expect(await service.sendDigest(MSK_MORNING)).toBe('empty');
+      expect(sent).toHaveLength(0);
+      expect(settingsRepo.rows.get(1)!.lastDigestDate).toBe('2026-12-09');
+    });
+
+    it('keeps everything as it was when Telegram refuses, remembers why, and the next try sends', async () => {
+      let fail = true;
+      const { service, articles, settingsRepo } = make({
+        settings: { ...base, chatId: '-100500' },
+        articles: [article(1)],
+        send: () =>
+          fail
+            ? { ok: false, reason: 'Bad Request: chat not found' }
+            : { ok: true, result: true },
+      });
+
+      expect(await service.sendDigest(MSK_MORNING)).toBe('failed');
+      expect(articles.rows.get(1)!.status).toBe('new');
+      expect(settingsRepo.rows.get(1)!.lastDigestDate).toBeNull();
+      expect(settingsRepo.rows.get(1)!.lastError).toBe(
+        'Bad Request: chat not found',
+      );
+
+      fail = false;
+      expect(await service.sendDigest(MSK_MORNING)).toBe('sent');
+      expect(settingsRepo.rows.get(1)!.lastError).toBeNull();
+    });
+
+    it('/habr_now style (force) sends outside the hour and does not use up the morning', async () => {
+      const { service, settingsRepo } = make({
+        settings: { ...base, lastDigestDate: '2026-12-09' },
+        articles: [article(1)],
+      });
+
+      expect(await service.sendDigest(MSK_NIGHT, true)).toBe('sent');
+      expect(settingsRepo.rows.get(1)!.lastDigestDate).toBe('2026-12-09');
+      expect(settingsRepo.rows.get(1)!.lastDigestAt).toEqual(MSK_NIGHT);
+    });
+
+    it('is off while disabled, unless forced', async () => {
+      const { service } = make({
+        settings: { ...base, enabled: false },
+        articles: [article(1)],
+      });
+
+      expect(await service.sendDigest(MSK_MORNING)).toBe('off');
+      expect(await service.sendDigest(MSK_MORNING, true)).toBe('sent');
+    });
+  });
+
+  describe('digestTick', () => {
+    it('reads the feeds first when they have not been read lately, then sends once', async () => {
+      const { service, sent } = make({
+        settings: { ...base, lastFetchAt: null },
+        articles: [article(1)],
+      });
+      const fetchAll = jest
+        .spyOn(service, 'fetchAll')
+        .mockResolvedValue({ feeds: 8, failed: [], added: 0 });
+
+      jest.useFakeTimers().setSystemTime(MSK_MORNING);
+      try {
+        await service.digestTick();
+        await service.digestTick();
+      } finally {
+        jest.useRealTimers();
+      }
+
+      expect(fetchAll).toHaveBeenCalledTimes(1);
+      expect(sent).toHaveLength(1);
+    });
+
+    it('tells the owner once a day when the digest cannot be sent', async () => {
+      const { service, notifier } = make({
+        settings: { ...base, lastFetchAt: MSK_MORNING },
+        articles: [article(1)],
+        send: () => ({ ok: false, reason: 'Forbidden: bot was kicked' }),
+      });
+
+      jest.useFakeTimers().setSystemTime(MSK_MORNING);
+      try {
+        await service.digestTick();
+        await service.digestTick();
+      } finally {
+        jest.useRealTimers();
+      }
+
+      expect(notifier.send).toHaveBeenCalledTimes(1);
+      expect((notifier.send.mock.calls[0] as unknown[])[0]).toContain(
+        'Forbidden: bot was kicked',
+      );
+    });
+
+    it('does nothing outside the digest window', async () => {
+      const { service, sent } = make({
+        settings: base,
+        articles: [article(1)],
+      });
+
+      jest.useFakeTimers().setSystemTime(MSK_EARLY);
+      try {
+        await service.digestTick();
+      } finally {
+        jest.useRealTimers();
+      }
+
+      expect(sent).toHaveLength(0);
+    });
+  });
+
+  describe('commands', () => {
+    it('registers the /habr family', () => {
+      const { commands } = make();
+
+      expect(commands.list()).toEqual([
+        '/habr',
+        '/habr_chat',
+        '/habr_now',
+        '/habr_off',
+        '/habr_on',
+        '/habr_stop',
+        '/habr_unstop',
+      ]);
+    });
+
+    it('/habr shows the state: chat, topics, exclusions, and what is not readable', async () => {
+      const { commands } = make({ settings: base, articles: [article(1)] });
+      const text = await commands.dispatch('/habr', '');
+
+      expect(text).toContain('📰 Хабр: включён');
+      expect(text).toContain('не привязан');
+      expect(text).toContain(
+        'JS/TS, Машинное обучение, ИИ, DevOps, Алгоритмы, DIY',
+      );
+      expect(text).toContain('wordpress');
+      expect(text).toContain('ждут отбора: 1');
+    });
+
+    it('/habr_chat lists where the bot is, binds a chat after a test message, and unbinds', async () => {
+      const { commands, sent, settingsRepo } = make({ settings: base });
+
+      expect(await commands.dispatch('/habr_chat', '')).toContain(
+        '/habr_chat -100500',
+      );
+      expect(await commands.dispatch('/habr_chat', '-100500')).toContain(
+        '«Хабр для меня»',
+      );
+      expect(sent[0].chat_id).toBe('-100500');
+      expect(settingsRepo.rows.get(1)).toMatchObject({
+        chatId: '-100500',
+        chatTitle: 'Хабр для меня',
+      });
+      expect(await commands.dispatch('/habr_chat', 'off')).toContain('отвязан');
+      expect(settingsRepo.rows.get(1)!.chatId).toBeNull();
+    });
+
+    it('/habr_chat does not bind a chat the bot cannot write to, and says why', async () => {
+      const { commands, settingsRepo } = make({
+        settings: base,
+        send: () => ({ ok: false, reason: 'Bad Request: chat not found' }),
+      });
+
+      expect(await commands.dispatch('/habr_chat', '-100999')).toContain(
+        'chat not found',
+      );
+      expect(settingsRepo.rows.get(1)!.chatId).toBeNull();
+    });
+
+    it('/habr_stop and /habr_unstop edit the exclusions once each', async () => {
+      const { commands, settingsRepo } = make({ settings: base });
+
+      expect(await commands.dispatch('/habr_stop', 'Криптовалют*')).toContain(
+        'криптовалют*',
+      );
+      expect(await commands.dispatch('/habr_stop', 'криптовалют*')).toContain(
+        'уже в исключениях',
+      );
+      expect(settingsRepo.rows.get(1)!.stopWords).toContain('криптовалют*');
+      expect(await commands.dispatch('/habr_unstop', 'криптовалют*')).toContain(
+        'Снова',
+      );
+      expect(await commands.dispatch('/habr_unstop', 'криптовалют*')).toContain(
+        'не было',
+      );
+      expect(await commands.dispatch('/habr_stop', '')).toContain(
+        'Пришлите слово',
+      );
+    });
+
+    it('/habr_off and /habr_on switch it, /habr_now sends at once', async () => {
+      const { commands, settingsRepo, sent } = make({
+        settings: base,
+        articles: [article(1)],
+      });
+
+      jest.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () => '<rss/>',
+      } as Response);
+
+      expect(await commands.dispatch('/habr_off', '')).toContain('выключена');
+      expect(settingsRepo.rows.get(1)!.enabled).toBe(false);
+      expect(await commands.dispatch('/habr_on', '')).toContain('включена');
+      expect(await commands.dispatch('/habr_now', '')).toContain(
+        'Отправил подборку',
+      );
+      expect(sent).toHaveLength(1);
+    });
+  });
+});

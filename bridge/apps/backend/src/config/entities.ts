@@ -54,6 +54,8 @@ import { TimeReportEntry } from '../time/entities/time-report-entry.entity';
 import { User } from '../users/entities/user.entity';
 import { LinkAlert } from '../links/entities/link-alert.entity';
 import { TelegramChat } from '../telegram/entities/telegram-chat.entity';
+import { HabrSettings } from '../habr/entities/habr-settings.entity';
+import { HabrArticle } from '../habr/entities/habr-article.entity';
 import { PromoTelegramTarget } from '../promo/entities/promo-telegram-target.entity';
 import { PromoAsset } from '../promo/entities/promo-asset.entity';
 import { PromoLandingRelease } from '../promo/entities/promo-landing-release.entity';
@@ -149,4 +151,6 @@ export const ENTITIES = [
   PromoTelegramTarget,
   PromoLandingHit,
   TelegramChat,
+  HabrSettings,
+  HabrArticle,
 ];

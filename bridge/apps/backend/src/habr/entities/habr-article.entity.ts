@@ -1,0 +1,45 @@
+import { Column, Entity, Index, PrimaryColumn } from 'typeorm';
+
+// An article seen in a Habr feed. Kept for 30 days: long enough that a sent one is never sent again, short enough that the table stays small.
+@Entity({ name: 'habr_articles' })
+export class HabrArticle {
+  // Habr's own article id.
+  @PrimaryColumn({ type: 'int' })
+  id: number;
+
+  @Column({ type: 'text' })
+  title: string;
+
+  @Column({ type: 'varchar', length: 200 })
+  link: string;
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  author: string | null;
+
+  @Column({ type: 'jsonb' })
+  tags: string[];
+
+  @Column({ type: 'text' })
+  preview: string;
+
+  @Column({ type: 'timestamp' })
+  publishedAt: Date;
+
+  // The feeds it showed up in: `hub:<slug>`, `top`.
+  @Column({ type: 'jsonb' })
+  sources: string[];
+
+  // new | sent
+  @Index('IDX_habr_articles_status')
+  @Column({ type: 'varchar', length: 8, default: 'new' })
+  status: string;
+
+  @Column({ type: 'timestamp' })
+  firstSeenAt: Date;
+
+  @Column({ type: 'timestamp', nullable: true })
+  sentAt: Date | null;
+
+  @Column({ type: 'real', nullable: true })
+  score: number | null;
+}

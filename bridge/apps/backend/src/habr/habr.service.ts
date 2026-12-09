@@ -1,0 +1,603 @@
+import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
+import { Interval } from '@nestjs/schedule';
+import { InjectRepository } from '@nestjs/typeorm';
+import { In, LessThan, Repository } from 'typeorm';
+
+import { LeaderOnly } from '../leader/leader-only.decorator';
+import { TelegramCommandRegistry } from '../loop/telegram-callbacks';
+import { NotifyService } from '../telegram/notify.service';
+import { TelegramChatsService } from '../telegram/telegram-chats.service';
+import { TelegramService } from '../telegram/telegram.service';
+import { HabrArticle } from './entities/habr-article.entity';
+import { HabrSettings } from './entities/habr-settings.entity';
+import { formatDigest } from './habr-digest';
+import {
+  DEFAULT_DIGEST_HOUR,
+  DEFAULT_DIGEST_SIZE,
+  DEFAULT_STOP_WORDS,
+  DEFAULT_TIMEZONE,
+  DEFAULT_TOPICS,
+  MAX_AGE_HOURS,
+} from './habr-defaults';
+import { type HabrItem, parseHabrRss } from './habr-rss';
+import { type Scored, pickDigest, scoreCandidate } from './habr-score';
+
+const FETCH_EVERY_MS = 30 * 60_000;
+const DIGEST_CHECK_EVERY_MS = 5 * 60_000;
+const FEED_TIMEOUT_MS = 15_000;
+// A pause between two feeds: seven hubs and the top are eight requests, and Habr is not in a hurry to be asked eight times a second.
+const FEED_PAUSE_MS = 1_500;
+const KEEP_ARTICLES_DAYS = 30;
+// The morning digest is for the morning: a bridge that was down all day does not send it at midnight.
+const DIGEST_LATEST_HOUR = 21;
+const USER_AGENT = 'ntlstl-bridge-habr-digest/1 (personal reading list)';
+const SETTINGS_ID = 1;
+
+export interface Feed {
+  /** `hub:<slug>` or `top`: what the articles of this feed are marked with. */
+  source: string;
+  url: string;
+}
+
+export type DigestOutcome = 'sent' | 'empty' | 'failed' | 'off';
+
+// The Habr digest: reads the feeds of the chosen hubs (and the daily top) every half hour, keeps what it has not shown yet, and once a morning picks the best
+// few for the owner's topics and sends them to the bound Telegram chat. Pool: each feed is its own source — one that does not answer is skipped and
+// the others still feed the digest; if Habr as a whole is out, the digest of the day is simply smaller or empty and /habr says since when. Only the
+// leader site works (@LeaderOnly), the «sent today» mark is in the database, so a restart or a change of leader neither repeats nor loses a morning.
+@Injectable()
+export class HabrService implements OnModuleInit {
+  private readonly logger = new Logger(HabrService.name);
+  private fetching = false;
+  private sending = false;
+  // In memory, like DriftService's: a restart may repeat the «Habr is not readable» message once, never more than once a day.
+  private unreadableTold: string | null = null;
+  private sourceErrors: Record<string, string> = {};
+
+  constructor(
+    @InjectRepository(HabrSettings)
+    private readonly settingsRepo: Repository<HabrSettings>,
+    @InjectRepository(HabrArticle)
+    private readonly articles: Repository<HabrArticle>,
+    private readonly telegram: TelegramService,
+    private readonly notifier: NotifyService,
+    @Optional() private readonly chats?: TelegramChatsService,
+    @Optional() private readonly commands?: TelegramCommandRegistry,
+  ) {}
+
+  onModuleInit(): void {
+    const reg = this.commands;
+
+    if (!reg) return;
+
+    reg.register('/habr', () => this.statusText());
+    reg.register('/habr_now', () => this.nowCommand());
+    reg.register('/habr_chat', (args) => this.chatCommand(args));
+    reg.register('/habr_stop', (args) => this.stopCommand(args, true));
+    reg.register('/habr_unstop', (args) => this.stopCommand(args, false));
+    reg.register('/habr_on', () => this.enabledCommand(true));
+    reg.register('/habr_off', () => this.enabledCommand(false));
+  }
+
+  async settings(): Promise<HabrSettings> {
+    const known = await this.settingsRepo.findOne({
+      where: { id: SETTINGS_ID },
+    });
+
+    if (known) return known;
+
+    return this.settingsRepo.save(
+      this.settingsRepo.create({
+        id: SETTINGS_ID,
+        enabled: true,
+        chatId: null,
+        chatTitle: null,
+        digestHour: DEFAULT_DIGEST_HOUR,
+        timezone: DEFAULT_TIMEZONE,
+        digestSize: DEFAULT_DIGEST_SIZE,
+        topics: DEFAULT_TOPICS,
+        stopWords: DEFAULT_STOP_WORDS,
+        lastDigestDate: null,
+        lastDigestAt: null,
+        lastFetchAt: null,
+        lastError: null,
+      }),
+    );
+  }
+
+  /** Every hub of every topic, once, and the daily top. */
+  feeds(settings: HabrSettings): Feed[] {
+    const hubs = [...new Set(settings.topics.flatMap((topic) => topic.hubs))];
+
+    return [
+      ...hubs.map((hub) => ({
+        source: `hub:${hub}`,
+        url: `https://habr.com/ru/rss/hubs/${hub}/articles/?fl=ru`,
+      })),
+      {
+        source: 'top',
+        url: 'https://habr.com/ru/rss/articles/top/daily/?fl=ru',
+      },
+    ];
+  }
+
+  private async fetchFeed(feed: Feed): Promise<HabrItem[]> {
+    const response = await fetch(feed.url, {
+      headers: {
+        'User-Agent': USER_AGENT,
+        Accept: 'application/rss+xml, text/xml',
+      },
+      signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
+      redirect: 'follow',
+    });
+
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+    return parseHabrRss(await response.text());
+  }
+
+  @Interval(FETCH_EVERY_MS)
+  @LeaderOnly()
+  async fetchTick(): Promise<void> {
+    try {
+      await this.fetchAll();
+    } catch (error) {
+      this.logger.warn(`Habr fetch failed: ${String(error)}`);
+    }
+  }
+
+  /** One round over every feed. A feed that fails is skipped and named; the others still count. */
+  async fetchAll(
+    now = new Date(),
+    pauseMs = FEED_PAUSE_MS,
+  ): Promise<{ feeds: number; failed: string[]; added: number }> {
+    if (this.fetching) return { feeds: 0, failed: [], added: 0 };
+
+    this.fetching = true;
+
+    try {
+      const settings = await this.settings();
+
+      if (!settings.enabled) return { feeds: 0, failed: [], added: 0 };
+
+      const feeds = this.feeds(settings);
+      const failed: string[] = [];
+      let added = 0;
+
+      for (const [index, feed] of feeds.entries()) {
+        if (index > 0 && pauseMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, pauseMs));
+        }
+
+        try {
+          added += await this.store(
+            await this.fetchFeed(feed),
+            feed.source,
+            now,
+          );
+          delete this.sourceErrors[feed.source];
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+
+          failed.push(feed.source);
+          this.sourceErrors[feed.source] = reason;
+          this.logger.warn(`Habr feed ${feed.source}: ${reason}`);
+        }
+      }
+
+      if (failed.length < feeds.length) {
+        settings.lastFetchAt = now;
+        await this.settingsRepo.save(settings);
+      }
+
+      await this.articles.delete({
+        firstSeenAt: LessThan(
+          new Date(now.getTime() - KEEP_ARTICLES_DAYS * 86_400_000),
+        ),
+      });
+
+      return { feeds: feeds.length, failed, added };
+    } finally {
+      this.fetching = false;
+    }
+  }
+
+  private async store(
+    items: HabrItem[],
+    source: string,
+    now: Date,
+  ): Promise<number> {
+    if (items.length === 0) return 0;
+
+    const known = new Map(
+      (
+        await this.articles.find({
+          where: { id: In(items.map((item) => item.id)) },
+        })
+      ).map((article) => [article.id, article]),
+    );
+    const fresh: HabrArticle[] = [];
+    const touched: HabrArticle[] = [];
+
+    for (const item of items) {
+      const existing = known.get(item.id);
+
+      if (existing) {
+        if (!existing.sources.includes(source)) {
+          existing.sources = [...existing.sources, source];
+          touched.push(existing);
+        }
+        continue;
+      }
+
+      fresh.push(
+        this.articles.create({
+          id: item.id,
+          title: item.title,
+          link: item.link,
+          author: item.author?.slice(0, 100) ?? null,
+          tags: item.tags,
+          preview: item.preview,
+          publishedAt: item.publishedAt,
+          sources: [source],
+          status: 'new',
+          firstSeenAt: now,
+          sentAt: null,
+          score: null,
+        }),
+      );
+    }
+
+    if (fresh.length + touched.length > 0) {
+      await this.articles.save([...fresh, ...touched]);
+    }
+
+    return fresh.length;
+  }
+
+  // ---- the morning digest
+
+  private localParts(
+    now: Date,
+    timeZone: string,
+  ): { date: string; hour: number } {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(now);
+    const get = (type: string) =>
+      parts.find((part) => part.type === type)?.value ?? '';
+
+    return {
+      date: `${get('year')}-${get('month')}-${get('day')}`,
+      hour: Number(get('hour')),
+    };
+  }
+
+  /** Due when it is past the digest hour (and before the evening) in the owner's time zone and today's has not gone out. */
+  digestDue(settings: HabrSettings, now: Date): boolean {
+    if (!settings.enabled) return false;
+
+    const { date, hour } = this.localParts(now, settings.timezone);
+
+    return (
+      settings.lastDigestDate !== date &&
+      hour >= settings.digestHour &&
+      hour < DIGEST_LATEST_HOUR
+    );
+  }
+
+  @Interval(DIGEST_CHECK_EVERY_MS)
+  @LeaderOnly()
+  async digestTick(): Promise<void> {
+    try {
+      const now = new Date();
+      const settings = await this.settings();
+
+      if (!this.digestDue(settings, now)) return;
+
+      // Nothing read yet today (a fresh start, or Habr not answering since the night): read now, then pick.
+      if (
+        !settings.lastFetchAt ||
+        now.getTime() - settings.lastFetchAt.getTime() > FETCH_EVERY_MS * 2
+      ) {
+        await this.fetchAll(now);
+      }
+
+      const outcome = await this.sendDigest(now);
+
+      if (outcome === 'failed') await this.tellFailureOnce(now);
+      else if (outcome === 'empty') await this.tellUnreadableOnce(now);
+    } catch (error) {
+      this.logger.warn(`Habr digest failed: ${String(error)}`);
+    }
+  }
+
+  async candidates(settings: HabrSettings, now: Date): Promise<Scored[]> {
+    const since = new Date(now.getTime() - MAX_AGE_HOURS * 3_600_000);
+    const rows = await this.articles.find({ where: { status: 'new' } });
+    const scored: Scored[] = [];
+
+    for (const row of rows) {
+      if (row.publishedAt < since) continue;
+
+      const entry = scoreCandidate(
+        {
+          item: {
+            id: row.id,
+            title: row.title,
+            link: row.link,
+            author: row.author,
+            tags: row.tags,
+            preview: row.preview,
+            publishedAt: row.publishedAt,
+          },
+          sources: row.sources,
+        },
+        settings,
+        now,
+      );
+
+      if (entry) scored.push(entry);
+    }
+
+    return scored;
+  }
+
+  /**
+   * Picks and sends. `force` (/habr_now) ignores the hour and the «already today» mark and does not set it, so the morning digest still goes.
+   * A send that fails leaves everything as it was: the next tick tries again.
+   */
+  async sendDigest(now = new Date(), force = false): Promise<DigestOutcome> {
+    if (this.sending) return 'failed';
+
+    this.sending = true;
+
+    try {
+      const settings = await this.settings();
+
+      if (!settings.enabled && !force) return 'off';
+
+      const picked = pickDigest(
+        await this.candidates(settings, now),
+        settings.digestSize,
+      );
+      const { date } = this.localParts(now, settings.timezone);
+
+      if (picked.length === 0) {
+        if (!force) {
+          settings.lastDigestDate = date;
+          await this.settingsRepo.save(settings);
+        }
+
+        return 'empty';
+      }
+
+      const target = settings.chatId ?? this.telegram.chatId();
+
+      if (!target) {
+        settings.lastError = 'не задан чат: ни /habr_chat, ни TELEGRAM_CHAT_ID';
+        await this.settingsRepo.save(settings);
+
+        return 'failed';
+      }
+
+      let text = formatDigest(picked, settings.topics, now, settings.timezone);
+
+      if (!settings.chatId) {
+        text +=
+          '\n\nОтдельный чат не привязан — подборка пришла сюда. Привязать: /habr_chat';
+      }
+
+      const result = await this.telegram.request('sendMessage', {
+        chat_id: target,
+        text,
+        disable_web_page_preview: true,
+      });
+
+      if (!result.ok) {
+        settings.lastError = result.reason.slice(0, 300);
+        await this.settingsRepo.save(settings);
+
+        return 'failed';
+      }
+
+      for (const entry of picked) {
+        await this.articles.update(
+          { id: entry.item.id },
+          { status: 'sent', sentAt: now, score: entry.score },
+        );
+      }
+      settings.lastError = null;
+      settings.lastDigestAt = now;
+      if (!force) settings.lastDigestDate = date;
+      await this.settingsRepo.save(settings);
+
+      return 'sent';
+    } finally {
+      this.sending = false;
+    }
+  }
+
+  // Visible failures: the owner hears about a digest that cannot be sent, and about Habr not being readable, once a day each.
+  private async tellFailureOnce(now: Date): Promise<void> {
+    const settings = await this.settings();
+    const { date } = this.localParts(now, settings.timezone);
+    const key = `send:${date}`;
+
+    if (this.unreadableTold === key) return;
+
+    this.unreadableTold = key;
+    await this.notifier.send(
+      `Подборка Хабра не отправляется: ${settings.lastError ?? 'неизвестная причина'}. Повторю через 5 минут; чат: /habr_chat`,
+    );
+  }
+
+  private async tellUnreadableOnce(now: Date): Promise<void> {
+    const settings = await this.settings();
+    const { date } = this.localParts(now, settings.timezone);
+    const key = `empty:${date}`;
+    const failing = Object.keys(this.sourceErrors).length;
+
+    if (failing === 0 || this.unreadableTold === key) return;
+
+    this.unreadableTold = key;
+    await this.notifier.send(
+      `Подборка Хабра пуста: не читаются ленты (${failing}): ${Object.entries(
+        this.sourceErrors,
+      )
+        .slice(0, 3)
+        .map(([source, reason]) => `${source} — ${reason}`)
+        .join('; ')}`,
+    );
+  }
+
+  // ---- Telegram commands (the owner's chat only; TelegramCommandsService has already checked)
+
+  async statusText(): Promise<string> {
+    const settings = await this.settings();
+    const waiting = await this.articles.count({ where: { status: 'new' } });
+    const chat = settings.chatId
+      ? `${settings.chatTitle ?? settings.chatId}`
+      : 'не привязан (подборка идёт в этот чат)';
+    const failing = Object.keys(this.sourceErrors);
+    const lines = [
+      `📰 Хабр: ${settings.enabled ? 'включён' : 'выключен'}`,
+      `Чат подборки: ${chat}`,
+      `Утром в ${String(settings.digestHour).padStart(2, '0')}:00 (${settings.timezone}), ${settings.digestSize} статей`,
+      `Темы: ${settings.topics.map((topic) => topic.label).join(', ')}`,
+      `Исключено: ${settings.stopWords.join(', ')}`,
+      `Прочитано лент: последний раз ${settings.lastFetchAt ? settings.lastFetchAt.toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'ещё не читал'}; ждут отбора: ${waiting}`,
+      `Последняя подборка: ${settings.lastDigestAt ? settings.lastDigestAt.toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'ещё не было'}`,
+    ];
+
+    if (failing.length > 0)
+      lines.push(`Не читаются ленты: ${failing.join(', ')}`);
+    if (settings.lastError)
+      lines.push(`Ошибка отправки: ${settings.lastError}`);
+    lines.push(
+      '',
+      '/habr_now — прислать подборку сейчас',
+      '/habr_chat [id|off] — чат подборки',
+      '/habr_stop слово — не показывать (слово* — по началу); /habr_unstop слово',
+      '/habr_on, /habr_off',
+    );
+
+    return lines.join('\n');
+  }
+
+  private async nowCommand(): Promise<string> {
+    const settings = await this.settings();
+
+    await this.fetchAll(new Date(), 500);
+
+    const outcome = await this.sendDigest(new Date(), true);
+    const where = settings.chatId
+      ? (settings.chatTitle ?? settings.chatId)
+      : 'этот чат';
+
+    if (outcome === 'sent') return `Отправил подборку: ${where}.`;
+    if (outcome === 'empty') return 'Подходящих статей за последние сутки нет.';
+
+    return `Не отправилось: ${(await this.settings()).lastError ?? 'причина неизвестна'}`;
+  }
+
+  private async chatCommand(args: string): Promise<string> {
+    const settings = await this.settings();
+    const arg = args.trim();
+
+    if (arg === 'off') {
+      settings.chatId = null;
+      settings.chatTitle = null;
+      await this.settingsRepo.save(settings);
+
+      return 'Отдельный чат отвязан: подборка будет приходить в этот чат.';
+    }
+
+    if (arg) {
+      const known = (await this.chats?.list())?.find(
+        (chat) => chat.chatId === arg,
+      );
+      const probe = await this.telegram.request('sendMessage', {
+        chat_id: arg,
+        text: '✅ Сюда будет приходить утренняя подборка статей с Хабра.',
+        disable_web_page_preview: true,
+      });
+
+      if (!probe.ok) {
+        return `Не получилось написать в чат ${arg}: ${probe.reason}. Бот должен быть в этом чате (в канале — администратором).`;
+      }
+
+      settings.chatId = arg;
+      settings.chatTitle = known?.title ?? null;
+      await this.settingsRepo.save(settings);
+
+      return `Готово: подборка будет приходить в «${known?.title ?? arg}». /habr_now — проверить.`;
+    }
+
+    const seen = ((await this.chats?.list()) ?? []).filter(
+      (chat) =>
+        chat.botStatus === 'member' ||
+        chat.botStatus === 'administrator' ||
+        chat.botStatus === 'creator',
+    );
+    const lines = [
+      settings.chatId
+        ? `Сейчас: ${settings.chatTitle ?? settings.chatId} (${settings.chatId}). /habr_chat off — отвязать.`
+        : 'Отдельный чат не привязан.',
+    ];
+
+    if (seen.length > 0) {
+      lines.push(
+        'Где бот состоит:',
+        ...seen.map(
+          (chat) => `• ${chat.title ?? chat.type} — /habr_chat ${chat.chatId}`,
+        ),
+      );
+    } else {
+      lines.push(
+        'Бот пока не видел ни одной группы или канала. Создайте группу, добавьте в неё бота (в канале — администратором) и повторите /habr_chat; или пришлите id чата: /habr_chat -100…',
+      );
+    }
+
+    return lines.join('\n');
+  }
+
+  private async stopCommand(args: string, add: boolean): Promise<string> {
+    const word = args.trim().toLowerCase();
+
+    if (!word || word.length > 60)
+      return `Пришлите слово: /habr_${add ? '' : 'un'}stop слово (слово* — по началу).`;
+
+    const settings = await this.settings();
+    const has = settings.stopWords.includes(word);
+
+    if (add === has) {
+      return add
+        ? `«${word}» уже в исключениях.`
+        : `«${word}» не было в исключениях.`;
+    }
+
+    settings.stopWords = add
+      ? [...settings.stopWords, word]
+      : settings.stopWords.filter((existing) => existing !== word);
+    await this.settingsRepo.save(settings);
+
+    return add
+      ? `Не показываю статьи со словом «${word}».`
+      : `Снова показываю «${word}».`;
+  }
+
+  private async enabledCommand(enabled: boolean): Promise<string> {
+    const settings = await this.settings();
+
+    settings.enabled = enabled;
+    await this.settingsRepo.save(settings);
+
+    return enabled ? 'Подборка Хабра включена.' : 'Подборка Хабра выключена.';
+  }
+}
