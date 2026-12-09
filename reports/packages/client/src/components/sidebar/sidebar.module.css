@@ -86,6 +86,16 @@
   gap: 0;
 }
 
+/* The collapsed desktop rail is icon-only: every button, the active one included, is a square — as wide as Button size l is tall (36px), centred in
+   the rail — instead of a 44x36 bar stretched by width="max". The mobile drawer keeps its full-width rows (it always shows labels). */
+@media (min-width: 769px) {
+  .collapsed .navButton {
+    width: 36px;
+    padding: 0;
+    align-self: center;
+  }
+}
+
 .label {
   display: inline-block;
   max-width: 160px;
@@ -117,6 +127,9 @@
 }
 
 .collapseBar {
+  /* A flex column, like .nav and .footer, so a square button in the collapsed rail is centred here too (align-self does nothing in a block). */
+  display: flex;
+  flex-direction: column;
   padding-top: 4px;
   border-top: 1px solid var(--g-color-line-generic);
 }
