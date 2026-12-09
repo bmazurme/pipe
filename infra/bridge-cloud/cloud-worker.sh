@@ -2,10 +2,12 @@
 #
 # The restricted worker on the cloud VM, from a workstation (CLOUD-FIRST-PLAN Stage 7, D9). Needs nothing of Stage 6's stack: the worker talks to the ACTIVE bridge by name.
 #
-#   cloud-worker.sh install      # worker-vm.sh and a boot unit (the firewall rules again after a reboot) on the VM
+#   cloud-worker.sh install      # worker-vm.sh, a boot unit (the firewall rules again after a reboot) and the update timer (worker-update.sh) on the VM
 #   cloud-worker.sh start        # the container, hardened and limited (worker-vm.sh header says exactly how); pins the image by digest
 #   cloud-worker.sh selftest     # the restrictions proven from INSIDE the container: cannot reach the host, bridge-pg, the tunnel or a Docker socket; can reach the internet
 #   cloud-worker.sh enroll       # the one-time code from the Worker page (Worker'ы → Добавить, brn_…, valid 30 minutes) is read from stdin — never typed as an argument — and sent through ssh
+#   cloud-worker.sh update       # one update pass now (the timer does it every 10 minutes): a newer `stable` worker image is pulled, proven and restarted when the worker is idle; otherwise nothing
+#   cloud-worker.sh update-status  # what the update timer sees: pinned and published digest, the last failure and alerts
 #   cloud-worker.sh status | stop | remove
 #
 # Enrolment is the one step that needs YOU: the code is made in bridge's UI by a signed-in owner (the worker page, with a TOTP step-up). Then:
@@ -37,7 +39,7 @@ vm_retry_in() { # the input (a pipe, a file, a heredoc) is read ONCE and given t
 
 case "${1:-}" in
   install)
-    tar -C "$HERE" -c worker-vm.sh 2>/dev/null | vm_retry_in "sudo install -d -m 755 $LIB && sudo tar -x -C $LIB 2>/dev/null; sudo chmod 755 $LIB/worker-vm.sh"
+    tar -C "$HERE" -c worker-vm.sh worker-update.sh 2>/dev/null | vm_retry_in "sudo install -d -m 755 $LIB && sudo tar -x -C $LIB 2>/dev/null; sudo chmod 755 $LIB/worker-vm.sh $LIB/worker-update.sh"
     vm_retry_in "sudo tee /etc/systemd/system/pipe-worker-vm-fw.service >/dev/null" <<UNIT
 [Unit]
 Description=Firewall rules of the restricted worker's network (cloud VM, Stage 7)
@@ -52,7 +54,34 @@ ExecStart=$LIB/worker-vm.sh fw
 [Install]
 WantedBy=multi-user.target
 UNIT
-    vm_retry "sudo systemctl daemon-reload && sudo systemctl enable pipe-worker-vm-fw.service >/dev/null 2>&1; echo installed";;
+    # the update timer: the VM worker follows `stable` by itself (worker-update.sh says when it waits and when it rolls back). EnvironmentFile is optional: the bridge release timer's settings
+    # (NOTIFY_CMD, VERIFY_SIGNATURES) are shared when that timer is installed.
+    vm_retry_in "sudo tee /etc/systemd/system/pipe-worker-update.service >/dev/null" <<UNIT
+[Unit]
+Description=Keep the restricted worker on the newest stable worker image (cloud VM)
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/pipe-vm-autodeploy.env
+ExecStart=$LIB/worker-update.sh
+Nice=10
+UNIT
+    vm_retry_in "sudo tee /etc/systemd/system/pipe-worker-update.timer >/dev/null" <<'UNIT'
+[Unit]
+Description=Worker image check of the cloud VM every 10 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target
+UNIT
+    vm_retry "sudo systemctl daemon-reload && sudo systemctl enable pipe-worker-vm-fw.service >/dev/null 2>&1; sudo systemctl enable --now pipe-worker-update.timer >/dev/null 2>&1; echo installed";;
+  update) vm_retry "sudo $LIB/worker-update.sh";;
+  update-status) vm_retry "sudo $LIB/worker-update.sh status";;
   start) vm_retry "sudo $LIB/worker-vm.sh start";;
   selftest) vm_retry "sudo $LIB/worker-vm.sh selftest";;
   enroll)
@@ -61,5 +90,5 @@ UNIT
     # the code travels on stdin all the way into the worker process; it is never an argument of ssh, sudo or docker
     printf '%s\n' "$code" | vm_ssh "sudo $LIB/worker-vm.sh enroll";;
   status|stop|remove) vm_retry "sudo $LIB/worker-vm.sh $1";;
-  *) sed -n '3,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2;;
+  *) sed -n '3,11p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2;;
 esac

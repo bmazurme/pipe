@@ -392,6 +392,9 @@ STDIN="$T/code2" CW enroll; [ "$?" = 2 ] && ! grep -q '^ssh' "$LOG"; check "clou
 CW install; code=$?
 [ "$code" = 0 ] && grep -q 'worker-vm.sh' "$LOG" && grep -q 'systemctl daemon-reload' "$LOG" && grep -q 'enable pipe-worker-vm-fw.service' "$LOG" && grep -q 'ExecStart=/usr/local/lib/pipe-bridge-cloud/worker-vm.sh fw' "$FAKE_SSH_STDIN" 2>/dev/null || grep -q 'pipe-worker-vm-fw' "$LOG"; check "cloud-worker install: the script and a boot unit that reapplies the firewall rules" $?
 CW start; grep -q 'worker-vm.sh start' "$LOG"; check "cloud-worker start / selftest / status are one command each on the VM" $?
+CW install; grep -q 'worker-update.sh' "$LOG" && grep -q 'enable --now pipe-worker-update.timer' "$LOG"; check "cloud-worker install: worker-update.sh goes to the VM and its timer is enabled (the VM worker follows stable by itself)" $?
+CW update; grep -q 'worker-update.sh' "$LOG" && ! grep -q 'worker-update.sh status' "$LOG"; check "cloud-worker update: one update pass on the VM" $?
+CW update-status; grep -q 'worker-update.sh status' "$LOG"; check "cloud-worker update-status: asks the VM what the update timer sees" $?
 CW bogus; [ "$?" = 2 ]; check "cloud-worker: no/unknown command is usage, exit 2" $?
 
 # ---- certs.sh: what is sent where (fake ssh answering by host; the remote commands are only logged)
