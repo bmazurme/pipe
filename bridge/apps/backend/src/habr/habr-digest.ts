@@ -52,3 +52,13 @@ export function formatDigest(
 
   return lines.join('\n').trim().slice(0, TELEGRAM_LIMIT);
 }
+
+/** One row per article, as numbered in the text: «👍 1  👎 2…». The press comes back as `habr:up:<id>` / `habr:down:<id>` (HabrService.feedbackCallback). */
+export function digestKeyboard(
+  picked: Scored[],
+): { text: string; callback_data: string }[][] {
+  return picked.map((entry, index) => [
+    { text: `👍 ${index + 1}`, callback_data: `habr:up:${entry.item.id}` },
+    { text: `👎 ${index + 1}`, callback_data: `habr:down:${entry.item.id}` },
+  ]);
+}

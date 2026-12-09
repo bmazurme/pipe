@@ -1,4 +1,7 @@
-import { TelegramCommandRegistry } from '../loop/telegram-callbacks';
+import {
+  TelegramCallbackRegistry,
+  TelegramCommandRegistry,
+} from '../loop/telegram-callbacks';
 import { HabrService } from './habr.service';
 import { DEFAULT_STOP_WORDS, DEFAULT_TOPICS } from './habr-defaults';
 
@@ -18,6 +21,13 @@ function repo(initial: Row[] = []) {
       const where = options?.where ?? {};
       const all = [...rows.values()].map((row) => ({ ...row }));
 
+      if (where.feedback)
+        return all
+          .filter((row) => row.feedback !== null && row.feedback !== undefined)
+          .sort(
+            (a, b) =>
+              (b.feedbackAt?.getTime() ?? 0) - (a.feedbackAt?.getTime() ?? 0),
+          );
       if (where.status) return all.filter((row) => row.status === where.status);
       if (where.id?._value)
         return all.filter((row) => where.id._value.includes(row.id));
@@ -31,6 +41,14 @@ function repo(initial: Row[] = []) {
       return value;
     }),
     update: jest.fn(async (where: Row, patch: Row) => {
+      if (where.feedback) {
+        for (const row of rows.values())
+          if (row.feedback !== null && row.feedback !== undefined)
+            Object.assign(row, patch);
+
+        return;
+      }
+
       Object.assign(rows.get(where.id) ?? {}, patch);
     }),
     count: jest.fn(
@@ -69,6 +87,7 @@ function make(
     articles?: Row[];
     send?: (body: any) => any;
     llm?: { rate: jest.Mock };
+    callbacks?: TelegramCallbackRegistry;
   } = {},
 ) {
   const settingsRepo = repo(
@@ -104,6 +123,7 @@ function make(
     chats as any,
     commands,
     options.llm as any,
+    options.callbacks,
   );
 
   service.onModuleInit();
@@ -466,6 +486,7 @@ describe('HabrService', () => {
         '/habr_off',
         '/habr_on',
         '/habr_stop',
+        '/habr_taste',
         '/habr_unstop',
       ]);
     });
@@ -698,6 +719,174 @@ describe('HabrService', () => {
       expect(await commands.dispatch('/habr_llm', 'on')).toContain('включена');
       expect(await commands.dispatch('/habr', '')).toContain(
         'Последняя оценка: оценила haiku',
+      );
+    });
+  });
+  describe('votes under the digest', () => {
+    const voted = (id: number, feedback: number, over: Row = {}) =>
+      article(id, {
+        status: 'sent',
+        feedback,
+        feedbackAt: new Date(MSK_MORNING.getTime() - id * 1000),
+        ...over,
+      });
+
+    it('puts 👍/👎 buttons, one row per article, under the digest', async () => {
+      const { service, sent } = make({
+        settings: base,
+        articles: [article(101), article(102)],
+      });
+
+      await service.sendDigest(MSK_MORNING);
+
+      expect(sent[0].reply_markup.inline_keyboard).toEqual([
+        [
+          {
+            text: '👍 1',
+            callback_data: expect.stringMatching(/^habr:up:10[12]$/),
+          },
+          {
+            text: '👎 1',
+            callback_data: expect.stringMatching(/^habr:down:10[12]$/),
+          },
+        ],
+        [
+          {
+            text: '👍 2',
+            callback_data: expect.stringMatching(/^habr:up:10[12]$/),
+          },
+          {
+            text: '👎 2',
+            callback_data: expect.stringMatching(/^habr:down:10[12]$/),
+          },
+        ],
+      ]);
+    });
+
+    it('records a vote from the button, takes it back on the same button, and lets the last press win', async () => {
+      const callbacks = new TelegramCallbackRegistry();
+      const { articles } = make({
+        settings: base,
+        articles: [article(101, { status: 'sent' })],
+        callbacks,
+      });
+
+      expect(await callbacks.dispatch('habr:up:101')).toContain('👍 Учту');
+      expect(articles.rows.get(101)).toMatchObject({ feedback: 1 });
+      expect(articles.rows.get(101)!.feedbackAt).toBeInstanceOf(Date);
+      expect(await callbacks.dispatch('habr:down:101')).toContain('👎 Учту');
+      expect(articles.rows.get(101)).toMatchObject({ feedback: -1 });
+      expect(await callbacks.dispatch('habr:down:101')).toContain(
+        'Отметка снята',
+      );
+      expect(articles.rows.get(101)).toMatchObject({
+        feedback: null,
+        feedbackAt: null,
+      });
+    });
+
+    it('answers kindly to a button of an article that is gone and to nonsense', async () => {
+      const callbacks = new TelegramCallbackRegistry();
+
+      make({ settings: base, callbacks });
+
+      expect(await callbacks.dispatch('habr:up:999999')).toContain(
+        'уже удалена',
+      );
+      expect(await callbacks.dispatch('habr:sideways:1')).toBe(
+        'Не понял кнопку',
+      );
+      expect(await callbacks.dispatch('habr:up:abc')).toBe('Не понял кнопку');
+    });
+
+    it('lifts what the owner liked and sinks what they did not, even with no model', async () => {
+      const { service, sent } = make({
+        settings: { ...base, digestSize: 1 },
+        articles: [
+          voted(1, 1, { tags: ['k8s'], author: 'good' }),
+          voted(2, -1, { tags: ['php'], author: 'bad' }),
+          article(101, { tags: ['php'], author: 'bad' }),
+          article(102, { tags: ['k8s'], author: 'good' }),
+        ],
+      });
+
+      await service.sendDigest(MSK_MORNING);
+
+      expect(sent[0].text).toContain('/102/');
+      expect(sent[0].text).not.toContain('/101/');
+    });
+
+    it('shows the model the titles it liked and disliked', async () => {
+      const llm = {
+        rate: jest.fn<Promise<any>, any[]>(async () => ({
+          ratings: new Map(),
+          model: null,
+          status: 'x',
+        })),
+      };
+      const { service } = make({
+        settings: {
+          ...base,
+          llmEnabled: true,
+          llmModels: ['haiku'],
+          llmStatus: null,
+        },
+        articles: [
+          voted(1, 1, { title: 'Понравилась' }),
+          voted(2, -1, { title: 'Не понравилась' }),
+          article(101),
+        ],
+        llm,
+      });
+
+      await service.sendDigest(MSK_MORNING);
+
+      expect(llm.rate.mock.calls[0][5]).toEqual({
+        liked: ['Понравилась'],
+        disliked: ['Не понравилась'],
+      });
+    });
+
+    it('keeps a voted article past 30 days: only the unvoted are deleted at that age', async () => {
+      const { service, articles } = make({ settings: base });
+
+      jest.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () => '<rss/>',
+      } as Response);
+      await service.fetchAll(MSK_MORNING, 0);
+
+      const [young, old] = articles.delete.mock.calls as any[][];
+
+      expect(young[0].feedback).toBeDefined();
+      expect(old[0].feedback).toBeUndefined();
+      expect(MSK_MORNING.getTime() - old[0].firstSeenAt._value.getTime()).toBe(
+        180 * 86_400_000,
+      );
+    });
+
+    it('/habr_taste says what it has learned, and /habr_taste reset forgets it', async () => {
+      const { commands, articles } = make({
+        settings: base,
+        articles: [
+          voted(1, 1, { tags: ['k8s'], author: 'good' }),
+          voted(2, -1, { tags: ['php'], author: null }),
+        ],
+      });
+
+      expect(await commands.dispatch('/habr', '')).toContain('👍 1 · 👎 1');
+
+      const text = await commands.dispatch('/habr_taste', '');
+
+      expect(text).toContain('Больше: @good (+1), #k8s (+1)');
+      expect(text).toContain('Меньше: #php (-1)');
+      expect(await commands.dispatch('/habr_taste', 'reset')).toContain(
+        'сброшены',
+      );
+      expect(articles.rows.get(1)!.feedback).toBeNull();
+      expect(await commands.dispatch('/habr_taste', '')).toContain(
+        'Отметок пока нет',
       );
     });
   });

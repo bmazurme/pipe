@@ -1,5 +1,5 @@
 import { DEFAULT_TOPICS } from './habr-defaults';
-import { dateLabel, formatDigest } from './habr-digest';
+import { dateLabel, digestKeyboard, formatDigest } from './habr-digest';
 import type { Scored } from './habr-score';
 
 const entry = (id: number, over: Partial<Scored['item']> = {}): Scored => ({
@@ -65,5 +65,23 @@ describe('formatDigest', () => {
 
   it('falls back to an ISO date for an unknown time zone', () => {
     expect(dateLabel(now, 'Mars/Olympus')).toBe('2026-12-09');
+  });
+});
+
+describe('digestKeyboard', () => {
+  it('gives each article a row of 👍 and 👎 with its number and its Habr id in the button', () => {
+    const entry = (id: number) =>
+      ({ item: { id }, score: 1, topics: [], primary: 'js' }) as never;
+
+    expect(digestKeyboard([entry(111111), entry(222222)])).toEqual([
+      [
+        { text: '👍 1', callback_data: 'habr:up:111111' },
+        { text: '👎 1', callback_data: 'habr:down:111111' },
+      ],
+      [
+        { text: '👍 2', callback_data: 'habr:up:222222' },
+        { text: '👎 2', callback_data: 'habr:down:222222' },
+      ],
+    ]);
   });
 });

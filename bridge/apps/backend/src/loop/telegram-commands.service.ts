@@ -24,6 +24,7 @@ export interface TelegramUpdate extends ObservedUpdate {
   callback_query?: {
     id?: string;
     data?: string;
+    from?: { id?: number };
     message?: { chat?: { id?: number } };
   };
 }
@@ -197,6 +198,24 @@ export class TelegramCommandsService {
     query: NonNullable<TelegramUpdate['callback_query']>,
   ): Promise<void> {
     const chatId = query.message?.chat?.id;
+
+    // The 👍/👎 under the Habr digest: the digest may live in a group of its own, so these are also taken from there — but only from the owner (their user
+    // id is their private chat's id). The answer is a toast on the button, not a message. Every other button still needs the owner chat.
+    if (query.id && chatId !== undefined && query.data?.startsWith('habr:')) {
+      const owner = this.telegram.chatId();
+
+      if (
+        owner &&
+        (String(chatId) === owner ||
+          (query.from?.id !== undefined && String(query.from.id) === owner))
+      ) {
+        const text = await this.callbacks?.dispatch(query.data);
+
+        await this.telegram.answerCallback(query.id, text ?? undefined);
+      }
+
+      return;
+    }
 
     if (
       !query.id ||
