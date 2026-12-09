@@ -65,7 +65,17 @@
   padding: 0 8px;
 }
 
+/* The three-way theme control takes the room the logout button leaves instead of a fixed width. */
+.footerActions > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The library wraps this footer in a row-direction flex box (gn-mobile-header-burger-menu__footer): without flex: 1 the footer shrinks to the
+   width of its widest row instead of the menu's, and the theme switcher and the logout button end up bunched in the middle of the drawer. */
 .burgerFooter {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
