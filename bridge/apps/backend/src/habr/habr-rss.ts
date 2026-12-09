@@ -71,15 +71,25 @@ function fields(block: string, name: string): string[] {
   return out;
 }
 
-/** The preview as plain text: tags and the «Читать далее» link gone, entities decoded, whitespace collapsed. */
-export function previewText(html: string): string {
-  return decodeEntities(
-    html
+// Until nothing changes: one pass over «<scr<script>ipt>» would leave a tag made of the pieces around the one it removed.
+function stripTags(html: string): string {
+  let text = html;
+
+  for (let previous = ''; previous !== text;) {
+    previous = text;
+    text = text
       .replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
       .replace(/<\/(p|div|li|h\d)>/gi, ' ')
       .replace(/<br\s*\/?>/gi, ' ')
-      .replace(/<[^>]*>/g, ''),
-  )
+      .replace(/<[^>]*>/g, '');
+  }
+
+  return text;
+}
+
+/** The preview as plain text: tags and the «Читать далее» link gone, entities decoded, whitespace collapsed. */
+export function previewText(html: string): string {
+  return decodeEntities(stripTags(html))
     .replace(/\s+/g, ' ')
     .replace(/\s*Читать далее\s*$/i, '')
     .trim();

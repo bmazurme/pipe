@@ -60,6 +60,13 @@ describe('habr-rss', () => {
     ).toBe('Один Два три');
   });
 
+  it('leaves no tag behind when tags are nested in each other', () => {
+    expect(
+      previewText('Текст <scr<script>ipt>alert(1)</scr</script>ipt> дальше'),
+    ).not.toMatch(/<\/?script/i);
+    expect(previewText('a <<b>b> c')).not.toContain('<');
+  });
+
   it('takes the id from a link with a tracking tail, a company blog path or none', () => {
     expect(
       articleIdFromLink('https://habr.com/ru/articles/123456/?utm_source=x'),
