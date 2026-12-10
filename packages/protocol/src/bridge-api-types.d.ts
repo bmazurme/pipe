@@ -1561,6 +1561,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/boards/agent/alert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["BoardsAgentController_alert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/boards/agent/metrics": {
         parameters: {
             query?: never;
@@ -4563,6 +4579,11 @@ export interface components {
         };
         UpdateVpnProfileDto: {
             label: string;
+        };
+        BoardAlertDto: {
+            host: string;
+            text: string;
+            urgent?: boolean;
         };
         BoardMetricsDto: {
             host: string;
@@ -7863,6 +7884,27 @@ export interface operations {
                 content: {
                     "application/json": string;
                 };
+            };
+        };
+    };
+    BoardsAgentController_alert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardAlertDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

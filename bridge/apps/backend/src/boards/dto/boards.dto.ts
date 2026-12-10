@@ -139,6 +139,22 @@ export class BoardHealthDto {
 }
 
 // What a board's agent posts about itself.
+// A board's own alert, relayed by bridge (infra/notify's notify-telegram, when its direct way to Telegram does not answer).
+export class BoardAlertDto {
+  @IsString()
+  @Matches(HOST_PATTERN)
+  host: string;
+
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(4000)
+  text: string;
+
+  @IsOptional()
+  @IsBoolean()
+  urgent?: boolean;
+}
+
 export class BoardReportDto {
   @IsString()
   @Matches(HOST_PATTERN)

@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   ParseIntPipe,
   Post,
@@ -18,8 +19,10 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtGuard } from '../auth/guards/jwt.guard';
 import { JwtOrApiKeyGuard } from '../auth/guards/jwt-or-api-key.guard';
 import { OwnerGuard } from '../auth/guards/owner.guard';
+import { NotifyService } from '../telegram/notify.service';
 import { BoardsService } from './boards.service';
 import {
+  BoardAlertDto,
   BoardReportDto,
   HOST_PATTERN,
   SaveAutoUpdateDto,
@@ -55,7 +58,25 @@ export class BoardsAgentController {
     private readonly router: RouterService,
     private readonly cloud: CloudService,
     private readonly drills: RestoreDrillService,
+    @Optional() private readonly notify?: NotifyService,
   ) {}
+
+  // A board's own alert (infra/notify's notify-telegram), relayed: Telegram is blocked at home and the boards' direct way out is one VPN proxy; bridge has its
+  // own way to Telegram, its quiet hours, deduplication and outbox. delivered = sent now, or held by bridge for the end of the quiet hours.
+  @Post('alert')
+  @HttpCode(HttpStatus.OK)
+  async alert(@Body() dto: BoardAlertDto): Promise<{ delivered: boolean }> {
+    if (!this.notify) return { delivered: false };
+
+    const delivered = await this.notify.send(
+      `📟 ${dto.host}: ${dto.text.trim()}`,
+      {
+        urgent: dto.urgent === true,
+      },
+    );
+
+    return { delivered };
+  }
 
   // The board's vital signs, every ~2 minutes (infra/boardagent, with the run that also asks for decisions).
   @Post('metrics')
