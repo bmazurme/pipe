@@ -80,6 +80,10 @@ reset; edit 'db["containers"]["pipe-worker-pi-red"]["top"] = ["node dist/index.j
 echo $(( $(date +%s) - 25 * 3600 )) > "$T/state/busy-since-pipe-worker-pi-red"; WU; WU
 [ "$(grep -c 'busy the whole time' "$T/notified")" = 1 ]; check "busy for 24 h: the owner is told once, nothing is forced" $?
 
+reset; FAKE_TOP_FAIL=1 WU; code=$?
+[ "$code" = 0 ] && grep -q 'busy' "$T/out" && ! grep -q 'docker rename\|docker pull' "$LOG" && ctr pipe-worker-pi-red | grep -q "img-$OLD"; check "docker top does not answer: the worker counts as busy, never restarted blind" $?
+grep -q 'docker top pipe-worker-pi-red -eo pid,args' "$LOG"; check "…and it is asked with a PID column (docker refuses -eo args alone)" $?
+
 reset; edit 'db["containers"]["pipe-worker-pi-red"]["top"] = ["node dist/index.js", "xray run -config /app/.worker-state/xray-tunnel.json"]'; WU
 ctr pipe-worker-pi-red | grep -q "$R@$NEW"; check "the worker process and its xray tunnel alone count as idle" $?
 

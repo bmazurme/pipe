@@ -15,7 +15,9 @@ cat > "$BIN/docker" <<SH
 echo "docker \$*" >> "$LOG"
 case "\$1" in
   ps) if printf '%s ' "\$@" | grep -q -- '-aq'; then [ -f "$T/ctr" ] && echo cid; else [ -f "$T/run" ] && echo cid; fi ;;
-  top) echo COMMAND; cat "$T/top" 2>/dev/null ;;
+  top) case "\$*" in *pid,args*) ;; *) echo "Error response from daemon: Couldn't find PID field in ps output" >&2; exit 1;; esac
+       [ -z "\${FAKE_TOP_FAIL:-}" ] || exit 1
+       echo "PID                 COMMAND"; sed 's/^/4242                /' "$T/top" 2>/dev/null ;;
   logs) [ -n "\${FAKE_NO_READY:-}" ] || echo '{"msg":"pipe-worker ready"}' ;;
 esac
 exit 0
@@ -75,6 +77,9 @@ reset; WU; code=$?
 reset; printf 'node dist/index.js\nxray run -config /app/.worker-state/xray-tunnel.json\nclaude -p --dangerously-skip-permissions\n' > "$T/top"; WU; code=$?
 [ "$code" = 0 ] && ! grep -q 'worker-vm start' "$LOG" && [ -f "$T/state/busy-since" ] && grep -q 'busy' "$T/out" && [ "$(pinned)" = "ghcr.io/o/pipe-worker@$OLD" ]; check "a job (claude) is running: the worker is NOT restarted, the pin is unchanged" $?
 printf 'node dist/index.js\nxray run -config /x\nnpm ci\n' > "$T/top"; WU; ! grep -q 'worker-vm start' "$LOG"; check "any other process (npm ci) counts as busy" $?
+printf 'node dist/index.js\n' > "$T/top"; FAKE_TOP_FAIL=1 WU; ! grep -q 'worker-vm start' "$LOG" && grep -q 'busy' "$T/out"; check "docker top does not answer: counts as busy, never restarted blind" $?
+grep -q 'docker top pipe-worker-vm -eo pid,args' "$LOG"; check "…and it is asked with a PID column (docker refuses -eo args alone)" $?
+printf 'node dist/index.js\nxray run -config /x\nnpm ci\n' > "$T/top"
 : > "$T/state/alerts.log"; echo $(( $(date +%s) - 25 * 3600 )) > "$T/state/busy-since"; WU; WU; [ "$(grep -c 'busy the whole time' "$T/state/alerts.log")" = 1 ] && ! grep -q 'worker-vm start' "$LOG"; check "busy for 24 h: told once, still not forced" $?
 printf 'node dist/index.js\nxray run -config /app/.worker-state/xray-tunnel.json\n' > "$T/top"; WU; [ "$(pinned)" = "ghcr.io/o/pipe-worker@$NEW" ] && [ ! -f "$T/state/busy-since" ]; check "idle again: it updates, and the busy marker is cleared" $?
 
