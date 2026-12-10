@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, MoreThan, Repository } from 'typeorm';
+import { In, IsNull, MoreThan, Repository } from 'typeorm';
 
 import { isImageAttachment } from './attachments';
 import { ChatAttachmentsService } from './chat-attachments.service';
@@ -167,13 +167,15 @@ export class ChatService {
           `(chat.title ILIKE :pattern OR EXISTS (SELECT 1 FROM chat_messages m WHERE m."chatId" = chat.id AND m.content ILIKE :pattern))`,
           { pattern },
         )
+        .andWhere('chat.purpose IS NULL')
         .orderBy('chat.updatedAt', 'DESC')
         .getMany();
     }
 
     return this.chatRepository.find({
       select: [...LIST_COLUMNS],
-      where: { userId },
+      // Internal one-question chats (purpose `router`, `habr`) live a minute or two and are not the owner's conversations.
+      where: { userId, purpose: IsNull() },
       order: { updatedAt: 'DESC' },
     });
   }

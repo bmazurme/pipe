@@ -28,7 +28,12 @@ function repo(initial: Row[] = []) {
             (a, b) =>
               (b.feedbackAt?.getTime() ?? 0) - (a.feedbackAt?.getTime() ?? 0),
           );
-      if (where.status) return all.filter((row) => row.status === where.status);
+      if (where.status)
+        return all.filter(
+          (row) =>
+            row.status === where.status &&
+            (!where.publishedAt || row.publishedAt >= where.publishedAt._value),
+        );
       if (where.id?._value)
         return all.filter((row) => where.id._value.includes(row.id));
 
@@ -53,7 +58,11 @@ function repo(initial: Row[] = []) {
     }),
     count: jest.fn(
       async ({ where }: { where: Row }) =>
-        [...rows.values()].filter((row) => row.status === where.status).length,
+        [...rows.values()].filter((row) =>
+          where.feedback !== undefined
+            ? row.feedback === where.feedback
+            : row.status === where.status,
+        ).length,
     ),
     delete: jest.fn(async () => undefined),
   };
@@ -240,17 +249,15 @@ describe('HabrService', () => {
     it('keeps going when some feeds fail: the others are stored, the failures named', async () => {
       const { service, articles } = make({ settings: base });
 
-      jest.spyOn(global, 'fetch').mockImplementation((async (url: string) => {
-        if (url.includes('/devops/'))
-          return { ok: false, status: 503, text: async () => '' } as Response;
+      jest.spyOn(global, 'fetch').mockImplementation((async (input: URL) => {
+        const url = String(input);
+
+        if (url.includes('/devops/')) return new Response('', { status: 503 });
         if (url.includes('/diy/')) throw new Error('timeout');
 
-        return {
-          ok: true,
-          status: 200,
-          text: async () =>
-            feedXml(url.includes('top') ? 200002 : 100001, 'DevOps'),
-        } as Response;
+        return new Response(
+          feedXml(url.includes('top') ? 200002 : 100001, 'DevOps'),
+        );
       }) as any);
 
       const result = await service.fetchAll(MSK_MORNING, 0);
@@ -278,11 +285,9 @@ describe('HabrService', () => {
 
     it('asks Habr politely: a user agent of its own, a timeout, no body kept for a refusal', async () => {
       const { service } = make({ settings: base });
-      const spy = jest.spyOn(global, 'fetch').mockResolvedValue({
-        ok: true,
-        status: 200,
-        text: async () => '<rss/>',
-      } as Response);
+      const spy = jest
+        .spyOn(global, 'fetch')
+        .mockResolvedValue(new Response('<rss/>'));
 
       await service.fetchAll(MSK_MORNING, 0);
 
@@ -292,6 +297,70 @@ describe('HabrService', () => {
         'ntlstl-bridge',
       );
       expect(init.signal).toBeDefined();
+    });
+
+    it('follows a redirect only within Habr, and never to another host', async () => {
+      const { service, articles } = make({ settings: base });
+      const spy = jest.spyOn(global, 'fetch').mockImplementation((async (
+        input: URL,
+      ) => {
+        const url = String(input);
+
+        if (url.includes('/javascript/'))
+          return new Response(null, {
+            status: 301,
+            headers: { location: '/ru/rss/moved/' },
+          });
+        if (url.includes('/moved/')) return new Response(feedXml(100001, 'JS'));
+        if (url.includes('/typescript/'))
+          return new Response(null, {
+            status: 302,
+            headers: { location: 'http://169.254.169.254/latest/meta-data/' },
+          });
+
+        return new Response('<rss/>');
+      }) as any);
+
+      const result = await service.fetchAll(MSK_MORNING, 0);
+
+      expect(articles.rows.has(100001)).toBe(true);
+      expect(result.failed).toEqual(['hub:typescript']);
+      expect(spy.mock.calls.map(([url]) => String(url))).not.toContain(
+        'http://169.254.169.254/latest/meta-data/',
+      );
+      expect((spy.mock.calls[0][1] as RequestInit).redirect).toBe('manual');
+    });
+
+    it('gives up on a redirect loop', async () => {
+      const { service } = make({ settings: base });
+
+      jest.spyOn(global, 'fetch').mockImplementation(
+        (async () =>
+          new Response(null, {
+            status: 302,
+            headers: { location: 'https://habr.com/ru/rss/loop/' },
+          })) as any,
+      );
+
+      const result = await service.fetchAll(MSK_MORNING, 0);
+
+      expect(result.failed).toHaveLength(8);
+    });
+
+    it('refuses a feed that is far too big, by its header or by what arrives', async () => {
+      const { service } = make({ settings: base });
+      const huge = 'x'.repeat(4 * 1024 * 1024 + 1);
+
+      jest.spyOn(global, 'fetch').mockImplementation((async (input: URL) =>
+        String(input).includes('/javascript/')
+          ? new Response('<rss/>', {
+              headers: { 'content-length': String(10 * 1024 * 1024) },
+            })
+          : new Response(huge)) as any);
+
+      const result = await service.fetchAll(MSK_MORNING, 0);
+
+      expect(result.failed).toHaveLength(8);
     });
 
     it('does nothing while it is switched off', async () => {
@@ -366,6 +435,24 @@ describe('HabrService', () => {
 
       expect(await service.sendDigest(MSK_MORNING)).toBe('empty');
       expect(sent).toHaveLength(0);
+      expect(settingsRepo.rows.get(1)!.lastDigestDate).toBe('2026-12-09');
+    });
+
+    it('keeps the day open when it is empty because Habr cannot be read, and closes it once the feeds answer', async () => {
+      const { service, settingsRepo } = make({ settings: base });
+
+      jest.spyOn(global, 'fetch').mockRejectedValue(new Error('network down'));
+      await service.fetchAll(MSK_MORNING, 0);
+
+      expect(await service.sendDigest(MSK_MORNING)).toBe('empty');
+      expect(settingsRepo.rows.get(1)!.lastDigestDate).toBeNull();
+
+      jest
+        .spyOn(global, 'fetch')
+        .mockImplementation((async () => new Response('<rss/>')) as any);
+      await service.fetchAll(MSK_MORNING, 0);
+
+      expect(await service.sendDigest(MSK_MORNING)).toBe('empty');
       expect(settingsRepo.rows.get(1)!.lastDigestDate).toBe('2026-12-09');
     });
 
@@ -534,6 +621,18 @@ describe('HabrService', () => {
       expect(settingsRepo.rows.get(1)!.chatId).toBeNull();
     });
 
+    it('/habr_chat refuses what is not a chat id before asking Telegram', async () => {
+      const { commands, telegram, settingsRepo } = make({ settings: base });
+
+      for (const junk of ['привет', '-100 500', '@ab', 'https://t.me/x']) {
+        expect(await commands.dispatch('/habr_chat', junk)).toContain(
+          'не похоже на id чата',
+        );
+      }
+      expect(telegram.request).not.toHaveBeenCalled();
+      expect(settingsRepo.rows.get(1)!.chatId).toBeNull();
+    });
+
     it('/habr_stop and /habr_unstop edit the exclusions once each', async () => {
       const { commands, settingsRepo } = make({ settings: base });
 
@@ -561,11 +660,7 @@ describe('HabrService', () => {
         articles: [article(1)],
       });
 
-      jest.spyOn(global, 'fetch').mockResolvedValue({
-        ok: true,
-        status: 200,
-        text: async () => '<rss/>',
-      } as Response);
+      jest.spyOn(global, 'fetch').mockResolvedValue(new Response('<rss/>'));
 
       expect(await commands.dispatch('/habr_off', '')).toContain('выключена');
       expect(settingsRepo.rows.get(1)!.enabled).toBe(false);
@@ -686,11 +781,7 @@ describe('HabrService', () => {
 
       await new Promise((resolve) => setImmediate(resolve));
       expect(await service.sendDigest(MSK_MORNING)).toBe('busy');
-      jest.spyOn(global, 'fetch').mockResolvedValue({
-        ok: true,
-        status: 200,
-        text: async () => '<rss/>',
-      } as Response);
+      jest.spyOn(global, 'fetch').mockResolvedValue(new Response('<rss/>'));
       expect(await commands.dispatch('/habr_now', '')).toContain(
         'уже собирается',
       );
@@ -850,11 +941,7 @@ describe('HabrService', () => {
     it('keeps a voted article past 30 days: only the unvoted are deleted at that age', async () => {
       const { service, articles } = make({ settings: base });
 
-      jest.spyOn(global, 'fetch').mockResolvedValue({
-        ok: true,
-        status: 200,
-        text: async () => '<rss/>',
-      } as Response);
+      jest.spyOn(global, 'fetch').mockResolvedValue(new Response('<rss/>'));
       await service.fetchAll(MSK_MORNING, 0);
 
       const [young, old] = articles.delete.mock.calls as any[][];

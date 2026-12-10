@@ -10,6 +10,8 @@ export interface HabrItem {
   publishedAt: Date;
 }
 
+const MAX_DESCRIPTION_CHARS = 20_000;
+
 const ENTITIES: Record<string, string> = {
   amp: '&',
   lt: '<',
@@ -126,7 +128,10 @@ export function parseHabrRss(xml: string): HabrItem[] {
       link: canonicalLink(id),
       author: field(block, 'dc:creator'),
       tags: fields(block, 'category'),
-      preview: previewText(field(block, 'description') ?? '').slice(0, 600),
+      // Only the start of the description is wanted; capping it first keeps tag stripping cheap on a huge or hostile one.
+      preview: previewText(
+        (field(block, 'description') ?? '').slice(0, MAX_DESCRIPTION_CHARS),
+      ).slice(0, 600),
       publishedAt: Number.isNaN(published.getTime()) ? new Date() : published,
     });
   }
