@@ -4,12 +4,15 @@ import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+
 import { CancelledError } from '../cancelled.js';
 import {
   buildCodexEnv,
   codexArgs,
   CodexRunError,
   CodexStreamParser,
+  readHandBack,
+  removeCodexHome,
   runCodex,
   type CodexHandBack,
 } from './codexRunner.js';
@@ -212,3 +215,102 @@ describe('buildCodexEnv', () => {
     for (const key of ['BRIDGE_API_KEY', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'SECRET_FILE', 'NODE_OPTIONS']) assert.equal(env[key], undefined, key);
   });
 });
+
+// EACCES repro from the VM, 2026-12-10: Codex runs its own state (sessions, cache) AS runAsUser, with permissions the worker's own uid cannot always
+// touch — and when it refreshes the sign-in, it rewrites auth.json with mode 0600 as runAsUser (codex-rs/login/src/auth/storage_commit.rs:
+// `options.mode(0o600)`). Cleanup and the hand-back read must go through the same user, or they fail — invisibly for the read (swallowed by its own
+// try/catch, losing the refreshed sign-in) and visibly for the removal (masking the real outcome of the turn/job with an unrelated EACCES).
+describe('removeCodexHome / readHandBack: cleaning up after a different OS user', () => {
+  const originalPath = process.env.PATH;
+  const originalRunAsVia = process.env.WORKER_RUN_AS_VIA;
+  let bin: string;
+  let helperLog: string;
+
+  beforeEach(() => {
+    bin = mkdtempSync(path.join(tmpdir(), 'codex-sudo-bin-'));
+    helperLog = path.join(bin, 'calls.log');
+    process.env.PATH = `${bin}:${originalPath}`;
+    delete process.env.WORKER_RUN_AS_VIA; // the default ('sudo'), same as asUser() without a container image
+  });
+
+  afterEach(() => {
+    process.env.PATH = originalPath;
+    if (originalRunAsVia === undefined) delete process.env.WORKER_RUN_AS_VIA;
+    else process.env.WORKER_RUN_AS_VIA = originalRunAsVia;
+  });
+
+  function fakeSudo(body: string): void {
+    const file = path.join(bin, 'sudo');
+    const lines = [
+      '#!/usr/bin/env node',
+      "require('node:fs').appendFileSync(process.env.CODEX_TEST_LOG, process.argv.slice(2).join(' ') + '\\n');",
+      body,
+    ];
+    writeFileSync(file, lines.join('\n'));
+    chmodSync(file, 0o755);
+    process.env.CODEX_TEST_LOG = helperLog;
+  }
+
+  it('removeCodexHome without isolation just removes the directory itself', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'codex-home-'));
+    removeCodexHome(dir, undefined);
+    assert.equal(existsSync(dir), false);
+  });
+
+  it('with isolation, asks the job user to remove it (not the worker\'s own uid)', () => {
+    fakeSudo("require('node:fs').rmSync(process.argv.at(-1), { recursive: true, force: true }); process.exit(0);");
+    const dir = mkdtempSync(path.join(tmpdir(), 'codex-home-'));
+
+    removeCodexHome(dir, 'pipe-runner');
+
+    const calls = readFileSync(helperLog, 'utf8');
+    assert.match(calls, /^-n -E -u pipe-runner rm -rf /);
+    assert.equal(existsSync(dir), false);
+  });
+
+  it('falls back to its own removal when the job-user helper fails (left something the worker cannot enter is still worth trying to remove as itself)', () => {
+    fakeSudo('process.exit(1);');
+    const dir = mkdtempSync(path.join(tmpdir(), 'codex-home-'));
+
+    removeCodexHome(dir, 'pipe-runner');
+
+    assert.ok(readFileSync(helperLog, 'utf8').length > 0, 'the job-user helper was still tried first');
+    assert.equal(existsSync(dir), false);
+  });
+
+  it('never throws, even when neither way can remove the directory', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'codex-home-'));
+    writeFileSync(path.join(dir, 'auth.json'), '{}');
+    assert.doesNotThrow(() => removeCodexHome(dir, undefined));
+  });
+
+  it('readHandBack reads the file directly when there is no isolation', () => {
+    const dir = mktempAuthDir('{"tokens":{"refresh_token":"old"}}');
+    const result = readHandBack(dir, '{"tokens":{"refresh_token":"old"}}', null, undefined);
+    assert.equal(result.authJson, null); // unchanged
+  });
+
+  it('falls back to the job user to read a refreshed auth.json the worker\'s own uid cannot open (mode 0600 as runAsUser)', () => {
+    fakeSudo("process.stdout.write(JSON.stringify({ tokens: { refresh_token: 'new-from-cli' } })); process.exit(0);");
+    const dir = mkdtempSync(path.join(tmpdir(), 'codex-home-'));
+    // No auth.json at this exact path: the direct read fails (as a permission-denied read would), forcing the fallback.
+
+    const result = readHandBack(dir, '{"tokens":{"refresh_token":"old"}}', null, 'pipe-runner');
+
+    assert.equal(JSON.parse(result.authJson!).tokens.refresh_token, 'new-from-cli');
+    const calls = readFileSync(helperLog, 'utf8');
+    assert.match(calls, /^-n -E -u pipe-runner cat /);
+  });
+
+  it('treats a hand-back neither way can read as unchanged, never as a failure of the turn', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'codex-home-'));
+    const result = readHandBack(dir, '{"tokens":{"refresh_token":"old"}}', null, 'pipe-runner');
+    assert.equal(result.authJson, null);
+  });
+});
+
+function mktempAuthDir(content: string): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'codex-home-'));
+  writeFileSync(path.join(dir, 'auth.json'), content);
+  return dir;
+}
