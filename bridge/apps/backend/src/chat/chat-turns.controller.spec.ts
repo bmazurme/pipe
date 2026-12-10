@@ -92,6 +92,46 @@ describe('ChatTurnsController claim', () => {
     });
   });
 
+  it('puts a Codex turn back to pending when its sign-in was taken by another claim, and hands it out with the lease otherwise', async () => {
+    const claimedTurn = {
+      chat: { id: 2, model: 'codex', contextText: null },
+      message: { id: 3 },
+      history: [],
+    };
+    const chatService = {
+      claim: jest.fn().mockResolvedValue(claimedTurn),
+      returnToPending: jest.fn().mockResolvedValue(undefined),
+    };
+    const resolve = jest
+      .fn()
+      .mockResolvedValueOnce({ claudeToken: null, provider: null, codex: null })
+      .mockResolvedValueOnce({
+        claudeToken: null,
+        provider: null,
+        codex: { credentialId: 1, leaseToken: 't', authJson: '{}' },
+      });
+    const controller = controllerWith({
+      chatService,
+      workersService: {},
+      runCredentials: { resolve },
+    });
+    const busy = res();
+
+    await controller.claim({ id: 1 }, busy as never);
+    expect(chatService.returnToPending).toHaveBeenCalledWith(3);
+    expect(busy.status).toHaveBeenCalledWith(HttpStatus.NO_CONTENT);
+    expect(resolve.mock.calls[0][4]).toMatchObject({ holder: 'chat turn 3' });
+
+    const ok = res();
+
+    await controller.claim({ id: 1 }, ok as never);
+    expect(ok.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        codex: { credentialId: 1, leaseToken: 't', authJson: '{}' },
+      }),
+    );
+  });
+
   it('marks a turn of a router chat as toolless', async () => {
     const chatService = {
       claim: jest.fn().mockResolvedValue({

@@ -209,3 +209,45 @@ describe('processChatTurn with a hanging claude CLI', () => {
     }
   });
 });
+
+describe('processChatTurn on Codex', () => {
+  it('fails a Codex turn that came without a sign-in, and has nothing to release', async () => {
+    const workDir = mkdtempSync(path.join(tmpdir(), 'pipe-worker-chat-codex-'));
+    const failed: [number, string][] = [];
+    const client = {
+      fail: async (messageId: number, message: string) => void failed.push([messageId, message]),
+      releaseCodex: async () => assert.fail('nothing to release'),
+    } as unknown as ChatBridgeClient;
+
+    await processChatTurn(client, { messageId: 4, chatId: 1, model: 'codex', history: [{ role: 'user', content: 'hi' }] }, fakeConfig(workDir));
+
+    assert.equal(failed.length, 1);
+    assert.match(failed[0][1], /Нет входа Codex/);
+    rmSync(workDir, { recursive: true, force: true });
+  });
+
+  it('hands the sign-in back once when the turn fails before Codex ran (the CLI is not installed here)', async () => {
+    const workDir = mkdtempSync(path.join(tmpdir(), 'pipe-worker-chat-codex2-'));
+    const released: unknown[][] = [];
+    const failed: [number, string][] = [];
+    const originalPath = process.env.PATH;
+    process.env.PATH = '/nonexistent';
+    try {
+      const client = {
+        fail: async (messageId: number, message: string) => void failed.push([messageId, message]),
+        releaseCodex: async (...args: unknown[]) => void released.push(args),
+        reportProgress: async () => {},
+      } as unknown as ChatBridgeClient;
+      const lease = { credentialId: 2, leaseToken: 't', authJson: '{"tokens":{"access_token":"a","refresh_token":"r"}}' };
+
+      await processChatTurn(client, { messageId: 5, chatId: 1, model: 'codex', codex: lease, history: [{ role: 'user', content: 'hi' }] }, fakeConfig(workDir));
+
+      assert.equal(released.length, 1);
+      assert.equal(failed.length, 1);
+      assert.match(failed[0][1], /codex/);
+    } finally {
+      process.env.PATH = originalPath;
+      rmSync(workDir, { recursive: true, force: true });
+    }
+  });
+});

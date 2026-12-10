@@ -1,4 +1,5 @@
 import type { WorkerCapability } from './capabilities';
+import { freeCodexSql } from './codex-credentials.service';
 import { AVOID_WORKER_MS } from './infra-failure';
 import type { JobModel } from './entities/job.entity';
 import type { Worker } from './entities/worker.entity';
@@ -21,11 +22,27 @@ function versionParts(version: string): [number, number, number] | null {
   return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
 }
 
+// The first worker release that runs Codex (the CLI in its image, the lease handed back when a run ends).
+export const MIN_CODEX_WORKER_VERSION = '0.3.0';
+
+export function workerSupportsCodex(
+  version: string | null | undefined,
+): boolean {
+  return versionAtLeast(version, MIN_CODEX_WORKER_VERSION);
+}
+
 export function workerSupportsCustom(
   version: string | null | undefined,
 ): boolean {
+  return versionAtLeast(version, MIN_CUSTOM_WORKER_VERSION);
+}
+
+function versionAtLeast(
+  version: string | null | undefined,
+  minimum: string,
+): boolean {
   const have = version ? versionParts(version) : null;
-  const need = versionParts(MIN_CUSTOM_WORKER_VERSION);
+  const need = versionParts(minimum);
 
   if (!have || !need) return false;
 
@@ -50,6 +67,9 @@ export function whyWorkerCannotRun(
   }
   if (worker.models !== null && !worker.models.includes(job.model)) {
     return `Worker "${worker.name}" is not set up to run ${job.model}`;
+  }
+  if (job.model === 'codex' && !workerSupportsCodex(worker.version)) {
+    return `Worker "${worker.name}" runs an old version (${worker.version ?? 'unknown'}) that cannot run Codex — update it`;
   }
   if (job.model === 'custom') {
     if (!workerSupportsCustom(worker.version)) {
@@ -95,7 +115,7 @@ export function claimEligibilitySql(
   unavailableCapabilities: readonly string[] = [],
 ): string {
   if (!worker) {
-    return ` AND "targetWorkerId" IS NULL AND "requiredCapability" IS NULL AND model::text <> 'custom'`;
+    return ` AND "targetWorkerId" IS NULL AND "requiredCapability" IS NULL AND model::text NOT IN ('custom', 'codex')`;
   }
 
   // R4: an automatic retry stays off the worker that just failed it for a while (see AVOID_WORKER_MS); then any worker may take it.
@@ -111,6 +131,12 @@ export function claimEligibilitySql(
     ? ` AND (model::text <> 'custom' OR "providerCredentialId" IN (SELECT id FROM provider_credentials WHERE "allowedWorkerIds" IS NULL OR $5 = ANY("allowedWorkerIds")))`
     : ` AND model::text <> 'custom'`;
 
+  // A Codex job goes only to a worker that can run Codex, and only while one of the account's sign-ins is free ($4 is the account): otherwise it waits
+  // in the queue instead of being claimed and failed.
+  eligibility += workerSupportsCodex(worker.version)
+    ? ` AND (model::text <> 'codex' OR EXISTS (${freeCodexSql('$4')}))`
+    : ` AND model::text <> 'codex'`;
+
   params.push(
     (worker.capabilities ?? []).filter(
       (capability) => !unavailableCapabilities.includes(capability),
@@ -125,6 +151,22 @@ export function claimEligibilitySql(
 // pending-turn query. `params` already holds $1..$3; a worker that may take custom chats adds its id as $4. A legacy worker (null)
 // and a worker too old to know the model never get a custom chat; otherwise only those whose key allows this worker.
 export function claimCustomChatSql(
+  worker: { id: number; version: string | null } | null,
+  params: unknown[],
+): string {
+  return claimCodexChatSql(worker) + claimCustomOnlyChatSql(worker, params);
+}
+
+// A Codex chat: only a worker that can run Codex, and only while a sign-in is free ($3 is the account in the turn query).
+function claimCodexChatSql(
+  worker: { id: number; version: string | null } | null,
+): string {
+  return worker && workerSupportsCodex(worker.version)
+    ? ` AND (c.model::text <> 'codex' OR EXISTS (${freeCodexSql('$3')}))`
+    : ` AND c.model::text <> 'codex'`;
+}
+
+function claimCustomOnlyChatSql(
   worker: { id: number; version: string | null } | null,
   params: unknown[],
 ): string {

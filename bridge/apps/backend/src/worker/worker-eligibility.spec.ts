@@ -1,8 +1,10 @@
 import { JobModel } from './entities/job.entity';
 import {
+  claimCustomChatSql,
   claimEligibilitySql,
   whyWorkerCannotRun,
   workerHasCapability,
+  workerSupportsCodex,
   workerSupportsCustom,
 } from './worker-eligibility';
 
@@ -75,7 +77,7 @@ describe('claimEligibilitySql', () => {
     const params: unknown[] = [];
 
     expect(claimEligibilitySql(null, params)).toBe(
-      ` AND "targetWorkerId" IS NULL AND "requiredCapability" IS NULL AND model::text <> 'custom'`,
+      ` AND "targetWorkerId" IS NULL AND "requiredCapability" IS NULL AND model::text NOT IN ('custom', 'codex')`,
     );
     expect(params).toEqual([]);
   });
@@ -169,6 +171,65 @@ describe('custom models', () => {
     expect(old).not.toContain('allowedWorkerIds');
     expect(fresh).toContain(
       '"allowedWorkerIds" IS NULL OR $5 = ANY("allowedWorkerIds")',
+    );
+  });
+});
+
+describe('Codex', () => {
+  const worker = (over: Record<string, unknown> = {}) =>
+    ({
+      name: 'w',
+      enabled: true,
+      models: null,
+      capabilities: [],
+      version: '0.3.0',
+      ...over,
+    }) as never;
+
+  it('workerSupportsCodex needs 0.3.0 or newer', () => {
+    expect(workerSupportsCodex('0.3.0')).toBe(true);
+    expect(workerSupportsCodex('1.0.0')).toBe(true);
+    expect(workerSupportsCodex('0.2.9')).toBe(false);
+    expect(workerSupportsCodex(null)).toBe(false);
+  });
+
+  it('whyWorkerCannotRun refuses a Codex job to an old worker only', () => {
+    expect(
+      whyWorkerCannotRun(worker({ version: '0.2.0' }), {
+        model: 'codex' as never,
+      }),
+    ).toContain('cannot run Codex');
+    expect(
+      whyWorkerCannotRun(worker(), { model: 'codex' as never }),
+    ).toBeNull();
+  });
+
+  it('claimEligibilitySql: an old worker never gets a Codex job; a new one only while the account has a free sign-in', () => {
+    const old = claimEligibilitySql(
+      worker({ version: '0.2.0' }),
+      [1, 2, 3, 4, 5],
+    );
+    const fresh = claimEligibilitySql(worker(), [1, 2, 3, 4, 5]);
+
+    expect(old).toContain(`AND model::text <> 'codex'`);
+    expect(fresh).toContain(
+      `model::text <> 'codex' OR EXISTS (SELECT 1 FROM codex_credentials cc WHERE cc."userId" = $4`,
+    );
+    expect(fresh).toContain(`cc."authFailedAt" IS NULL`);
+    expect(fresh).toContain(`cc."leaseUntil" < now()`);
+  });
+
+  it('claimCustomChatSql: the same for a Codex chat ($3 is the account there)', () => {
+    expect(claimCustomChatSql(null, [1, 2, 3])).toContain(
+      `c.model::text <> 'codex'`,
+    );
+    expect(
+      claimCustomChatSql({ id: 9, version: '0.2.0' }, [1, 2, 3]),
+    ).toContain(`AND c.model::text <> 'codex'`);
+    expect(
+      claimCustomChatSql({ id: 9, version: '0.3.0' }, [1, 2, 3]),
+    ).toContain(
+      `c.model::text <> 'codex' OR EXISTS (SELECT 1 FROM codex_credentials cc WHERE cc."userId" = $3`,
     );
   });
 });

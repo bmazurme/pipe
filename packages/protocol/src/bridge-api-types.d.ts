@@ -1129,6 +1129,54 @@ export interface paths {
         patch: operations["ClaudeCredentialsController_replaceToken"];
         trace?: never;
     };
+    "/api/v1/worker/codex-credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CodexCredentialsController_list"];
+        put?: never;
+        post: operations["CodexCredentialsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/worker/codex-credentials/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["CodexCredentialsController_replace"];
+        post?: never;
+        delete: operations["CodexCredentialsController_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/worker/codex-credentials/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CodexCredentialsController_release"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/worker/provider-credentials": {
         parameters: {
             query?: never;
@@ -4073,7 +4121,7 @@ export interface components {
         ChatResponseDto: {
             id: number;
             /** @enum {string} */
-            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom";
+            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             providerCredentialId: number | null;
             title: string | null;
             contextName: string | null;
@@ -4084,14 +4132,14 @@ export interface components {
         };
         CreateChatDto: {
             /** @enum {string} */
-            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom";
+            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             providerCredentialId?: number;
             contextId?: number;
         };
         UpdateChatDto: {
             title?: string;
             /** @enum {string} */
-            model?: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom";
+            model?: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             providerCredentialId?: number;
         };
         AttachRunResultDto: {
@@ -4196,7 +4244,7 @@ export interface components {
             sourceFileId: number | null;
             resultFileId: number | null;
             /** @enum {string} */
-            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom";
+            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             claudeCredentialId: number | null;
             usedClaudeCredentialName: string | null;
             providerCredentialId: number | null;
@@ -4233,7 +4281,7 @@ export interface components {
         CreateJobDto: {
             sourceFileId: number;
             /** @enum {string} */
-            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom";
+            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             claudeCredentialId?: number;
             providerCredentialId?: number;
             targetWorkerId?: number;
@@ -4275,7 +4323,7 @@ export interface components {
             /** Format: date-time */
             notBefore?: string;
             /** @enum {string} */
-            model?: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom";
+            model?: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             claudeCredentialId?: number;
             providerCredentialId?: number;
             contextId?: number;
@@ -4318,6 +4366,34 @@ export interface components {
         };
         UpdateClaudeCredentialDto: {
             token: string;
+        };
+        CodexCredentialResponseDto: {
+            id: number;
+            name: string;
+            /** Format: date-time */
+            createdAt: string;
+            accountEmail: string | null;
+            plan: string | null;
+            /** Format: date-time */
+            leaseUntil: string | null;
+            leaseHolder: string | null;
+            /** Format: date-time */
+            lastUsedAt: string | null;
+            /** Format: date-time */
+            authFailedAt: string | null;
+            authFailedReason: string | null;
+        };
+        CreateCodexCredentialDto: {
+            name: string;
+            authJson: string;
+        };
+        ReplaceCodexCredentialDto: {
+            authJson: string;
+        };
+        ReleaseCodexLeaseDto: {
+            leaseToken: string;
+            authJson?: string;
+            failure?: string;
         };
         ProviderCredentialResponseDto: {
             id: number;
@@ -4375,7 +4451,7 @@ export interface components {
             workers: components["schemas"]["WorkerHeartbeatStatusDto"][];
         };
         WorkerResponseDto: {
-            models: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom")[] | null;
+            models: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex")[] | null;
             /** @enum {string} */
             vpnSource: "active" | "link" | "connection" | "none";
             capabilities: "fusion"[];
@@ -4414,7 +4490,7 @@ export interface components {
             createdAt: string | null;
         };
         CreateWorkerDto: {
-            models?: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom")[] | null;
+            models?: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex")[] | null;
             claudeCredentialId?: number | null;
             vpnLink?: string | null;
             /** @enum {string} */
@@ -4446,7 +4522,7 @@ export interface components {
             key: string;
         };
         WorkerConfigResponseDto: {
-            models: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom")[] | null;
+            models: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex")[] | null;
             capabilities: "fusion"[];
             id: number;
             name: string;
@@ -4466,7 +4542,7 @@ export interface components {
             };
         };
         UpdateWorkerDto: {
-            models?: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom")[] | null;
+            models?: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex")[] | null;
             claudeCredentialId?: number | null;
             vpnLink?: string | null;
             /** @enum {string} */
@@ -7155,6 +7231,115 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ClaudeCredentialResponseDto"];
                 };
+            };
+        };
+    };
+    CodexCredentialsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodexCredentialResponseDto"][];
+                };
+            };
+        };
+    };
+    CodexCredentialsController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCodexCredentialDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodexCredentialResponseDto"];
+                };
+            };
+        };
+    };
+    CodexCredentialsController_replace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceCodexCredentialDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodexCredentialResponseDto"];
+                };
+            };
+        };
+    };
+    CodexCredentialsController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CodexCredentialsController_release: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseCodexLeaseDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -91,4 +91,38 @@ describe('RunCredentialsService', () => {
       null,
     );
   });
+
+  it('leases a Codex sign-in for a codex run, named after what holds it; other models lease nothing', async () => {
+    const codex = {
+      acquire: jest.fn().mockResolvedValue({
+        credentialId: 3,
+        leaseToken: 't',
+        authJson: '{}',
+      }),
+    };
+    const withCodex = new RunCredentialsService(
+      claude as unknown as ClaudeCredentialsService,
+      providers as unknown as ProviderCredentialsService,
+      workers as unknown as WorkersService,
+      codex as never,
+    );
+
+    const run = await withCodex.resolve(
+      7,
+      3,
+      'codex',
+      {},
+      { holder: 'job 12', ttlMs: 5000 },
+    );
+
+    expect(run.codex).toEqual({
+      credentialId: 3,
+      leaseToken: 't',
+      authJson: '{}',
+    });
+    expect(codex.acquire).toHaveBeenCalledWith(7, 'job 12', 5000);
+    expect(run.claudeToken).toBeNull();
+    expect((await withCodex.resolve(7, 3, 'sonnet')).codex).toBeNull();
+    expect(codex.acquire).toHaveBeenCalledTimes(1);
+  });
 });

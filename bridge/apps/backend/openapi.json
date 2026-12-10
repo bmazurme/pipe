@@ -2370,6 +2370,153 @@
         ]
       }
     },
+    "/api/v1/worker/codex-credentials": {
+      "get": {
+        "operationId": "CodexCredentialsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CodexCredentialResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "CodexCredentials"
+        ]
+      },
+      "post": {
+        "operationId": "CodexCredentialsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCodexCredentialDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodexCredentialResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "CodexCredentials"
+        ]
+      }
+    },
+    "/api/v1/worker/codex-credentials/{id}": {
+      "put": {
+        "operationId": "CodexCredentialsController_replace",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceCodexCredentialDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodexCredentialResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "CodexCredentials"
+        ]
+      },
+      "delete": {
+        "operationId": "CodexCredentialsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "CodexCredentials"
+        ]
+      }
+    },
+    "/api/v1/worker/codex-credentials/{id}/release": {
+      "post": {
+        "operationId": "CodexCredentialsController_release",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseCodexLeaseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "CodexCredentials"
+        ]
+      }
+    },
     "/api/v1/worker/provider-credentials": {
       "get": {
         "operationId": "ProviderCredentialsController_list",
@@ -8868,7 +9015,8 @@
               "gpt",
               "deepseek",
               "qwen",
-              "custom"
+              "custom",
+              "codex"
             ],
             "type": "string"
           },
@@ -8915,7 +9063,8 @@
               "gpt",
               "deepseek",
               "qwen",
-              "custom"
+              "custom",
+              "codex"
             ]
           },
           "providerCredentialId": {
@@ -8945,7 +9094,8 @@
               "gpt",
               "deepseek",
               "qwen",
-              "custom"
+              "custom",
+              "codex"
             ]
           },
           "providerCredentialId": {
@@ -9339,7 +9489,8 @@
               "gpt",
               "deepseek",
               "qwen",
-              "custom"
+              "custom",
+              "codex"
             ],
             "type": "string"
           },
@@ -9496,7 +9647,8 @@
               "gpt",
               "deepseek",
               "qwen",
-              "custom"
+              "custom",
+              "codex"
             ]
           },
           "claudeCredentialId": {
@@ -9634,7 +9786,8 @@
               "gpt",
               "deepseek",
               "qwen",
-              "custom"
+              "custom",
+              "codex"
             ]
           },
           "claudeCredentialId": {
@@ -9796,6 +9949,113 @@
         },
         "required": [
           "token"
+        ]
+      },
+      "CodexCredentialResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "accountEmail": {
+            "type": "string",
+            "nullable": true
+          },
+          "plan": {
+            "type": "string",
+            "nullable": true
+          },
+          "leaseUntil": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "leaseHolder": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastUsedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "authFailedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "authFailedReason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "createdAt",
+          "accountEmail",
+          "plan",
+          "leaseUntil",
+          "leaseHolder",
+          "lastUsedAt",
+          "authFailedAt",
+          "authFailedReason"
+        ]
+      },
+      "CreateCodexCredentialDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "authJson": {
+            "type": "string",
+            "maxLength": 65536
+          }
+        },
+        "required": [
+          "name",
+          "authJson"
+        ]
+      },
+      "ReplaceCodexCredentialDto": {
+        "type": "object",
+        "properties": {
+          "authJson": {
+            "type": "string",
+            "maxLength": 65536
+          }
+        },
+        "required": [
+          "authJson"
+        ]
+      },
+      "ReleaseCodexLeaseDto": {
+        "type": "object",
+        "properties": {
+          "leaseToken": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "authJson": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "failure": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "leaseToken"
         ]
       },
       "ProviderCredentialResponseDto": {
@@ -10046,7 +10306,8 @@
                 "gpt",
                 "deepseek",
                 "qwen",
-                "custom"
+                "custom",
+                "codex"
               ]
             }
           },
@@ -10221,7 +10482,8 @@
                 "gpt",
                 "deepseek",
                 "qwen",
-                "custom"
+                "custom",
+                "codex"
               ]
             }
           },
@@ -10372,7 +10634,8 @@
                 "gpt",
                 "deepseek",
                 "qwen",
-                "custom"
+                "custom",
+                "codex"
               ]
             }
           },
@@ -10477,7 +10740,8 @@
                 "gpt",
                 "deepseek",
                 "qwen",
-                "custom"
+                "custom",
+                "codex"
               ]
             }
           },

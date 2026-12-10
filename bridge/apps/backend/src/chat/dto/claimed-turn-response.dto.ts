@@ -1,3 +1,4 @@
+import { ClaimedCodexDto } from '../../worker/dto/codex-credential.dto';
 import { ClaimedProviderDto } from '../../worker/dto/provider-credential-response.dto';
 import { ChatModel } from '../entities/chat.entity';
 import { ChatMessageRole } from '../entities/chat-message.entity';
@@ -26,6 +27,8 @@ export class ClaimedTurnResponseDto {
   provider: ClaimedProviderDto | null;
   // The account's first stored Claude token for a sonnet/opus turn; null when there is none (the worker then uses its own login).
   claudeToken: string | null;
+  // A Codex turn's leased ChatGPT sign-in; handed back when the turn ends.
+  codex: ClaimedCodexDto | null;
   // Text of the Context snapshotted into the chat at creation; null when none was attached.
   context: string | null;
   // Every message in the chat up to and including the user message this

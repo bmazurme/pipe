@@ -1,6 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 
 import { ClaudeCredentialsService } from './claude-credentials.service';
+import {
+  CodexCredentialsService,
+  type CodexLease,
+  TURN_LEASE_MS,
+} from './codex-credentials.service';
 import { ClaimedProviderDto } from './dto/provider-credential-response.dto';
 import { CLAUDE_JOB_MODELS, JobModel } from './entities/job.entity';
 import { ProviderCredentialsService } from './provider-credentials.service';
@@ -11,6 +16,8 @@ export interface RunCredentials {
   // The stored Claude token the run actually uses (null for a non-Claude model or when none resolved).
   claudeCredentialId: number | null;
   provider: ClaimedProviderDto | null;
+  // A Codex run's leased ChatGPT sign-in; null for any other model, or when every sign-in is busy (the caller then puts the work back in the queue).
+  codex: CodexLease | null;
 }
 
 // The one place that decides which secrets a claimed unit of work (a Worker job or a Chat turn) runs with: the
@@ -21,6 +28,7 @@ export class RunCredentialsService {
     private readonly claudeCredentials: ClaudeCredentialsService,
     private readonly providerCredentials: ProviderCredentialsService,
     private readonly workers: WorkersService,
+    @Optional() private readonly codexCredentials?: CodexCredentialsService,
   ) {}
 
   async resolve(
@@ -31,6 +39,8 @@ export class RunCredentialsService {
       claudeCredentialId?: number | null;
       providerCredentialId?: number | null;
     } = {},
+    // For a Codex run: what holds the lease («job 12») and for how long.
+    codexLease?: { holder: string; ttlMs: number },
   ): Promise<RunCredentials> {
     const resolved = CLAUDE_JOB_MODELS.includes(model as JobModel)
       ? await this.claudeCredentials.resolveForRun(
@@ -50,6 +60,14 @@ export class RunCredentialsService {
         model,
         picks.providerCredentialId ?? null,
       ),
+      codex:
+        model === JobModel.Codex && this.codexCredentials
+          ? await this.codexCredentials.acquire(
+              userId,
+              codexLease?.holder ?? 'run',
+              codexLease?.ttlMs ?? TURN_LEASE_MS,
+            )
+          : null,
     };
   }
 }

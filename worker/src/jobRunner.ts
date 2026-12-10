@@ -10,6 +10,7 @@ import { buildExitFailureMessage, describeFailure, isNetworkFailure } from './fa
 import { prepareFusionJob } from './fusion/job.js';
 import type { ClaudeReport } from './modelRunners/claudeUsage.js';
 import { ClaudeRunError, makeRunDir, runClaude, shareRunDir, type RunDeadline } from './modelRunners/claudeRunner.js';
+import { CodexRunError, runCodex, type CodexHandBack } from './modelRunners/codexRunner.js';
 import { runOpenAiCompatible } from './modelRunners/openAiCompatibleRunner.js';
 import { HEARTBEAT_INTERVAL_MS } from './heartbeat.js';
 import { changedFiles, collectResult, describeChangedFiles, writeParcelToDir } from './jobFiles.js';
@@ -94,7 +95,15 @@ export async function processJob(
   // The job's credentials must never reach bridge's logs. A secret may be split across two chunks, so between
   // timed flushes the last (longest secret - 1) characters stay in the buffer until more text (or the end) arrives.
   let providerKey: string | undefined;
-  const secrets = () => [job.claudeToken, providerKey, config.bridgeApiKey];
+  const codexSecrets = codexTokens(job.codex?.authJson);
+  const secrets = () => [job.claudeToken, providerKey, config.bridgeApiKey, ...codexSecrets];
+  // A Codex job's sign-in goes back to bridge exactly once: from the run itself, or — when the job failed before the run started — at the end.
+  let codexReleased = !job.codex;
+  const releaseCodex = async (handBack: CodexHandBack): Promise<void> => {
+    if (codexReleased || !job.codex) return;
+    codexReleased = true;
+    await client.releaseCodex(job.codex, handBack);
+  };
   const redact = (text: string) => makeRedactor(secrets())(text);
 
   const flushLog = (final = false) => {
@@ -248,7 +257,10 @@ export async function processJob(
     if (job.history?.trim()) log('Attached context: outcomes of earlier runs\n');
 
     // Fail the job up front rather than let it run with no shell and open an unchecked pull request.
-    if (provider.tool === 'claude') requireShell();
+    if (provider.tool === 'claude' || provider.tool === 'codex') requireShell();
+    if (provider.tool === 'codex' && !job.codex) {
+      throw new Error('A Codex job came without a ChatGPT sign-in from bridge — upload one on the Worker page (codex login → auth.json)');
+    }
 
     // A job is a tool-calling loop; a model that cannot call functions can only chat.
     if (provider.tool === 'openai-compatible' && provider.supportsTools === false) {
@@ -259,7 +271,7 @@ export async function processJob(
     if (job.requiredCapability === 'fusion') {
       prompt = await prepareFusionJob(prompt, {
         ctlPath: fileURLToPath(new URL('./fusion/fusionctl.js', import.meta.url)),
-        providerTool: provider.tool === 'claude' ? 'claude' : 'openai',
+        providerTool: provider.tool === 'openai-compatible' ? 'openai' : 'claude',
         log,
       });
     }
@@ -268,17 +280,31 @@ export async function processJob(
 
     // A limit chosen for this job at launch wins over the worker-wide setting.
     const timeoutSec = job.timeoutSec ?? config.jobTimeoutSec;
-    if (provider.tool === 'claude') baseTimeoutSec = timeoutSec;
+    if (provider.tool === 'claude' || provider.tool === 'codex') baseTimeoutSec = timeoutSec;
     log(`Time limit: ${timeoutSec}s${job.timeoutSec != null ? ' (set for this job)' : ''}\n`);
 
     // Where the requests to the model server go (the runner decides again from the same inputs); a key that needs the VPN fails here.
     if (provider.tool === 'openai-compatible') log(`Route to ${provider.model}: ${routeFor(provider, config.proxyUrl).reason}\n`);
 
-    log(`Running ${provider.tool === 'claude' ? `claude --model ${provider.claudeModel}` : provider.model}...\n`);
+    log(`Running ${provider.tool === 'claude' ? `claude --model ${provider.claudeModel}` : provider.tool === 'codex' ? 'codex exec (ChatGPT sign-in)' : provider.model}...\n`);
 
     const result = provider.tool === 'claude'
       ? await runClaude(jobDir, prompt, provider.claudeModel, log, config.proxyUrl, job.claudeToken, timeoutSec * 1000, undefined, cancel.signal, undefined, [], deadline)
-      : await runOpenAiCompatible(jobDir, prompt, provider, log, config.proxyUrl, timeoutSec * 1000, cancel.signal);
+      : provider.tool === 'codex'
+        ? await runCodex({
+            cwd: jobDir,
+            prompt,
+            lease: job.codex!,
+            scratchDir: config.workDir,
+            sandbox: 'danger-full-access',
+            onOutput: log,
+            proxyUrl: config.proxyUrl,
+            timeoutMs: timeoutSec * 1000,
+            signal: cancel.signal,
+            deadline,
+            release: releaseCodex,
+          })
+        : await runOpenAiCompatible(jobDir, prompt, provider, log, config.proxyUrl, timeoutSec * 1000, cancel.signal);
 
     // Plan limits and cost, reported before the final status (a job can no longer be touched once it is done).
     if ('report' in result && result.report) await client.reportClaudeUsage(job.id, result.report);
@@ -356,7 +382,7 @@ export async function processJob(
         jlog.error({ err: statusError }, 'could not confirm the stop to bridge');
       }
     } else {
-      if (error instanceof ClaudeRunError && /timed out/.test(error.message) && jobDir && downloadedParcel) {
+      if ((error instanceof ClaudeRunError || error instanceof CodexRunError) && /timed out/.test(error.message) && jobDir && downloadedParcel) {
         // Best-effort: names of what changed, and those files kept as a partial result; never fails the report.
         try {
           const base = downloadedParcel;
@@ -386,6 +412,8 @@ export async function processJob(
       }
     }
   } finally {
+    // The job ended before its Codex run did anything with the sign-in: hand it back unchanged, so it is not busy until the lease lapses.
+    await releaseCodex({ authJson: null, failure: null });
     clearInterval(flushInterval);
     clearInterval(cancelPoll);
 
@@ -414,5 +442,16 @@ export async function processJob(
         jlog.warn({ err, jobDir }, 'could not remove job dir');
       }
     }
+  }
+}
+
+// The secrets inside a Codex sign-in (its tokens), so none of them can reach bridge's job log.
+export function codexTokens(authJson: string | null | undefined): string[] {
+  if (!authJson) return [];
+  try {
+    const tokens = (JSON.parse(authJson) as { tokens?: Record<string, unknown> }).tokens ?? {};
+    return ['access_token', 'refresh_token', 'id_token'].map((key) => tokens[key]).filter((value): value is string => typeof value === 'string' && value.length >= 8);
+  } catch {
+    return [];
   }
 }

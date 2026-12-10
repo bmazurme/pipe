@@ -15,6 +15,8 @@ export enum ChatModel {
   Qwen = 'qwen',
   // Any other OpenAI-compatible server: the stored key the chat points at (providerCredentialId) says which.
   Custom = 'custom',
+  // OpenAI's Codex CLI on the owner's ChatGPT plan (see JobModel.Codex).
+  Codex = 'codex',
 }
 
 @Entity({ name: 'chats' })

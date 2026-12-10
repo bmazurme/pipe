@@ -76,3 +76,30 @@ export async function reportClaudeUsage(
     // Deliberately ignored — see above.
   }
 }
+
+// Hands a leased Codex sign-in back to bridge when a run ends (see modelRunners/codexRunner.ts). Never throws: a release that does not arrive only
+// keeps the sign-in busy until its lease lapses. Retried once — a lost release costs hours of a busy sign-in.
+export async function releaseCodexLease(
+  apiUrl: string,
+  apiKey: string,
+  lease: { credentialId: number; leaseToken: string },
+  handBack: { authJson: string | null; failure: string | null },
+): Promise<void> {
+  const body = JSON.stringify({
+    leaseToken: lease.leaseToken,
+    ...(handBack.authJson ? { authJson: handBack.authJson } : {}),
+    ...(handBack.failure ? { failure: handBack.failure.slice(0, 2000) } : {}),
+  });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await bridgeFetch(
+        `${apiUrl}/api/v1/worker/codex-credentials/${lease.credentialId}/release`,
+        { method: 'POST', headers: bearer(apiKey, true), body },
+        { expectOk: 'Releasing the Codex sign-in' },
+      );
+      return;
+    } catch {
+      // Tried again once, then left to lapse.
+    }
+  }
+}

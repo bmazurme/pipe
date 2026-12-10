@@ -1,4 +1,5 @@
-import { bearer, bridgeFetch, readOptionalJson, reportClaudeUsage } from './bridgeHttp.js';
+import { bearer, bridgeFetch, readOptionalJson, releaseCodexLease, reportClaudeUsage } from './bridgeHttp.js';
+import type { CodexLease } from './modelRunners/codexRunner.js';
 import type { ClaudeReport } from './modelRunners/claudeUsage.js';
 import type { ProviderOverride } from './providers.js';
 
@@ -22,7 +23,9 @@ export interface ChatHistoryEntry {
 export interface ClaimedChatTurn {
   messageId: number;
   chatId: number;
-  model: 'sonnet' | 'opus' | 'haiku' | 'gpt' | 'deepseek' | 'qwen' | 'custom';
+  model: 'sonnet' | 'opus' | 'haiku' | 'gpt' | 'deepseek' | 'qwen' | 'custom' | 'codex';
+  // A Codex turn's ChatGPT sign-in, leased to this turn only; handed back when it ends.
+  codex?: CodexLease | null;
   // The account's Claude token for a sonnet/opus turn (null/absent: this process's own login).
   claudeToken?: string | null;
   context?: string | null;
@@ -66,6 +69,11 @@ export class ChatBridgeClient {
     );
 
     return Buffer.from(await response.arrayBuffer());
+  }
+
+  // Hands a Codex turn's leased sign-in back (possibly refreshed by the CLI); never throws.
+  releaseCodex(lease: CodexLease, handBack: { authJson: string | null; failure: string | null }): Promise<void> {
+    return releaseCodexLease(this.apiUrl, this.apiKey, lease, handBack);
   }
 
   // The plan limits the claude CLI reported for this turn; never throws.

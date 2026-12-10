@@ -657,7 +657,10 @@ describe('HabrService', () => {
     it('/habr_off and /habr_on switch it, /habr_now sends at once', async () => {
       const { commands, settingsRepo, sent } = make({
         settings: base,
-        articles: [article(1)],
+        // /habr_now reads the real clock: the article must be young by it, not by the fixed test morning.
+        articles: [
+          article(1, { publishedAt: new Date(Date.now() - 3_600_000) }),
+        ],
       });
 
       jest.spyOn(global, 'fetch').mockResolvedValue(new Response('<rss/>'));
