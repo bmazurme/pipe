@@ -1,7 +1,14 @@
 import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, LessThan, Not, Repository } from 'typeorm';
+import {
+  In,
+  IsNull,
+  LessThan,
+  MoreThanOrEqual,
+  Not,
+  Repository,
+} from 'typeorm';
 
 import { LeaderOnly } from '../leader/leader-only.decorator';
 import {
@@ -43,6 +50,13 @@ const TASTE_ROWS = 300;
 // The morning digest is for the morning: a bridge that was down all day does not send it at midnight.
 const DIGEST_LATEST_HOUR = 21;
 const USER_AGENT = 'ntlstl-bridge-habr-digest/1 (personal reading list)';
+// A feed is ~40 items, normally well under 1 MB; anything far bigger is not a feed, and is not read into memory.
+const MAX_FEED_BYTES = 4 * 1024 * 1024;
+// Redirects are followed by hand and only within Habr: a feed URL must never lead the backend to another host (its LAN, the metadata service…).
+const MAX_REDIRECTS = 3;
+const FEED_HOSTS = new Set(['habr.com', 'www.habr.com']);
+// A chat id for /habr_chat: a numeric id (groups are negative) or a public @username.
+const CHAT_ID_RE = /^(-?\d{1,20}|@[A-Za-z][A-Za-z0-9_]{3,31})$/;
 const SETTINGS_ID = 1;
 
 export interface Feed {
@@ -53,6 +67,43 @@ export interface Feed {
 
 export type DigestOutcome = 'sent' | 'empty' | 'failed' | 'off' | 'busy';
 
+function utc(date: Date): string {
+  return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+}
+
+/** The body as text, refusing one longer than `max` bytes (checked on the header and while reading, so a lying header does not help). */
+export async function readCapped(
+  response: Response,
+  max: number,
+): Promise<string> {
+  const declared = Number(response.headers.get('content-length'));
+
+  if (Number.isFinite(declared) && declared > max) {
+    await response.body?.cancel();
+    throw new Error(`feed too large: ${declared} bytes`);
+  }
+
+  if (!response.body) return '';
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+
+  for (;;) {
+    const { done, value } = await reader.read();
+
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      throw new Error(`feed too large: over ${max} bytes`);
+    }
+    chunks.push(value);
+  }
+
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 // The Habr digest: reads the feeds of the chosen hubs (and the daily top) every half hour, keeps what it has not shown yet, and once a morning picks the best
 // few for the owner's topics and sends them to the bound Telegram chat. Pool: each feed is its own source — one that does not answer is skipped and
 // the others still feed the digest; if Habr as a whole is out, the digest of the day is simply smaller or empty and /habr says since when. Only the
@@ -62,8 +113,8 @@ export class HabrService implements OnModuleInit {
   private readonly logger = new Logger(HabrService.name);
   private fetching = false;
   private sending = false;
-  // In memory, like DriftService's: a restart may repeat the «Habr is not readable» message once, never more than once a day.
-  private unreadableTold: string | null = null;
+  // In memory, like DriftService's: a restart may repeat a message once; otherwise each kind (`send:<date>`, `empty:<date>`) is told once a day.
+  private told = new Set<string>();
   private sourceErrors: Record<string, string> = {};
 
   constructor(
@@ -80,6 +131,8 @@ export class HabrService implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
+    this.callbacks?.register('habr', (rest) => this.feedbackCallback(rest));
+
     const reg = this.commands;
 
     if (!reg) return;
@@ -93,7 +146,6 @@ export class HabrService implements OnModuleInit {
     reg.register('/habr_off', () => this.enabledCommand(false));
     reg.register('/habr_llm', (args) => this.llmCommand(args));
     reg.register('/habr_taste', (args) => this.tasteCommand(args));
-    this.callbacks?.register('habr', (rest) => this.feedbackCallback(rest));
   }
 
   async settings(): Promise<HabrSettings> {
@@ -142,18 +194,41 @@ export class HabrService implements OnModuleInit {
   }
 
   private async fetchFeed(feed: Feed): Promise<HabrItem[]> {
-    const response = await fetch(feed.url, {
-      headers: {
-        'User-Agent': USER_AGENT,
-        Accept: 'application/rss+xml, text/xml',
-      },
-      signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
-      redirect: 'follow',
-    });
+    const signal = AbortSignal.timeout(FEED_TIMEOUT_MS);
+    let url = new URL(feed.url);
 
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    for (let hop = 0; ; hop += 1) {
+      if (url.protocol !== 'https:' || !FEED_HOSTS.has(url.hostname)) {
+        throw new Error(`not a Habr address: ${url.host}`);
+      }
 
-    return parseHabrRss(await response.text());
+      const response = await fetch(url, {
+        headers: {
+          'User-Agent': USER_AGENT,
+          Accept: 'application/rss+xml, text/xml',
+        },
+        signal,
+        redirect: 'manual',
+      });
+
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location');
+
+        await response.body?.cancel();
+        if (!location || hop >= MAX_REDIRECTS) {
+          throw new Error(`HTTP ${response.status}: too many redirects`);
+        }
+        url = new URL(location, url);
+        continue;
+      }
+
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error(`HTTP ${response.status}`);
+      }
+
+      return parseHabrRss(await readCapped(response, MAX_FEED_BYTES));
+    }
   }
 
   @Interval(FETCH_EVERY_MS)
@@ -354,12 +429,13 @@ export class HabrService implements OnModuleInit {
     taste?: Taste,
   ): Promise<Scored[]> {
     const since = new Date(now.getTime() - MAX_AGE_HOURS * 3_600_000);
-    const rows = await this.articles.find({ where: { status: 'new' } });
+    // Only what is still young enough: older «new» rows wait for the cleanup and are not read every morning.
+    const rows = await this.articles.find({
+      where: { status: 'new', publishedAt: MoreThanOrEqual(since) },
+    });
     const scored: Scored[] = [];
 
     for (const row of rows) {
-      if (row.publishedAt < since) continue;
-
       const entry = scoreCandidate(
         {
           item: {
@@ -553,7 +629,9 @@ export class HabrService implements OnModuleInit {
       const { date } = this.localParts(now, settings.timezone);
 
       if (picked.length === 0) {
-        if (!force) {
+        // Nothing to send because Habr is not readable right now: the day stays open, the next tick reads again (until the evening cut-off).
+        // Nothing to send although every feed was read: the day is closed — there is simply nothing for the owner today.
+        if (!force && Object.keys(this.sourceErrors).length === 0) {
           settings.lastDigestDate = date;
           await this.settingsRepo.save(settings);
         }
@@ -608,15 +686,26 @@ export class HabrService implements OnModuleInit {
     }
   }
 
+  /** true the first time a key is seen; keys of earlier days are forgotten so the set stays small. */
+  private tellOnce(key: string): boolean {
+    if (this.told.has(key)) return false;
+
+    const day = key.slice(key.indexOf(':') + 1);
+
+    for (const old of this.told) {
+      if (!old.endsWith(day)) this.told.delete(old);
+    }
+    this.told.add(key);
+
+    return true;
+  }
+
   // Visible failures: the owner hears about a digest that cannot be sent, and about Habr not being readable, once a day each.
   private async tellFailureOnce(now: Date): Promise<void> {
     const settings = await this.settings();
     const { date } = this.localParts(now, settings.timezone);
-    const key = `send:${date}`;
+    if (!this.tellOnce(`send:${date}`)) return;
 
-    if (this.unreadableTold === key) return;
-
-    this.unreadableTold = key;
     await this.notifier.send(
       `Подборка Хабра не отправляется: ${settings.lastError ?? 'неизвестная причина'}. Повторю через 5 минут; чат: /habr_chat`,
     );
@@ -625,12 +714,10 @@ export class HabrService implements OnModuleInit {
   private async tellUnreadableOnce(now: Date): Promise<void> {
     const settings = await this.settings();
     const { date } = this.localParts(now, settings.timezone);
-    const key = `empty:${date}`;
     const failing = Object.keys(this.sourceErrors).length;
 
-    if (failing === 0 || this.unreadableTold === key) return;
+    if (failing === 0 || !this.tellOnce(`empty:${date}`)) return;
 
-    this.unreadableTold = key;
     await this.notifier.send(
       `Подборка Хабра пуста: не читаются ленты (${failing}): ${Object.entries(
         this.sourceErrors,
@@ -650,20 +737,23 @@ export class HabrService implements OnModuleInit {
       ? `${settings.chatTitle ?? settings.chatId}`
       : 'не привязан (подборка идёт в этот чат)';
     const failing = Object.keys(this.sourceErrors);
-    const taste = await this.taste();
+    const [likes, dislikes] = await Promise.all([
+      this.articles.count({ where: { feedback: 1 } }),
+      this.articles.count({ where: { feedback: -1 } }),
+    ]);
     const lines = [
       `📰 Хабр: ${settings.enabled ? 'включён' : 'выключен'}`,
       `Чат подборки: ${chat}`,
       `Утром в ${String(settings.digestHour).padStart(2, '0')}:00 (${settings.timezone}), ${settings.digestSize} статей`,
       `Темы: ${settings.topics.map((topic) => topic.label).join(', ')}`,
       `Исключено: ${settings.stopWords.join(', ')}`,
-      `Прочитано лент: последний раз ${settings.lastFetchAt ? settings.lastFetchAt.toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'ещё не читал'}; ждут отбора: ${waiting}`,
+      `Прочитано лент: последний раз ${settings.lastFetchAt ? utc(settings.lastFetchAt) : 'ещё не читал'}; ждут отбора: ${waiting}`,
       `Оценка моделью: ${settings.llmEnabled ? `вкл, модели по порядку: ${settings.llmModels.join(' → ')}` : 'выкл (по темам)'}`,
       ...(settings.llmEnabled && settings.llmStatus
         ? [`Последняя оценка: ${settings.llmStatus}`]
         : []),
-      `Отметки под подборками: 👍 ${taste.likes} · 👎 ${taste.dislikes}${taste.likes + taste.dislikes > 0 ? ' (/habr_taste)' : ''}`,
-      `Последняя подборка: ${settings.lastDigestAt ? settings.lastDigestAt.toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'ещё не было'}`,
+      `Отметки под подборками: 👍 ${likes} · 👎 ${dislikes}${likes + dislikes > 0 ? ' (/habr_taste)' : ''}`,
+      `Последняя подборка: ${settings.lastDigestAt ? utc(settings.lastDigestAt) : 'ещё не было'}`,
     ];
 
     if (failing.length > 0)
@@ -715,6 +805,10 @@ export class HabrService implements OnModuleInit {
     }
 
     if (arg) {
+      if (!CHAT_ID_RE.test(arg)) {
+        return `«${arg.slice(0, 40)}» не похоже на id чата. Нужно число (у групп — с минусом, например /habr_chat -5551409437) или @имя канала.`;
+      }
+
       const known = (await this.chats?.list())?.find(
         (chat) => chat.chatId === arg,
       );

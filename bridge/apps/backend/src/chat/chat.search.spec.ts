@@ -1,5 +1,6 @@
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Test } from '@nestjs/testing';
+import { IsNull } from 'typeorm';
 
 import { ContextService } from '../context/context.service';
 import { ProviderCredentialsService } from '../worker/provider-credentials.service';
@@ -49,7 +50,7 @@ describe('ChatService.findAllByUser search', () => {
     await service.findAllByUser(7);
 
     expect(find).toHaveBeenCalledWith({
-      where: { userId: 7 },
+      where: { userId: 7, purpose: IsNull() },
       select: expect.not.arrayContaining(['contextText']),
       order: { updatedAt: 'DESC' },
     });
@@ -71,6 +72,7 @@ describe('ChatService.findAllByUser search', () => {
     expect(sql).toContain('EXISTS');
     expect(sql).toContain('m.content ILIKE :pattern');
     expect(params.pattern).toBe('%foo%');
+    expect(builder.andWhere).toHaveBeenCalledWith('chat.purpose IS NULL');
     expect(builder.orderBy).toHaveBeenCalledWith('chat.updatedAt', 'DESC');
   });
 
