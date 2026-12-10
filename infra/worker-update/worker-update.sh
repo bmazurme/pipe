@@ -80,10 +80,13 @@ running_digests() {
   image_id="$(docker inspect -f '{{.Image}}' "$1")"
   docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$image_id" 2>/dev/null | sed -n "s|^$IMAGE_REPO@||p"
 }
-# idle = nothing in the container but the worker process itself and its tunnel; anything else is a job or a chat turn
+# idle = nothing in the container but the worker process itself and its tunnel; anything else is a job or a chat turn. `docker top` needs a PID column
+# (`-eo args` alone is refused: «Couldn't find PID field in ps output»), and when it does not answer at all the worker counts as BUSY — never restart what cannot be seen.
 busy() {
-  local extra
-  extra="$(docker top "$1" -eo args 2>/dev/null | tail -n +2 | grep -vE '^[[:space:]]*(node dist/index\.js|xray run )' | grep -c . || true)"
+  local procs extra
+  procs="$(docker top "$1" -eo pid,args 2>/dev/null)" || return 0
+  [ -n "$procs" ] || return 0
+  extra="$(printf '%s\n' "$procs" | tail -n +2 | awk '{ $1 = ""; sub(/^[[:space:]]+/, ""); print }' | grep -vE '^(node dist/index\.js|xray run )' | grep -c . || true)"
   [ "${extra:-0}" -gt 0 ]
 }
 

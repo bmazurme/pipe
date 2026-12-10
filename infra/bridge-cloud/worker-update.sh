@@ -60,10 +60,13 @@ verify_signature() { # digest; prints why on failure
   out="$(timeout 90 cosign verify --certificate-identity "$SIGN_IDENTITY" --certificate-oidc-issuer "$SIGN_ISSUER" "ghcr.io/$OWNER/$IMAGE_NAME@$1" 2>&1 >/dev/null)" \
     || { echo "$(printf '%s' "$out" | awk 'NF {last=$0} END {print substr(last, 1, 160)}')"; return 1; }
 }
-# idle = nothing in the container but the worker process itself and its tunnel; anything else is a job or a chat turn
+# idle = nothing in the container but the worker process itself and its tunnel; anything else is a job or a chat turn. `docker top` needs a PID column
+# (`-eo args` alone is refused: «Couldn't find PID field in ps output»), and when it does not answer at all the worker counts as BUSY — never restart what cannot be seen.
 busy() {
-  local extra
-  extra="$(docker top "$NAME" -eo args 2>/dev/null | tail -n +2 | grep -vE '^[[:space:]]*(node dist/index\.js|xray run )' | grep -c . || true)"
+  local procs extra
+  procs="$(docker top "$NAME" -eo pid,args 2>/dev/null)" || return 0
+  [ -n "$procs" ] || return 0
+  extra="$(printf '%s\n' "$procs" | tail -n +2 | awk '{ $1 = ""; sub(/^[[:space:]]+/, ""); print }' | grep -vE '^(node dist/index\.js|xray run )' | grep -c . || true)"
   [ "${extra:-0}" -gt 0 ]
 }
 # start <image ref by digest>: the same `start` an owner would run, so the container is exactly the one worker-vm.sh describes (hardening, limits, volumes)

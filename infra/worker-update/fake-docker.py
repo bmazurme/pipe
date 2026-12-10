@@ -65,8 +65,12 @@ elif cmd == "image":
         i = imgs[argv[2]]
         print(json.dumps([{"Config": {"Env": i["env"], "Entrypoint": i.get("entrypoint"), "Cmd": i.get("cmd"), "User": ""}}]))
 elif cmd == "top":
-    print("COMMAND")
-    for line in cs[argv[1]].get("top", ["node dist/index.js"]): print(line)
+    # like the real one: the ps options must include a PID column
+    fields = argv[argv.index("-eo") + 1].split(",") if "-eo" in argv else ["pid"]
+    if os.environ.get("FAKE_TOP_FAIL") or "pid" not in fields:
+        sys.stderr.write("Error response from daemon: Couldn't find PID field in ps output\n"); sys.exit(1)
+    print("PID                 COMMAND")
+    for n, line in enumerate(cs[argv[1]].get("top", ["node dist/index.js"])): print("%-19d %s" % (900 + n, line))
 elif cmd == "pull":
     ref = argv[-1]
     if os.environ.get("FAKE_PULL_FAIL"): sys.stderr.write("pull access denied\n"); sys.exit(1)
