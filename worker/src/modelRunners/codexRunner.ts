@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -76,14 +77,46 @@ export function prepareCodexHome(parent: string, authJson: string, runAs: string
   return home;
 }
 
-/** What to hand back: the file as the CLI left it when it differs from what it was given. */
-export function readHandBack(codexHome: string, given: string, failure: string | null): CodexHandBack {
-  let after: string | null = null;
-  try {
-    after = readFileSync(path.join(codexHome, 'auth.json'), 'utf8');
-  } catch {
-    after = null;
+// Codex writes its own state inside CODEX_HOME (sessions, logs, a sqlite cache…) AS runAsUser, with its own permissions — some of it locked to that
+// user alone (no group access), unlike the parcel files jobRunner shares with `shareRunDir`. The worker's own uid cannot always read or delete what
+// Codex left there, so the removal runs as the SAME user that wrote it (mirrors jobSignal.ts's reasoning for killing it: the way in is the way it
+// was made). Falls back to the worker's own rmSync when there is no isolation, or when the helper itself cannot be spawned; never throws — a leftover
+// scratch directory is a disk-space nit, not a reason to fail a turn or a job that already finished.
+export function removeCodexHome(dir: string, runAs: string | undefined): void {
+  if (runAs) {
+    const cmd = asUser(runAs, ['rm', '-rf', dir]);
+    const result = spawnSync(cmd.command, cmd.args, { stdio: 'ignore', timeout: 10_000 });
+
+    if (!result.error && result.status === 0) return;
   }
+
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch {
+    // Best-effort, as documented above.
+  }
+}
+
+// Codex writes auth.json back with mode 0600 WHENEVER it refreshes the token (`codex-rs/login/src/auth/storage_commit.rs`: `options.mode(0o600)`), as
+// `runAs`, not the worker's own uid — the plain read below then gets EACCES (owner-only, and the owner is the job user), and a refreshed sign-in
+// would silently look «unchanged» without the fallback. Best-effort either way: a hand-back that cannot be read is treated as unchanged, not an error.
+function readAuthJson(file: string, runAs: string | undefined): string | null {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    if (!runAs) return null;
+  }
+
+  const cmd = asUser(runAs!, ['cat', file]);
+  const result = spawnSync(cmd.command, cmd.args, { timeout: 10_000 });
+
+  return !result.error && result.status === 0 ? result.stdout.toString('utf8') : null;
+}
+
+/** What to hand back: the file as the CLI left it when it differs from what it was given. */
+export function readHandBack(codexHome: string, given: string, failure: string | null, runAs: string | undefined): CodexHandBack {
+  const after = readAuthJson(path.join(codexHome, 'auth.json'), runAs);
+
   return { authJson: after !== null && after.trim() !== given.trim() ? after : null, failure };
 }
 
@@ -231,8 +264,8 @@ export async function runCodex(options: CodexRunOptions): Promise<CodexRunResult
     }
     throw error;
   } finally {
-    const handBack = readHandBack(codexHome, options.lease.authJson, failure);
-    rmSync(codexHome, { recursive: true, force: true });
+    const handBack = readHandBack(codexHome, options.lease.authJson, failure, runAsUser);
+    removeCodexHome(codexHome, runAsUser);
     await options.release(handBack).catch(() => undefined);
   }
 }
