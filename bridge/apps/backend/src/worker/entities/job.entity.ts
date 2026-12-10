@@ -17,6 +17,8 @@ export enum JobModel {
   Qwen = 'qwen',
   // Any other OpenAI-compatible server, described by the stored key the job names (provider_credentials, provider 'custom').
   Custom = 'custom',
+  // OpenAI's Codex CLI on the owner's ChatGPT plan (a leased sign-in from codex_credentials), not an API key.
+  Codex = 'codex',
 }
 
 // The models that run through the `claude` CLI, and so use a stored Claude token and report plan limits.

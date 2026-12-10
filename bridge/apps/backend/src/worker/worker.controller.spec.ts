@@ -152,6 +152,19 @@ describe('WorkerController', () => {
       expect(credentials.resolveForRun).toHaveBeenCalledWith(7, null, null);
     });
 
+    it('puts a Codex job back in the queue when no ChatGPT sign-in is free (another claim took it): nothing is handed out', async () => {
+      (workerService as Record<string, jest.Mock>).returnToQueue = jest
+        .fn()
+        .mockResolvedValue(undefined);
+      const res = await claim(job('codex', null));
+
+      expect(
+        (workerService as Record<string, jest.Mock>).returnToQueue,
+      ).toHaveBeenCalledWith(5, 7);
+      expect(res.status).toHaveBeenCalledWith(204);
+      expect(res.json).not.toHaveBeenCalled();
+    });
+
     it('gives no Claude token to a gpt/deepseek/qwen job', async () => {
       const res = await claim(job('gpt', null));
 

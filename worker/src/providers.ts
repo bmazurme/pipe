@@ -1,12 +1,14 @@
 import type { RouteMode } from './routing.js';
 
-export type JobModel = 'sonnet' | 'opus' | 'haiku' | 'gpt' | 'deepseek' | 'qwen' | 'custom';
+export type JobModel = 'sonnet' | 'opus' | 'haiku' | 'gpt' | 'deepseek' | 'qwen' | 'custom' | 'codex';
 
 // The models that run through the `claude` CLI (the others go through an OpenAI-compatible provider).
 export type ClaudeModel = 'sonnet' | 'opus' | 'haiku';
 
 export type ProviderConfig =
   | { tool: 'claude'; claudeModel: ClaudeModel }
+  // OpenAI's Codex CLI on the owner's ChatGPT plan: no key here — the leased sign-in comes with the claimed work (modelRunners/codexRunner.ts).
+  | { tool: 'codex' }
   | OpenAiCompatibleConfig;
 
 export interface OpenAiCompatibleDefaults {
@@ -179,6 +181,7 @@ export function resolveProvider(
   if (model === 'sonnet' || model === 'opus' || model === 'haiku') {
     return { tool: 'claude', claudeModel: model };
   }
+  if (model === 'codex') return { tool: 'codex' };
 
   return resolveOpenAiCompatibleConfig(model, env, override);
 }

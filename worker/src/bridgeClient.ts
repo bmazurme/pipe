@@ -4,9 +4,11 @@ import {
   bearer,
   bridgeFetch,
   readOptionalJson,
+  releaseCodexLease,
   reportClaudeUsage,
 } from "./bridgeHttp.js";
 import type { ClaudeReport } from "./modelRunners/claudeUsage.js";
+import type { CodexLease } from "./modelRunners/codexRunner.js";
 import type { ProviderOverride } from "./providers.js";
 
 const UPLOAD_RETRY_DELAYS_MS = [2000, 5000];
@@ -19,7 +21,7 @@ export interface RemoteJob {
   id: number;
   sourceFileId: number;
   resultFileId: number | null;
-  model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom";
+  model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
   // Resolved by bridge from the job's chosen named credential (see bridge's
   // ClaudeCredentialsService) — only ever present for sonnet/opus/haiku, and only
   // when one was picked. Absent/null means fall back to this process's own
@@ -29,6 +31,8 @@ export interface RemoteJob {
   // The API key (and endpoint / model / route / auth scheme …) for a gpt/deepseek/qwen/custom job, from the account's stored keys. Null/absent:
   // fall back to this process's own environment, as before stored keys existed.
   provider?: ProviderOverride | null;
+  // A Codex job's ChatGPT sign-in, leased to this run only; handed back when the run ends (codexRunner.ts).
+  codex?: CodexLease | null;
   // Background text the owner attached at launch (bridge's Context module), or
   // null/absent for a job with none — the default.
   context?: string | null;
@@ -105,6 +109,11 @@ export class WorkerBridgeClient {
   // only other thing that records one, and the main loop doesn't poll then).
   async heartbeat(workerName: string): Promise<void> {
     await this.post("/heartbeat", "Heartbeat", { workerName });
+  }
+
+  // Hands a Codex job's leased sign-in back (possibly refreshed by the CLI); never throws.
+  releaseCodex(lease: CodexLease, handBack: { authJson: string | null; failure: string | null }): Promise<void> {
+    return releaseCodexLease(this.apiUrl, this.apiKey, lease, handBack);
   }
 
   // What the claude CLI reported for this job (plan limits, tokens, cost); never throws.

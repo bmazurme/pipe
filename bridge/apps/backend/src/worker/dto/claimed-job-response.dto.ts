@@ -1,5 +1,6 @@
 import { Job } from '../entities/job.entity';
 import { JobResponseDto } from './job-response.dto';
+import { ClaimedCodexDto } from './codex-credential.dto';
 import { ClaimedProviderDto } from './provider-credential-response.dto';
 
 // Used only by WorkerController.claim — the one route that hands the
@@ -12,6 +13,8 @@ export class ClaimedJobResponseDto extends JobResponseDto {
   // The API key (and optional endpoint/model) for a gpt/deepseek/qwen job, resolved from the account's stored keys;
   // null when there is none (the worker then falls back to its own environment, as before).
   provider: ClaimedProviderDto | null;
+  // A Codex job's leased ChatGPT sign-in; the worker hands it back (CodexCredentialsController.release) when the run ends.
+  codex: ClaimedCodexDto | null;
   context: string | null;
   history: string | null;
   // Public key (PEM) to encrypt the result parcel with before uploading it, or null.
@@ -21,11 +24,13 @@ export class ClaimedJobResponseDto extends JobResponseDto {
     job: Job,
     claudeToken: string | null,
     provider: ClaimedProviderDto | null = null,
+    codex: ClaimedCodexDto | null = null,
   ): ClaimedJobResponseDto {
     return {
       ...JobResponseDto.fromEntity(job),
       claudeToken,
       provider,
+      codex,
       context: job.contextText ?? null,
       history: job.historyText ?? null,
       resultPublicKey: job.resultPublicKey ?? null,

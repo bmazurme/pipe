@@ -82,6 +82,9 @@ export interface ClaudeCredential {
   usage7d?: RecentClaudeUsage | null;
 }
 
+/** A ChatGPT sign-in Codex runs on (never the sign-in itself): who it is, whether a run holds it now, and whether it still works. */
+export type CodexCredential = Schemas['CodexCredentialResponseDto'];
+
 export type ProviderModel = 'gpt' | 'deepseek' | 'qwen' | 'custom';
 
 /** How a request to a custom model's server travels: auto = a private address direct, a public one through the worker's VPN when it has one. */
@@ -420,6 +423,27 @@ const workerApiEndpoints = workerApi.injectEndpoints({
         return message ?? 'Не удалось заменить токен';
       },
     }),
+    listCodexCredentials: builder.query<CodexCredential[], void>({
+      query: () => 'worker/codex-credentials',
+      providesTags: ['CodexCredential'],
+    }),
+    createCodexCredential: builder.mutation<CodexCredential, { name: string; authJson: string }>({
+      query: (body) => ({ url: 'worker/codex-credentials', method: 'POST', body }),
+      invalidatesTags: ['CodexCredential'],
+      transformErrorResponse: (response) =>
+        (response.data as { message?: string } | undefined)?.message ?? 'Не удалось сохранить вход Codex',
+    }),
+    // A new sign-in into the same entry (after the old one stopped working).
+    replaceCodexCredential: builder.mutation<CodexCredential, { id: number; authJson: string }>({
+      query: ({ id, authJson }) => ({ url: `worker/codex-credentials/${id}`, method: 'PUT', body: { authJson } }),
+      invalidatesTags: ['CodexCredential'],
+      transformErrorResponse: (response) =>
+        (response.data as { message?: string } | undefined)?.message ?? 'Не удалось заменить вход Codex',
+    }),
+    deleteCodexCredential: builder.mutation<void, number>({
+      query: (id) => ({ url: `worker/codex-credentials/${id}`, method: 'DELETE' }),
+      invalidatesTags: ['CodexCredential'],
+    }),
     deleteClaudeCredential: builder.mutation<void, number>({
       query: (id) => ({ url: `worker/claude-credentials/${id}`, method: 'DELETE' }),
       invalidatesTags: ['ClaudeCredential'],
@@ -576,6 +600,10 @@ export const {
   useCreateClaudeCredentialMutation,
   useUpdateClaudeCredentialMutation,
   useDeleteClaudeCredentialMutation,
+  useListCodexCredentialsQuery,
+  useCreateCodexCredentialMutation,
+  useReplaceCodexCredentialMutation,
+  useDeleteCodexCredentialMutation,
   useListWorkersQuery,
   useCreateWorkerMutation,
   useUpdateWorkerMutation,

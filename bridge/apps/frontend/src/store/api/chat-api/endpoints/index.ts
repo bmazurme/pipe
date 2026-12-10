@@ -1,7 +1,7 @@
 import chatApi from '..';
 import { deltaSince } from '../../incrementalSince';
 
-export type ChatModelId = 'sonnet' | 'opus' | 'haiku' | 'gpt' | 'deepseek' | 'qwen' | 'custom';
+export type ChatModelId = 'sonnet' | 'opus' | 'haiku' | 'gpt' | 'deepseek' | 'qwen' | 'custom' | 'codex';
 
 export interface ChatMeta {
   id: number;

@@ -35,6 +35,7 @@ import {
 } from '../storage/entities/stored-file.entity';
 import { isWorkerCapability } from './capabilities';
 import { MAX_JOB_LOG_CHARS, jobLogTruncationMarker } from './worker.limits';
+import { CodexCredentialsService } from './codex-credentials.service';
 import { ClaudeCredentialsService } from './claude-credentials.service';
 import {
   clock,
@@ -136,6 +137,7 @@ export class WorkerService implements OnModuleInit {
     private readonly contextUsage: ContextUsageRegistry,
     private readonly finishNotifier: JobFinishNotifier,
     @Optional() private readonly appLogs?: AppLogService,
+    @Optional() private readonly codexCredentials?: CodexCredentialsService,
   ) {
     this.jobSweep.onJobsLost = async (jobs) => {
       for (const job of jobs) {
@@ -319,6 +321,17 @@ export class WorkerService implements OnModuleInit {
       if (token === null) {
         throw new BadRequestException('Claude credential not found');
       }
+    }
+
+    // A Codex job runs only on one of the account's ChatGPT sign-ins: without any it would wait in the queue forever.
+    if (
+      dto.model === JobModel.Codex &&
+      this.codexCredentials &&
+      !(await this.codexCredentials.hasUsable(userId))
+    ) {
+      throw new BadRequestException(
+        'Нет рабочего входа Codex: загрузите auth.json (codex login → Sign in with ChatGPT) на странице Worker',
+      );
     }
 
     // Any other server is chosen only by its key, so there is no "the account's first" to fall back on.
@@ -1204,6 +1217,19 @@ export class WorkerService implements OnModuleInit {
     if (claimedId === undefined) return null;
 
     return this.jobRepository.findOneBy({ id: claimedId });
+  }
+
+  /** A job claimed a moment ago that cannot run now after all (a Codex job whose sign-in another claim took): back to the queue as it was. */
+  async returnToQueue(id: number, userId: number): Promise<void> {
+    await this.jobRepository.update(
+      { id, userId, status: JobStatus.Claimed },
+      {
+        status: JobStatus.Queued,
+        claimedAt: null,
+        workerName: null,
+        workerId: null,
+      },
+    );
   }
 
   // A worker added in the UI may only touch the jobs it holds (a personal API key keeps its account-wide reach).

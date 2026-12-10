@@ -41,6 +41,7 @@ import { ExtendJobDto } from './dto/extend-job.dto';
 import { ClaimJobDto } from './dto/claim-job.dto';
 import { CreateJobDto } from './dto/create-job.dto';
 import { HeartbeatDto } from './dto/heartbeat.dto';
+import { Job, JobModel } from './entities/job.entity';
 import { JobResponseDto } from './dto/job-response.dto';
 import { ClaudeUsageService } from './claude-usage.service';
 import { LimitAlertsService } from './limit-alerts.service';
@@ -87,6 +88,13 @@ function parsePositiveInt(raw: string | undefined, name: string) {
 // controller. The browser calls the plain CRUD + result-download routes;
 // the worker process calls claim/parcel/status/logs/result using a
 // personal API key instead of a JWT.
+// A Codex job's sign-in is leased for the job's own time limit (and its extensions) plus an hour; a worker that died lets it lapse then.
+function codexLeaseMsFor(job: Job): number {
+  const seconds = (job.timeoutSec ?? 2 * 60 * 60) + (job.extraTimeoutSec ?? 0);
+
+  return seconds * 1000 + 60 * 60_000;
+}
+
 @Controller('api/v1/worker/jobs')
 @UseGuards(JwtOrApiKeyGuard)
 export class WorkerController {
@@ -167,7 +175,7 @@ export class WorkerController {
     // credential removed after the job picked it just degrades to null
     // (worker falls back to its own inherited env var) rather than failing
     // the claim.
-    const { claudeToken, claudeCredentialId, provider } =
+    const { claudeToken, claudeCredentialId, provider, codex } =
       await this.runCredentials.resolve(
         currentUser.id,
         currentUser.workerId,
@@ -176,7 +184,16 @@ export class WorkerController {
           claudeCredentialId: job.claudeCredentialId,
           providerCredentialId: job.providerCredentialId,
         },
+        { holder: `job ${job.id}`, ttlMs: codexLeaseMsFor(job) },
       );
+
+    // A Codex job needs a free ChatGPT sign-in; the claim only offered it while one was free, but another claim may have taken it in between:
+    // the job goes back to the queue (it is not failed) and this worker gets nothing this time.
+    if (job.model === JobModel.Codex && !codex) {
+      await this.workerService.returnToQueue(job.id, currentUser.id);
+      res.status(HttpStatus.NO_CONTENT).end();
+      return;
+    }
 
     // Remember which stored token the run actually uses (also when it fell
     // back to the worker's or the account's first), so its limits and an auth
@@ -192,7 +209,12 @@ export class WorkerController {
     res
       .status(HttpStatus.OK)
       .json(
-        ClaimedJobResponseDto.fromEntityWithToken(job, claudeToken, provider),
+        ClaimedJobResponseDto.fromEntityWithToken(
+          job,
+          claudeToken,
+          provider,
+          codex,
+        ),
       );
   }
 

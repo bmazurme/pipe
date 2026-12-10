@@ -28,7 +28,7 @@ describe('useModelOptions (the model pickers of Improve and Lab)', () => {
 
     await waitFor(() => expect(result.current.options.some((option) => option.value === 'custom:9')).toBe(true));
 
-    expect(result.current.options.map((option) => option.value)).toEqual(['sonnet', 'opus', 'haiku', 'gpt', 'deepseek', 'qwen', 'custom:9', 'custom:12']);
+    expect(result.current.options.map((option) => option.value)).toEqual(['sonnet', 'opus', 'haiku', 'gpt', 'deepseek', 'qwen', 'codex', 'custom:9', 'custom:12']);
     expect(result.current.options.find((option) => option.value === 'custom:9')?.content).toBe('Mac M2 · qwen2.5-coder:7b');
     expect(result.current.options.find((option) => option.value === 'custom:12')?.content).toBe('Yandex');
   });
@@ -59,6 +59,6 @@ describe('useModelOptions (the model pickers of Improve and Lab)', () => {
     keys = { message: 'boom' };
     const { result } = renderHook(() => useModelOptions(), { wrapper });
 
-    expect(result.current.options.map((option) => option.value)).toEqual(['sonnet', 'opus', 'haiku', 'gpt', 'deepseek', 'qwen']);
+    expect(result.current.options.map((option) => option.value)).toEqual(['sonnet', 'opus', 'haiku', 'gpt', 'deepseek', 'qwen', 'codex']);
   });
 });

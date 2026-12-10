@@ -76,6 +76,7 @@ const MODEL_OPTIONS: { value: ChatModelId; content: string }[] = [
   { value: 'gpt', content: 'GPT' },
   { value: 'deepseek', content: 'DeepSeek' },
   { value: 'qwen', content: 'Qwen' },
+  { value: 'codex', content: 'Codex (ChatGPT)' },
   { value: 'custom', content: 'Другая модель' },
 ];
 

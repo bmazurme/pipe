@@ -81,6 +81,11 @@ RUN printf '%s\n' '#!/bin/sh' 'set -eu' '[ "${1:-}" = "--probe" ] && exit 0' 'cd
 # this repo).
 RUN npm install -g @anthropic-ai/claude-code
 
+# OpenAI's Codex CLI, for the 'codex' model (jobs and chats on the owner's ChatGPT plan, modelRunners/codexRunner.ts). Pinned: the sign-in format
+# and the `codex exec --json` events the worker reads are this version's (CODEX_CLI_VERSION). The npm package installs the static musl binary of
+# this platform (linux x64 / arm64), which runs on Alpine; the check fails the build instead of shipping an image without it.
+RUN npm install -g @openai/codex@0.175.0 && codex --version
+
 # Claude Code's Bash tool needs bash (busybox sh is not enough), and the Improve jobs it runs need git and
 # ripgrep (its search tool). Without them every command fails with "No suitable shell found": the model then
 # cannot run the linter or the tests, and the pull requests it opens reach CI unformatted and with broken

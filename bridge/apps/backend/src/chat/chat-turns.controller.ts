@@ -17,6 +17,8 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { MachineOnly } from '../auth/decorators/machine-only.decorator';
 import { WorkerKeyAllowed } from '../auth/decorators/worker-key-allowed.decorator';
 import { JwtOrApiKeyGuard } from '../auth/guards/jwt-or-api-key.guard';
+import { TURN_LEASE_MS } from '../worker/codex-credentials.service';
+import { ChatModel } from './entities/chat.entity';
 import { RunCredentialsService } from '../worker/run-credentials.service';
 import { WorkersService } from '../worker/workers.service';
 import { sendAttachment } from './attachments';
@@ -96,6 +98,7 @@ export class ChatTurnsController {
         currentUser.workerId,
         claimed.chat.model,
         { providerCredentialId: claimed.chat.providerCredentialId },
+        { holder: `chat turn ${claimed.message.id}`, ttlMs: TURN_LEASE_MS },
       );
     } catch (error) {
       // The row is already Running; without this it would stay "thinking" forever.
@@ -109,7 +112,14 @@ export class ChatTurnsController {
       throw error;
     }
 
-    const { claudeToken, provider } = resolved;
+    const { claudeToken, provider, codex } = resolved;
+
+    // A Codex turn needs a free ChatGPT sign-in; another claim may have taken the last one since this turn was offered: it waits again.
+    if (claimed.chat.model === ChatModel.Codex && !codex) {
+      await this.chatService.returnToPending(claimed.message.id);
+      res.status(HttpStatus.NO_CONTENT).end();
+      return;
+    }
 
     // A11: a question about the system (what broke, explain run N) gets a live snapshot in front of the model — for the owner only, and never for
     // the router's own internal questions. The facts are text; nothing about the turn can change anything.
@@ -129,6 +139,7 @@ export class ChatTurnsController {
       model: claimed.chat.model,
       provider,
       claudeToken,
+      codex,
       context,
       history: claimed.history,
       toolless: isToolless(claimed.chat.purpose),

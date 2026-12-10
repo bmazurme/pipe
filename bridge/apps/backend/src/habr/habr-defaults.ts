@@ -161,6 +161,7 @@ export const LLM_MODEL_CHOICES = [
   'gpt',
   'deepseek',
   'qwen',
+  'codex',
 ];
 // How many of the best by topic score are put to the model in one question.
 export const LLM_BATCH = 30;

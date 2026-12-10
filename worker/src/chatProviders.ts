@@ -1,9 +1,11 @@
 import { resolveOpenAiCompatibleConfig, type ClaudeModel, type OpenAiCompatibleConfig, type ProviderOverride } from './providers.js';
 
-export type ChatModel = ClaudeModel | 'gpt' | 'deepseek' | 'qwen' | 'custom';
+export type ChatModel = ClaudeModel | 'gpt' | 'deepseek' | 'qwen' | 'custom' | 'codex';
 
 export type ChatProviderConfig =
   | { tool: 'claude'; claudeModel: ClaudeModel }
+  // Codex: the leased ChatGPT sign-in comes with the turn (chatRunners/codexChat.ts).
+  | { tool: 'codex' }
   | OpenAiCompatibleConfig;
 
 // Sonnet/Opus/Haiku chat turns run through the same claude CLI login Worker jobs
@@ -19,6 +21,7 @@ export function resolveChatProvider(
   if (model === 'sonnet' || model === 'opus' || model === 'haiku') {
     return { tool: 'claude', claudeModel: model };
   }
+  if (model === 'codex') return { tool: 'codex' };
 
   return resolveOpenAiCompatibleConfig(model, env, override);
 }
