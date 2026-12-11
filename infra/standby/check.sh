@@ -21,6 +21,17 @@ REMIND_HOURS="${REMIND_HOURS:-6}"
 STATE_DIR="${STATE_DIR:-/var/lib/pipe-standby-check}"
 STATE_FILE="$STATE_DIR/state-${CONTAINER_FILTER//[^A-Za-z0-9_.-]/_}"
 send() { if [ -n "${ALERT_CMD:-}" ]; then $ALERT_CMD "$1" || true; fi; }
+# what the owner does about each kind of problem (the 2026-12-11 rule: every message says it, also «nothing»)
+todo() {
+  local logs="$(hostname): docker logs --tail 30 \$(docker ps -aq --filter name=$CONTAINER_FILTER | head -1)"
+  case "$1" in
+    missing)  echo "ЧТО СДЕЛАТЬ: реплика базы не запущена — сайт работает, но запасной копии базы нет. 1) на $(hostname): docker service ls | grep -i standby и docker service ps <сервис> --no-trunc | head -5; 2) docker service update --force <сервис>; 3) не поднимается — вставьте вывод в сессию Claude." ;;
+    query)    echo "ЧТО СДЕЛАТЬ: сайт работает. На $logs; после перезапуска реплики (docker service update --force <сервис>) проверка пройдёт сама; не помогло — вставьте вывод в сессию Claude." ;;
+    promoted) echo "ЧТО СДЕЛАТЬ: если вы НЕ переключали сайт на эту плату сами — это неожиданно. 1) не запускайте здесь приложение; 2) посмотрите, кто сейчас лидер: curl -s https://api.bridge.ntlstl.dev/api/v1/health/leader; 3) вставьте это сообщение в сессию Claude." ;;
+    receiver|silent) echo "ЧТО СДЕЛАТЬ: реплика отстаёт или не получает данные от основной платы; сайт работает. 1) проверьте основную плату: curl -s http://<адрес основной>:3300/api/v1/health (при её поломке сторож пришлёт своё сообщение); 2) на $logs; 3) не прошло за час — вставьте вывод в сессию Claude." ;;
+    *)        echo "ЧТО СДЕЛАТЬ: вставьте это сообщение в сессию Claude." ;;
+  esac
+}
 now() { date +%s; }
 # problem <kind> <text>: exit 1, telling the owner only when this kind of problem is new, or every REMIND_HOURS while it lasts
 problem() {
@@ -30,7 +41,7 @@ problem() {
   if [ "$was" = "$kind" ] && [ -n "$told" ] && [ $(( $(now) - told )) -lt $(( REMIND_HOURS * 3600 )) ]; then
     echo "(already told $(( ($(now) - told) / 60 )) min ago — next reminder after ${REMIND_HOURS} h)" >&2; exit 1
   fi
-  if [ "$was" = "$kind" ]; then send "$text (still, for $(( ($(now) - since) / 3600 )) h)"; else since="$(now)"; send "$text"; fi
+  if [ "$was" = "$kind" ]; then send "$text (still, for $(( ($(now) - since) / 3600 )) h)"$'\n\n'"$(todo "$kind")"; else since="$(now)"; send "$text"$'\n\n'"$(todo "$kind")"; fi
   mkdir -p "$STATE_DIR" 2>/dev/null && printf '%s|%s|%s\n' "$kind" "$since" "$(now)" > "$STATE_FILE" 2>/dev/null || true
   exit 1
 }
@@ -38,7 +49,7 @@ problem() {
 fine() {
   local was="" since="" told=""
   if [ -f "$STATE_FILE" ] && IFS='|' read -r was since told < "$STATE_FILE" && [ -n "$was" ]; then
-    send "standby ($CONTAINER_FILTER) is fine again: $1 (the problem lasted $(( ($(now) - since) / 60 )) min)"
+    send "standby ($CONTAINER_FILTER) is fine again: $1 (the problem lasted $(( ($(now) - since) / 60 )) min)"$'\n\n'"ЧТО СДЕЛАТЬ: ничего."
   fi
   rm -f "$STATE_FILE" 2>/dev/null || true
   echo "ok: $1"

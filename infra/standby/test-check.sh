@@ -18,7 +18,7 @@ SH
 chmod +x "$BIN/docker"
 alerts="$T/alerts"; cat > "$BIN/alert" <<'SH'
 #!/usr/bin/env bash
-echo "$1" >> "$FIX/alerts"
+printf '%s\n' "$(printf '%s' "$1" | tr '\n' ' ')" >> "$FIX/alerts"
 SH
 chmod +x "$BIN/alert"
 run() { ALERT_CMD="$BIN/alert" STATE_DIR="$T/state" "$HERE/check.sh" > "$T/out" 2>&1; }
@@ -37,5 +37,7 @@ f="$(ls "$T/state"/state-*)"; IFS='|' read -r k s1 t1 < "$f"; echo "$k|$((s1 - 7
 echo 't|startup|-1' > "$FIX/status"; rm -f "$FIX/gone"; run; [ "$(told)" = 3 ] && tail -1 "$FIX/alerts" | grep -q 'not streaming'; check "a different problem is told at once" $?
 echo 't|streaming|5' > "$FIX/status"; run; code=$?; [ "$code" = 0 ] && [ "$(told)" = 4 ] && tail -1 "$FIX/alerts" | grep -q 'fine again'; check "over: «fine again» once" $?
 run; [ "$(told)" = 4 ]; check "…and then nothing while all is well" $?
+# the owner's rule of 2026-12-11: every message says what to do («ЧТО СДЕЛАТЬ»), also when the answer is «nothing»
+[ "$(grep -c 'ЧТО СДЕЛАТЬ' "$FIX/alerts")" = 4 ]; check "all 4 messages so far (gone, reminder, not streaming, fine again) say what to do" $?
 reset; echo 't|streaming|5' > "$FIX/status"; run; [ ! -f "$FIX/alerts" ]; check "all well from the start: no «fine again» either" $?
 echo; echo "$PASS passed, $FAILED failed"; [ "$FAILED" -eq 0 ]

@@ -218,6 +218,7 @@ echo "30 1" > "$T/rb/state/agent-update.pending"
 ALERT_CMD="echo ALERTED" STATE_DIR="$T/rb/state" LIB="$T/rb/lib" "$HERE/rollback.sh" > "$T/stdout" 2> "$T/stderr"; echo $? > "$T/code"
 [ "$(cat "$T/code")" = 0 ] && grep -q 'old agent' "$T/rb/lib/board-agent.sh" && grep -q 'old manifest' "$T/rb/lib/manifest.txt" && [ ! -e "$T/rb/state/agent-update.pending" ]; check "rollback.sh: with the marker it puts the old pair back and drops the marker" $?
 grep -q 'ALERTED' "$T/stdout"; check "…and says so through ALERT_CMD" $?
+grep -q 'ЧТО СДЕЛАТЬ' "$T/stdout"; check "…with what to do (the owner's rule of 2026-12-11)" $?
 echo "31 1" > "$T/rb/state/agent-update.pending"; rm -rf "$T/rb/state/agent-prev"
 STATE_DIR="$T/rb/state" LIB="$T/rb/lib" "$HERE/rollback.sh" > "$T/stdout" 2> "$T/stderr"; echo $? > "$T/code"
 [ "$(cat "$T/code")" = 1 ] && grep -q 'was not kept' "$T/stderr"; check "rollback.sh: with no kept copy it says so instead of guessing" $?

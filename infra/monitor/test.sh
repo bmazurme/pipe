@@ -16,6 +16,9 @@ printf '%s\n' "${NOTIFY_URGENT:-0}" >> "$FIX/urgency"
 SH
 chmod +x "$BIN/notify"
 sent() { grep -c '^--$' "$FIX/sent" 2>/dev/null || echo 0; }
+# the last message that was sent (everything before the final «--» separator), as text
+all_say_todo() { awk '/^--$/{n++; if(!ok) bad++; ok=0; next} /ЧТО СДЕЛАТЬ/{ok=1} END{exit (n>0 && bad==0)?0:1}' "$FIX/sent"; }
+last_msg() { awk '/^--$/{last=buf; buf=""; next} {buf=buf $0 "\n"} END{printf "%s", last}' "$FIX/sent"; }
 reset() { rm -rf "$FIX"/* "$STATE_DIR"; }
 
 # ---------------------------------------------------------------- monitor-lib: the alert state machine
@@ -70,6 +73,22 @@ reset; healthy; echo 1 > "$FIX/throttled"; rc; grep -q 'питания/част�
 reset; healthy; echo 50000 > "$FIX/throttled"; rc; [ "$(sent)" = 0 ]; check "resource: throttling that happened earlier (sticky bits above 0xF) does not" $?
 reset; healthy; echo error > "$FIX/swarm"; rc; grep -q 'не в Swarm' "$FIX/sent"; check "resource: Swarm in error alerts" $?
 reset; healthy; echo 91 > "$FIX/disk"; rc; healthy; rc; grep -q 'места на диске достаточно' "$FIX/sent"; check "resource: …and its recovery is announced" $?
+
+# the owner's rule of 2026-12-11: EVERY message says what to do («ЧТО СДЕЛАТЬ»), also when the answer is «nothing»
+for_each_resource_problem() {
+  reset; healthy; echo "3.0 3.0 3.0 1/100 1" > "$LOAD"; rc; healthy; rc
+  healthy; printf 'MemTotal: 8000000 kB\nMemAvailable: 1000000 kB\n' > "$MEM"; rc; healthy; rc
+  healthy; echo 91 > "$FIX/disk"; rc; healthy; rc
+  healthy; echo 78000 > "$TH"; rc; healthy; rc
+  healthy; echo error > "$FIX/swarm"; rc; healthy; rc
+}
+for_each_resource_problem; [ "$(sent)" = 10 ] && all_say_todo; check "resource: all 5 problems and all 5 recoveries (10 messages) carry «ЧТО СДЕЛАТЬ»" $?
+
+# the same rule, as a count, for the scripts whose messages are not run here: every `notify "…"` call in them has a «ЧТО СДЕЛАТЬ» block in its text
+for f in failover/switch-to-pi failover/switch-to-vm failover/failover-red failover/promote-pi-red; do
+  calls="$(grep -oE '(^|[^-/a-zA-Z_])notify "' "$HERE/../$f.sh" | wc -l | tr -d ' ')"; todo="$(grep -c 'ЧТО СДЕЛАТЬ' "$HERE/../$f.sh")"
+  echo "$calls calls, $todo blocks" > "$T/out"; [ "$calls" -gt 0 ] && [ "$todo" -ge "$calls" ]; check "$f.sh: all $calls notify calls carry «ЧТО СДЕЛАТЬ» ($todo blocks)" $?
+done
 
 # ---------------------------------------------------------------- primary-watch
 cat > "$BIN/ping" <<'SH'
@@ -130,11 +149,14 @@ pw_reset; pw; [ "$(sent)" = 0 ] && grep -q '^ok: ubuntu-white' "$T/out"; check "
 pw_reset; touch "$FIX/down-192.168.50.11" "$FIX/nohealth-192.168.50.11"; pw; pw; [ "$(sent)" = 0 ]; check "watch: two bad minutes are not enough (needs 3 in a row)" $?
 pw; [ "$(sent)" = 1 ]; check "watch: the third bad minute alerts once" $?
 grep -q 'не отвечает (ни ping, ни API)' "$FIX/sent" && grep -q 'failover.sh --dry-run' "$FIX/sent" && grep -q '97 с назад' "$FIX/sent"; check "watch: the message says what it saw, the replica's age and the command to switch" $?
-rm -f "$FIX/down-192.168.50.11" "$FIX/nohealth-192.168.50.11"; pw; [ "$(sent)" = 2 ] && tail -2 "$FIX/sent" | head -1 | grep -q 'снова отвечает'; check "watch: the primary coming back is announced" $?
+rm -f "$FIX/down-192.168.50.11" "$FIX/nohealth-192.168.50.11"; pw; [ "$(sent)" = 2 ] && last_msg | grep -q 'снова отвечает'; check "watch: the primary coming back is announced" $?
 pw_reset; touch "$FIX/nohealth-192.168.50.11"; pw; pw; pw; grep -q 'отвечает на ping, но API/база не здоровы' "$FIX/sent"; check "watch: a board that pings but whose API is sick is told apart from a dead one" $?
 pw_reset; touch "$FIX/down-192.168.50.11" "$FIX/nohealth-192.168.50.11" "$FIX/down-192.168.50.1" "$FIX/down-192.168.50.12" "$FIX/down-192.168.50.14"; pw; pw; pw; [ "$(sent)" = 0 ] && grep -q 'cannot reach' "$T/out"; check "watch: when THIS board is cut off (no gateway, no peers) it judges nothing — no false alarm" $?
 pw_reset; echo true > "$FIX/failover-n1"; : > "$FIX/primary-label-n1"; echo true > "$FIX/primary-label-n2"; echo true > "$FIX/failover-n2"; touch "$FIX/down-192.168.50.12" "$FIX/nohealth-192.168.50.12"; pw; pw; pw; grep -q 'после переключения' "$FIX/sent" && ! grep -q 'failover.sh --dry-run' "$FIX/sent"; check "watch: after a failover (primary = red) it does not suggest failing over again" $?
 pw_reset; touch "$FIX/no-swarm" "$FIX/down-192.168.50.11" "$FIX/nohealth-192.168.50.11"; pw; pw; pw; grep -q '192.168.50.11' "$FIX/sent"; check "watch: when the Swarm cannot say who is primary, it falls back to white's address" $?
+
+pw_reset; touch "$FIX/down-192.168.50.11" "$FIX/nohealth-192.168.50.11"; pw; pw; pw; rm -f "$FIX/down-192.168.50.11" "$FIX/nohealth-192.168.50.11"; pw; [ "$(sent)" = 2 ] && all_say_todo; check "watch: «the primary is down» and «is back» both say what to do" $?
+pw_reset; echo true > "$FIX/failover-n1"; : > "$FIX/primary-label-n1"; echo true > "$FIX/primary-label-n2"; echo true > "$FIX/failover-n2"; touch "$FIX/down-192.168.50.12" "$FIX/nohealth-192.168.50.12"; pw; pw; pw; all_say_todo; check "watch: the message after a failover says what to do too" $?
 
 # ---- the VM leads: white's node is labelled leader-site=vm, its API is down ON PURPOSE
 vm_reset() { pw_reset; echo vm > "$FIX/leader-site-n1"; touch "$FIX/down-192.168.50.11" "$FIX/nohealth-192.168.50.11"; }
@@ -143,12 +165,14 @@ vm_reset; pw; ! grep -q 'ubuntu-white' "$T/out"; check "VM leads: the home board
 vm_reset; touch "$FIX/vm-down"; pw; pw; [ "$(sent)" = 0 ]; check "VM leads: two bad minutes are not enough" $?
 pw; [ "$(sent)" = 1 ] && grep -q 'Лидер — облачная VM (89.169.132.49): облачная VM не отвечает' "$FIX/sent"; check "VM leads: three bad minutes alert once: the LEADER (the VM) is down" $?
 grep -q 'promote-pi.sh --dry-run' "$FIX/sent" && grep -q 'PROMOTE-PI' "$FIX/sent" && grep -q '97 с назад' "$FIX/sent" && ! grep -q 'failover.sh' "$FIX/sent"; check "VM leads: the advice is promote-pi.sh (never failover.sh next to a live leader), with the age of the VM's replica on red" $?
-rm -f "$FIX/vm-down"; pw; [ "$(sent)" = 2 ] && tail -2 "$FIX/sent" | head -1 | grep -q 'Облачная VM снова лидер'; check "VM leads: the VM coming back is announced" $?
+rm -f "$FIX/vm-down"; pw; [ "$(sent)" = 2 ] && last_msg | grep -q 'Облачная VM снова лидер'; check "VM leads: the VM coming back is announced" $?
 vm_reset; touch "$FIX/vm-nodb"; pw; pw; pw; grep -q 'база не здорова' "$FIX/sent"; check "VM leads: an API that answers but has no database is told apart from a dead VM" $?
 vm_reset; echo 503 > "$FIX/vm-leader-code"; pw; pw; pw; grep -q 'НЕ ЛИДЕР НИ ОДИН САЙТ' "$FIX/sent"; check "VM leads: a VM that answers but says 503 on /health/leader means NOBODY leads — said so, loudly" $?
 vm_reset; touch "$FIX/down-192.168.50.1" "$FIX/down-192.168.50.12" "$FIX/down-192.168.50.14" "$FIX/vm-down"; pw; pw; pw; [ "$(sent)" = 0 ] && grep -q 'cannot reach' "$T/out"; check "VM leads: when THIS board is cut off nothing is said about the VM either" $?
 # the label says pi (or nothing): exactly the old behaviour, and an old «VM is down» alert is closed
-vm_reset; touch "$FIX/vm-down"; pw; pw; pw; echo pi > "$FIX/leader-site-n1"; rm -f "$FIX/down-192.168.50.11" "$FIX/nohealth-192.168.50.11"; pw; [ "$(sent)" = 2 ] && tail -2 "$FIX/sent" | head -1 | grep -q 'Лидером снова стал дом'; check "back home (label gone): the open «VM is down» alert is closed with one message, and white is judged as the primary again" $?
+vm_reset; touch "$FIX/vm-down"; pw; pw; pw; echo pi > "$FIX/leader-site-n1"; rm -f "$FIX/down-192.168.50.11" "$FIX/nohealth-192.168.50.11"; pw; [ "$(sent)" = 2 ] && last_msg | grep -q 'Лидером снова стал дом'; check "back home (label gone): the open «VM is down» alert is closed with one message, and white is judged as the primary again" $?
+vm_reset; touch "$FIX/vm-down"; pw; pw; pw; rm -f "$FIX/vm-down"; pw; [ "$(sent)" = 2 ] && all_say_todo; check "VM leads: «the VM is down» and «is back» both say what to do" $?
+vm_reset; touch "$FIX/vm-down"; pw; pw; pw; echo pi > "$FIX/leader-site-n1"; rm -f "$FIX/down-192.168.50.11" "$FIX/nohealth-192.168.50.11"; pw; [ "$(sent)" = 2 ] && all_say_todo; check "VM leads: «the VM is down» and «home leads again» both say what to do" $?
 vm_reset; : > "$FIX/leader-site-n1"; pw; pw; pw; grep -q 'не отвечает (ни ping, ни API)' "$FIX/sent"; check "an empty leader-site label is the ordinary primary watch (white down → the old alert)" $?
 vm_reset; touch "$FIX/vm-down"; pw; pw; pw; rm -f "$FIX/vm-down"; pw
 [ "$(sent)" = 2 ] && [ "$(sort -u "$FIX/urgency" | tr -d '\n')" = 1 ]; check "VM leads: «the leader is down» and «the leader is back» are URGENT (they must get through the quiet hours)" $?

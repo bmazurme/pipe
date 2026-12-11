@@ -132,7 +132,9 @@ if [ "${#stale[@]}" -eq 0 ]; then
   log "all $checked scripts here are current"
   if [ -f "$last" ]; then
     rm -f "$last"
-    alert "✅ Скрипты на $HOST снова актуальны (проверено: $checked)"
+    alert "✅ Скрипты на $HOST снова актуальны (проверено: $checked)
+
+ЧТО СДЕЛАТЬ: ничего."
   fi
   exit 0
 fi
@@ -148,7 +150,7 @@ fi
 
 lines="$(printf '%s\n' "${stale[@]}" | cut -d'|' -f2- | sed 's/^/• /')"
 dirs="$(printf '%s\n' "${stale[@]}" | sed -E 's#^(infra/[^/]+)/.*#\1#' | sort -u | paste -sd' ' -)"
-how="Обновить: скопировать infra/ на плату и запустить установщик нужного каталога ($dirs) — см. README каталога, например
+how="ЧТО СДЕЛАТЬ: обновить скрипты на $HOST — кнопкой на странице «Платы» (bridge.ntlstl.dev), либо вручную: скопировать infra/ на плату и запустить установщик нужного каталога ($dirs) — см. README каталога, например
 scp -r infra/backup pi@$HOST:/tmp/ && ssh -t pi@$HOST 'sudo bash /tmp/backup/install-uploads.sh'"
 # The deploy scripts of white are plain files next to the stack files, not installed by anything: they are copied.
 if printf '%s\n' "${stale[@]}" | grep -q '^infra/bridge-pi/'; then

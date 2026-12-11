@@ -136,6 +136,7 @@ run; check "new release: exit 0" $?
 grep -q 'x: v2' "$BRIDGE/bridge-pi.yml" && grep -q 'x: v2' "$BRIDGE/worker-pi.yml" && grep -q 'x: v2' "$BRIDGE/worker-managed-pi.yml" && grep -q 'caddy v2' "$BRIDGE/Caddyfile"; check "new release: the stack files of that commit were put in place" $?
 cut -d' ' -f1,2 "$STATE/deployed.txt" | grep -q "^$(rid) bbbbbbbb$"; check "new release: recorded as deployed" $?
 grep -q '✅ Pi: развёрнута версия bbbbbbbb' "$FIX/notified"; check "new release: the owner is told" $?
+grep -q 'ЧТО СДЕЛАТЬ: ничего' "$FIX/notified"; check "new release: …and the message says what to do (nothing)" $?
 [ ! -s "$FIX/rollbacks" ]; check "new release: nothing rolled back" $?
 
 echo "# unhealthy: roll back what this deploy touched"
@@ -147,6 +148,7 @@ sort "$FIX/rollbacks" | tr '\n' ' ' | grep -q '^bridge_backend bridge_frontend b
 cut -d' ' -f1 "$STATE/failed.txt" | grep -q "^$(rid)$"; check "unhealthy: the release is remembered as failed" $?
 cut -d' ' -f1 "$STATE/deployed.txt" | grep -qv "^$(rid)$"; check "unhealthy: the deployed record is not moved" $?
 grep -q '🔴 Pi: версия cccccccc не поднялась' "$FIX/notified"; check "unhealthy: the owner is told" $?
+grep -q 'ЧТО СДЕЛАТЬ' "$FIX/notified"; check "unhealthy: …and what to do" $?
 
 echo "# the same failed release is not retried"
 fresh_swarm; run; check "failed release: exit 0" $?
@@ -164,6 +166,7 @@ FIX_DEPLOY_MODE=swarm-rollback run; code=$?
 [ ! -s "$FIX/rollbacks" ]; check "swarm rollback: we do NOT roll back again (that would go forward to the bad version)" $?
 cut -d' ' -f1 "$STATE/failed.txt" | grep -q "^$(rid)$"; check "swarm rollback: remembered as failed" $?
 grep -q 'сам откатил' "$FIX/notified"; check "swarm rollback: the owner is told Swarm did it" $?
+grep -q 'ЧТО СДЕЛАТЬ' "$FIX/notified"; check "swarm rollback: …and what to do (the owner's rule of 2026-12-11)" $?
 
 echo "# a deploy script that fails"
 fresh_swarm; set_published ffffffff6666 b6 f6 w6; files v6

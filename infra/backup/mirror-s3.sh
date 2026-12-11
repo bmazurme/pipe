@@ -24,7 +24,12 @@ KEEP="${KEEP:-1}"
 
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
 alert() { log "ALERT: $1" >&2; if [ -n "${ALERT_CMD:-}" ]; then $ALERT_CMD "$1" || true; fi; }
-fail() { alert "S3 mirror failed — the previous snapshot is still the latest: $1"; exit 1; }
+fail() {
+  alert "S3 mirror failed — the previous snapshot is still the latest: $1
+
+ЧТО СДЕЛАТЬ: локальная копия цела, во внешнем хранилище остаётся предыдущий снимок. 1) sudo journalctl -u pipe-backup-mirror -n 40 на этом узле; 2) проверьте, что хранилище доступно (S3_ENDPOINT в /etc/pipe-backup-s3.env, ключи не отозваны); 3) после исправления: sudo systemctl start pipe-backup-mirror.service."
+  exit 1
+}
 
 [ -L "$BACKUP_DIR/latest" ] && [ -f "$BACKUP_DIR/latest/meta.env" ] || fail "no local backup in $BACKUP_DIR/latest"
 # shellcheck disable=SC1091

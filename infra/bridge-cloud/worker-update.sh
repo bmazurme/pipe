@@ -39,7 +39,8 @@ SIGN_IDENTITY="${SIGN_IDENTITY:-https://github.com/$OWNER/$REPO/.github/workflow
 SIGN_ISSUER="${SIGN_ISSUER:-https://token.actions.githubusercontent.com}"
 
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
-alert() { log "$1"; echo "[$(date -u +%FT%TZ)] $1" >> "$STATE_DIR/alerts.log"; if [ -n "${NOTIFY_CMD:-}" ]; then $NOTIFY_CMD "$1" || true; fi; }
+# alert "message" "what the owner does" — the second argument is the «ЧТО СДЕЛАТЬ» block (the owner's rule of 2026-12-11: always, also «ничего»); the log keeps the message alone
+alert() { log "$1"; echo "[$(date -u +%FT%TZ)] $1" >> "$STATE_DIR/alerts.log"; if [ -n "${NOTIFY_CMD:-}" ]; then $NOTIFY_CMD "$1"$'\n\n'"ЧТО СДЕЛАТЬ: ${2:-ничего.}" || true; fi; }
 mkdir -p "$STATE_DIR"
 
 pinned_ref() { sed -n 's/^WORKER_IMAGE_PINNED=//p' "$ENV_FILE" 2>/dev/null | head -1 || true; }
@@ -116,7 +117,7 @@ if busy; then
   [ -f "$STATE_DIR/busy-since" ] || date +%s > "$STATE_DIR/busy-since"
   since="$(cat "$STATE_DIR/busy-since")"
   if [ $(( $(date +%s) - since )) -ge $((BUSY_ALERT_HOURS * 3600)) ] && [ ! -f "$STATE_DIR/busy-told" ]; then
-    : > "$STATE_DIR/busy-told"; alert "VM worker: a new image waits for ${BUSY_ALERT_HOURS} h — the worker has been busy the whole time (not forced)"
+    : > "$STATE_DIR/busy-told"; alert "VM worker: a new image waits for ${BUSY_ALERT_HOURS} h — the worker has been busy the whole time (not forced)" "ничего срочного — обновление ждёт, пока воркер освободится (задачи не прерываются). Если задача зависла — на VM sudo $LIB/worker-vm.sh status."
   fi
   log "the worker is busy — the update to $new_digest waits"; exit 0
 fi
@@ -125,7 +126,7 @@ rm -f "$STATE_DIR/busy-since" "$STATE_DIR/busy-told"
 # --- signature
 if [ "$VERIFY_SIGNATURES" != off ]; then
   if why="$(verify_signature "$new_digest")"; then log "the signature of $new_digest verifies"
-  elif [ "$VERIFY_SIGNATURES" = enforce ]; then alert "VM worker: image ${new_digest:0:19} NOT deployed — the signature does not verify ($why)"; exit 1
+  elif [ "$VERIFY_SIGNATURES" = enforce ]; then alert "VM worker: image ${new_digest:0:19} NOT deployed — the signature does not verify ($why)" "ничего срочного — воркер на VM остаётся на прежнем образе, повтор на следующем проходе. Если подпись не проходит часами — вставьте это сообщение в сессию Claude."; exit 1
   else log "signature check failed ($why) — updating anyway (VERIFY_SIGNATURES=warn)"; fi
 fi
 
@@ -133,14 +134,14 @@ fi
 log "updating the worker: $cur_digest -> $new_digest"
 if start_image "ghcr.io/$OWNER/$IMAGE_NAME@$new_digest" && proven; then
   rm -f "$STATE_DIR/failed.txt"
-  alert "VM worker: updated to ${new_digest:0:19} (up, ready, selftest green)"
+  alert "VM worker: updated to ${new_digest:0:19} (up, ready, selftest green)" "ничего."
   exit 0
 fi
 echo "$new_digest $(date -u +%FT%TZ)" > "$STATE_DIR/failed.txt"
 why_failed="$(grep -h '^FAIL' "$STATE_DIR/selftest.log" 2>/dev/null | head -2 | tr '\n' ' ' | cut -c1-200 || true)"
 if start_image "$cur_ref" && proven; then
-  alert "VM worker: image ${new_digest:0:19} did not come up proven — rolled back to ${cur_digest:0:19}${why_failed:+ ($why_failed)}; a newer image will be tried"
+  alert "VM worker: image ${new_digest:0:19} did not come up proven — rolled back to ${cur_digest:0:19}${why_failed:+ ($why_failed)}; a newer image will be tried" "ничего срочного — воркер на VM работает на прежнем образе. Вставьте это сообщение в сессию Claude: образ нужно исправить новым PR."
 else
-  alert "VM worker: image ${new_digest:0:19} did not come up proven AND the rollback to ${cur_digest:0:19} did not either — the worker needs a hand: sudo $LIB/worker-vm.sh status"
+  alert "VM worker: image ${new_digest:0:19} did not come up proven AND the rollback to ${cur_digest:0:19} did not either — the worker needs a hand" "воркер на VM не работает (задачи на VM не пойдут, остальные воркеры продолжают). 1) на VM: sudo $LIB/worker-vm.sh status и sudo docker logs --tail 40 \$(sudo docker ps -aq --filter name=worker | head -1); 2) вставьте вывод в сессию Claude."
 fi
 exit 1

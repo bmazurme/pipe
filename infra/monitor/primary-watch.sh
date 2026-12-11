@@ -66,7 +66,7 @@ fi
 
 # 3a. the VM leads: the home board is a standby on purpose — watch the leader (the VM) instead of the board
 if [ -n "$leader_site" ] && [ "$leader_site" != pi ]; then
-  transition "primary" 0 "" "ℹ️ Лидер сейчас $leader_site, плата $primary_name — запасная: слежение за ней как за основной закончено."
+  transition "primary" 0 "" "ℹ️ Лидер сейчас $leader_site, плата $primary_name — запасная: слежение за ней как за основной закончено."$'\n\n'"ЧТО СДЕЛАТЬ: ничего. Теперь следим за лидером ($leader_site); если он перестанет отвечать, придёт отдельное сообщение."
   vm_health="$(curl -fsS -m 8 --resolve "$API_HOST:443:$VM_IP" "https://$API_HOST/api/v1/health" 2>/dev/null || true)"
   vm_leader="$(curl -s -o /dev/null -w '%{http_code}' -m 8 --resolve "$API_HOST:443:$VM_IP" "https://$API_HOST/api/v1/health/leader" 2>/dev/null || true)"
   bad=1; case "$vm_health" in *'"database":true'*) [ "$vm_leader" = 200 ] && bad=0;; esac
@@ -79,12 +79,12 @@ if [ -n "$leader_site" ] && [ "$leader_site" != pi ]; then
     lag=""
     seconds="$(ssh -o BatchMode=yes -o ConnectTimeout=5 "$SSH_USER@$REPLICA_HOST" 'c=$(docker ps --filter name='"$VM_REPLICA_FILTER"' -q | head -1); [ -n "$c" ] && docker exec "$c" psql -U bridge -Atc "select round(extract(epoch from now()-pg_last_xact_replay_timestamp()))" postgres' 2>/dev/null || true)"
     [ -n "$seconds" ] && lag=" Реплика БД VM на red: последняя применённая транзакция ${seconds} с назад."
-    advice=$'Если VM действительно недоступна, с вашей машины:\n  AGE_IDENTITY=<ваш ключ age> infra/failover/promote-pi.sh --dry-run\nпотом то же без --dry-run и слово PROMOTE-PI. Скрипт откажется, пока VM отвечает по любому из путей (имя, туннель, ssh). Если VM жива, а нужен просто возврат домой: infra/failover/switch-to-pi.sh check.'
+    advice=$'ЧТО СДЕЛАТЬ:\n1. Сначала убедитесь, что VM не выключена случайно или вами: консоль облака или ssh на '"$VM_IP"$'.\n2. Если пришло отдельное сообщение «предложение переключить на дом» — достаточно ответить в нём PROMOTE-PI, остальное сделается само.\n3. Иначе, если VM действительно недоступна, с вашей машины:\n  AGE_IDENTITY=<ваш ключ age> infra/failover/promote-pi.sh --dry-run\nпотом то же без --dry-run и слово PROMOTE-PI. Скрипт откажется, пока VM отвечает по любому из путей (имя, туннель, ssh).\n4. Если VM жива, а нужен просто возврат домой: infra/failover/switch-to-pi.sh check.'
     problem="🔴 Лидер — облачная VM ($VM_IP): $what — уже ${CONFIRM_RUNS} проверки подряд (наблюдает $ME).${lag}"$'\n'"$advice"
   else
     problem=""
   fi
-  transition "vm-leader" "$bad" "$problem" "✅ Облачная VM снова лидер и отвечает, база здорова." urgent
+  transition "vm-leader" "$bad" "$problem" "✅ Облачная VM снова лидер и отвечает, база здорова."$'\n\n'"ЧТО СДЕЛАТЬ: ничего. Если вы начинали переключение на дом вручную (promote-pi.sh) — остановитесь: VM отвечает, скрипт всё равно откажется." urgent
   # stage B (installed with --offer-promote): a VM silent on the API, confirmed by the alert above, is offered to be replaced by the home; one that answers at all withdraws the offer
   if offer_installed; then
     runs=0; read -r runs _ < "$STATE_DIR/vm-leader" 2>/dev/null || true
@@ -98,7 +98,7 @@ if [ -n "$leader_site" ] && [ "$leader_site" != pi ]; then
   exit 0
 fi
 # the home leads (or no label): whatever was said about the VM as the leader is over
-transition "vm-leader" 0 "" "ℹ️ Лидером снова стал дом: слежение за VM как за лидером закончено."
+transition "vm-leader" 0 "" "ℹ️ Лидером снова стал дом: слежение за VM как за лидером закончено."$'\n\n'"ЧТО СДЕЛАТЬ: ничего. Когда VM снова будет доступна — вернуть её резервом дома: infra/failover/failback-vm.sh (спросит слово FAILBACK-VM)."
 offer_installed && "$HERE/promote-offer.sh" reset
 
 # 3. the primary: the API must say the database is healthy
@@ -112,15 +112,15 @@ if [ "$bad" = 1 ]; then
   [ -n "$seconds" ] && lag=" Реплика на red: последняя применённая транзакция ${seconds} с назад."
 
   if [ "$failed_over" = 1 ]; then
-    advice="Основная роль сейчас на $primary_name (после переключения): автоматического решения нет — проверьте питание и сеть платы, затем infra/failover/README.md."
+    advice=$'ЧТО СДЕЛАТЬ: основная роль сейчас на '"$primary_name"$' (после переключения), автоматического решения нет:\n1. Проверьте питание и сеть платы '"$primary_name"$' (светятся ли индикаторы, отвечает ли ping '"$primary_ip"$').\n2. ssh pi@'"$primary_ip"$' и docker service ps bridge_backend --no-trunc | head -5 — почему не стартует.\n3. Дальше по infra/failover/README.md; не получается — откройте сессию Claude и вставьте это сообщение.'
   else
-    advice=$'Если плата действительно недоступна (питание, сеть, диск), с вашей машины:\n  AGE_IDENTITY=<ваш ключ age> infra/failover/failover.sh --dry-run\nпотом то же без --dry-run и слово FAILOVER. Скрипт откажется, пока плата отвечает. Сначала проверьте, не выключена ли она случайно.'
+    advice=$'ЧТО СДЕЛАТЬ:\n1. Сначала проверьте, не выключена ли плата случайно (питание, сеть, индикаторы).\n2. Если плата действительно недоступна (питание, сеть, диск), с вашей машины:\n  AGE_IDENTITY=<ваш ключ age> infra/failover/failover.sh --dry-run\nпотом то же без --dry-run и слово FAILOVER. Скрипт откажется, пока плата отвечает.'
   fi
   problem="🔴 Основная плата $primary_name ($primary_ip): $what — уже ${CONFIRM_RUNS} проверки подряд (наблюдает $ME).${lag}"$'\n'"$advice"
 else
   problem=""
 fi
 
-transition "primary" "$bad" "$problem" "✅ Основная плата $primary_name снова отвечает, база здорова." urgent
+transition "primary" "$bad" "$problem" "✅ Основная плата $primary_name снова отвечает, база здорова."$'\n\n'"ЧТО СДЕЛАТЬ: ничего. Если вы уже начали переключение на запасную плату (failover.sh) — остановитесь: скрипт откажется, пока плата отвечает." urgent
 [ "$bad" = 0 ] && echo "ok: $primary_name ($primary_ip) healthy" || echo "bad: $primary_name ($primary_ip) not healthy"
 exit 0

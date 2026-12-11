@@ -44,7 +44,8 @@ SITE_ID="${SITE_ID:-vm}"
 API_URLS="${API_URLS:-https://api.bridge.ntlstl.dev http://127.0.0.1:3300}"
 
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
-alert() { log "$1"; echo "[$(date -u +%FT%TZ)] $1" >> "$STATE_DIR/alerts.log"; if [ -n "${NOTIFY_CMD:-}" ]; then $NOTIFY_CMD "$1" || true; fi; }
+# alert "message" "what the owner does" — the second argument is the «ЧТО СДЕЛАТЬ» block (the owner's rule of 2026-12-11: always, also «ничего»); the log keeps the message alone
+alert() { log "$1"; echo "[$(date -u +%FT%TZ)] $1" >> "$STATE_DIR/alerts.log"; if [ -n "${NOTIFY_CMD:-}" ]; then $NOTIFY_CMD "$1"$'\n\n'"ЧТО СДЕЛАТЬ: ${2:-ничего.}" || true; fi; }
 mkdir -p "$STATE_DIR"
 
 # Tells bridge how a release went: report_deploy <deployed|rolled_back|failed> <full sha> [detail]. Never fails the deploy: no key = silent, bridge not reachable by any of API_URLS = kept for the next pass.
@@ -215,7 +216,7 @@ if [ "$SOAK_MINUTES" -gt 0 ]; then
   fi
   read -r _ soak_ready soak_told soak_prs < "$soak_file"
   if [ "${soak_ready:-0}" -gt "$(date +%s)" ]; then
-    [ "${soak_told:-0}" != 0 ] || { alert "VM: release ${sha:0:8} waits for its soak (~$(( (soak_ready - $(date +%s) + 59) / 60 )) min): ${soak_prs}"; echo "$release_id $soak_ready 1 $soak_prs" > "$soak_file"; }
+    [ "${soak_told:-0}" != 0 ] || { alert "VM: release ${sha:0:8} waits for its soak (~$(( (soak_ready - $(date +%s) + 59) / 60 )) min): ${soak_prs}" "ничего — версия развернётся сама после выдержки; если она не нужна, откатите (откат станет следующим релизом)."; echo "$release_id $soak_ready 1 $soak_prs" > "$soak_file"; }
     exit 0
   fi
 fi
@@ -225,7 +226,7 @@ log "new release $release_id (commit ${sha:0:8})"
 if [ "$VERIFY_SIGNATURES" != off ]; then
   # shellcheck disable=SC2086
   if why="$(verify_signatures $digests)"; then log "the signatures of release $release_id verify"
-  elif [ "$VERIFY_SIGNATURES" = enforce ]; then alert "VM: release ${sha:0:8} NOT deployed — the image signatures do not verify ($why)"; exit 1
+  elif [ "$VERIFY_SIGNATURES" = enforce ]; then alert "VM: release ${sha:0:8} NOT deployed — the image signatures do not verify ($why)" "ничего срочного — на VM остаётся прежняя версия, повтор на следующем проходе. Если подпись не проходит часами — вставьте это сообщение в сессию Claude."; exit 1
   else log "release ${sha:0:8}: signature check failed ($why) — deploying anyway (VERIFY_SIGNATURES=warn)"; fi
 fi
 
@@ -241,19 +242,19 @@ if [ "$deploy_failed" = 0 ] && wait_healthy; then
   if ! running_matches_release "$backend_d" "$frontend_d"; then
     echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/failed.txt"
     report_deploy rolled_back "$sha" 'Swarm rolled the services back to the previous images'
-    alert "VM: release ${sha:0:8} did not hold — Swarm rolled the services back to the previous images"; exit 1
+    alert "VM: release ${sha:0:8} did not hold — Swarm rolled the services back to the previous images" "ничего срочного — VM работает на прежней версии, этот релиз не повторяется. Вставьте это сообщение в сессию Claude: релиз нужно исправить новым PR."; exit 1
   fi
   if ! fence_holds; then
     log "the new backend reports leader:true while this database's term is epoch 0 — the fence is broken"
     docker service rollback bridge_backend >/dev/null 2>&1 || true; docker service rollback bridge_frontend >/dev/null 2>&1 || true
     echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/failed.txt"
     report_deploy rolled_back "$sha" 'the new backend made the standby VM claim leadership (the fence broke)'
-    alert "VM: release ${sha:0:8} ROLLED BACK — it made the standby VM claim leadership (the fence broke). Do not retry until it is fixed."; exit 1
+    alert "VM: release ${sha:0:8} ROLLED BACK — it made the standby VM claim leadership (the fence broke). Do not retry until it is fixed." "1) проверьте, что лидер один: curl -s https://api.bridge.ntlstl.dev/api/v1/health/leader и на VM docker service ls; 2) вручную ничего не запускайте; 3) вставьте это сообщение в сессию Claude — это ошибка релиза, чинится новым PR."; exit 1
   fi
   echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/deployed.txt"; rm -f "$STATE_DIR/failed.txt"
   write_version "${sha:0:8}" "$release_id"; current
   report_deploy deployed "$sha"
-  if fenced_by_term; then alert "VM: release ${sha:0:8} deployed (still fenced, healthy)"; else alert "VM: release ${sha:0:8} deployed (leader, healthy)"; fi
+  if fenced_by_term; then alert "VM: release ${sha:0:8} deployed (still fenced, healthy)" "ничего."; else alert "VM: release ${sha:0:8} deployed (leader, healthy)" "ничего."; fi
   exit 0
 fi
 
@@ -262,5 +263,5 @@ docker service rollback bridge_backend >/dev/null 2>&1 || log "could not roll ba
 docker service rollback bridge_frontend >/dev/null 2>&1 || log "could not roll back bridge_frontend (back to $old_frontend)"
 echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/failed.txt"
 if [ "$deploy_failed" = 1 ]; then report_deploy failed "$sha" 'docker service update failed'; else report_deploy rolled_back "$sha" 'the services did not become healthy in time'; fi
-alert "VM: release ${sha:0:8} did not come up healthy — rolled back to the previous one; the next release will be tried"
+alert "VM: release ${sha:0:8} did not come up healthy — rolled back to the previous one; the next release will be tried" "ничего срочного — VM работает на прежней версии. Причина: sudo journalctl -u pipe-vm-autodeploy -n 60 на VM; вставьте это сообщение в сессию Claude."
 exit 1
