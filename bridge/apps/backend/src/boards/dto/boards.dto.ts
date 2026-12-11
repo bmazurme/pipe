@@ -191,10 +191,15 @@ export class UpdateResultDto {
   message?: string;
 }
 
-// R2: the owner's switch for updating the workers by itself, and the window in which it may.
+// R2: the owner's switches for updating the workers (`enabled`) and the boards' scripts (`scripts`) by itself, and the window in which they may.
 export class SaveAutoUpdateDto {
   @IsBoolean()
   enabled: boolean;
+
+  // Left out = unchanged (an older client that only knows the worker switch).
+  @IsOptional()
+  @IsBoolean()
+  scripts?: boolean;
 
   @IsString()
   @MaxLength(16)

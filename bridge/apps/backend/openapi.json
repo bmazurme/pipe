@@ -12171,6 +12171,9 @@
           "enabled": {
             "type": "boolean"
           },
+          "scripts": {
+            "type": "boolean"
+          },
           "window": {
             "type": "string",
             "maxLength": 16

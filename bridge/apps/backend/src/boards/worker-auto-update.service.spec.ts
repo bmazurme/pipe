@@ -265,11 +265,34 @@ describe('WorkerAutoUpdateService settings', () => {
 
     await expect(service.view(1, NIGHT)).resolves.toMatchObject({
       enabled: false,
+      scripts: false,
       window: '03:00-05:00',
       timezone: 'Europe/Moscow',
       inWindowNow: true,
       last: null,
+      lastScripts: null,
     });
+  });
+
+  it('saves the scripts switch beside the workers one, and leaves it alone when a client does not send it', async () => {
+    const { service, settings } = make();
+
+    await service.save(1, {
+      enabled: false,
+      scripts: true,
+      window: '03:00-05:00',
+      timezone: 'Europe/Moscow',
+    });
+    expect(settings.upsert).toHaveBeenLastCalledWith(
+      expect.objectContaining({ enabled: false, scripts: true }),
+      ['userId'],
+    );
+    await service.save(1, {
+      enabled: true,
+      window: '03:00-05:00',
+      timezone: 'Europe/Moscow',
+    });
+    expect(settings.upsert.mock.calls[1][0]).not.toHaveProperty('scripts');
   });
 
   it('says when the window is and is not now', async () => {

@@ -52,7 +52,7 @@ beforeEach(() => {
         return failUpdate ? json({ message: failUpdate }, 409) : json({ id: 5, sha: 'x', repoPaths: [], status: 'pending' });
       }
       if (path === 'boards') return json(boards);
-      if (path === 'boards/auto-update') return json({ enabled: false, window: '03:00-05:00', timezone: 'Europe/Moscow', inWindowNow: false, last: null });
+      if (path === 'boards/auto-update') return json({ enabled: false, scripts: false, window: '03:00-05:00', timezone: 'Europe/Moscow', inWindowNow: false, last: null, lastScripts: null });
 
       return json([]);
     }),
