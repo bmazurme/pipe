@@ -58,7 +58,8 @@ cat > "$BIN/openssl" <<'SH'
 #!/usr/bin/env bash
 case "$1" in
   s_client) echo CERT ;;
-  x509) case "$*" in *-checkend*) [ -f "$FIX/cert-bad" ] && exit 1 || exit 0 ;; *-enddate*) [ -f "$FIX/cert-none" ] || echo "notAfter=Mar  3 10:00:00 2027 GMT" ;; esac ;;
+  x509) cat > /dev/null   # read the pipe like the real one: otherwise s_client sometimes dies of SIGPIPE and pipefail turns it into a flaky failure
+        case "$*" in *-checkend*) [ -f "$FIX/cert-bad" ] && exit 1 || exit 0 ;; *-enddate*) [ -f "$FIX/cert-none" ] || echo "notAfter=Mar  3 10:00:00 2027 GMT" ;; esac ;;
 esac
 SH
 chmod +x "$BIN"/*
