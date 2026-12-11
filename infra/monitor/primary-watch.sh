@@ -4,7 +4,8 @@
 # Run by pipe-primary-watch.timer every minute on blue (a manager that carries no load and is not the primary, not the replica).
 #
 # After CONFIRM_RUNS (3) bad minutes in a row it sends Telegram: what it saw (host down or only the service), how old the replica is,
-# and the exact command to switch over — it does NOT switch by itself: that needs your age key and your typed word (docs/ha-dr-plan.md §8).
+# and the exact command to switch over — it does NOT switch by itself: that needs your age key and your typed word (docs/ha-dr-plan.md §8). The one exception is
+# stage B while the VM leads (promote-offer.sh, installed with --offer-promote): it OFFERS the switch to the home and runs it after your PROMOTE-PI in Telegram or on GitHub.
 # Repeats every 30 min while it lasts, says so when the primary is back.
 #
 # When the VM leads (infra/failover/switch-to-vm.sh labels white's node `leader-site=vm` and stops its backend) the home board is a STANDBY: its API is down on purpose, and judging it would
@@ -39,6 +40,8 @@ VM_REPLICA_FILTER="${VM_REPLICA_FILTER:-bridgevm_standby}"
 ME="$(hostname)"
 
 up() { ping -c 1 -W 2 "$1" >/dev/null 2>&1; }
+# install.sh --offer-promote puts both next to this script; without them the watch only tells.
+offer_installed() { [ -x "$HERE/promote-offer.sh" ] && [ -x "$HERE/promote-pi.sh" ]; }
 
 # 1. who is the primary? (the label is the truth; the fallback only when the Swarm cannot answer)
 primary_ip="$PRIMARY_FALLBACK"; primary_name="$PRIMARY_FALLBACK"; failed_over=0; leader_site=""
@@ -82,11 +85,21 @@ if [ -n "$leader_site" ] && [ "$leader_site" != pi ]; then
     problem=""
   fi
   transition "vm-leader" "$bad" "$problem" "✅ Облачная VM снова лидер и отвечает, база здорова." urgent
+  # stage B (installed with --offer-promote): a VM silent on the API, confirmed by the alert above, is offered to be replaced by the home; one that answers at all withdraws the offer
+  if offer_installed; then
+    runs=0; read -r runs _ < "$STATE_DIR/vm-leader" 2>/dev/null || true
+    if [ "$bad" = 1 ] && [ -z "$vm_health" ]; then
+      [ "${runs:-0}" -ge "$CONFIRM_RUNS" ] && "$HERE/promote-offer.sh" 1
+    else
+      "$HERE/promote-offer.sh" 0
+    fi
+  fi
   [ "$bad" = 0 ] && echo "ok: the VM ($VM_IP) leads and is healthy" || echo "bad: the VM ($VM_IP) leads but is not healthy"
   exit 0
 fi
 # the home leads (or no label): whatever was said about the VM as the leader is over
 transition "vm-leader" 0 "" "ℹ️ Лидером снова стал дом: слежение за VM как за лидером закончено."
+offer_installed && "$HERE/promote-offer.sh" reset
 
 # 3. the primary: the API must say the database is healthy
 health="$(curl -fsS -m 6 "http://$primary_ip:$HEALTH_PORT/api/v1/health" 2>/dev/null || true)"
