@@ -4135,6 +4135,8 @@ export interface components {
             model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             providerCredentialId?: number;
             contextId?: number;
+            /** @enum {string} */
+            requiredCapability?: "fusion";
         };
         UpdateChatDto: {
             title?: string;

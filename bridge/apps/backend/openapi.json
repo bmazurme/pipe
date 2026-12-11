@@ -9072,6 +9072,12 @@
           },
           "contextId": {
             "type": "number"
+          },
+          "requiredCapability": {
+            "type": "string",
+            "enum": [
+              "fusion"
+            ]
           }
         },
         "required": [
