@@ -8,8 +8,9 @@
 # renamed, its volume stays — look at it before you remove it). It
 #   1. checks: the home really leads (red out of recovery, the leader record says site=pi with the epoch the database holds), the VM answers over ssh, runs NO bridge backend, and its `bridge-pg` is not
 #      streaming from anywhere already;
-#   2. on red: lets the replication role stream from the VM's tunnel address (a pg_hba line in the promoted database, reloaded — no restart), creates the slot `standby_vm`, and starts a small TCP
-#      forwarder `pipe-pg-vm-proxy` that publishes the promoted database ONLY on the tunnel address (10.77.0.2:5435) — nothing else listens there, and no restart of the leader's database;
+#   2. on red: creates the slot `standby_vm`, starts a small TCP
+#      forwarder `pipe-pg-vm-proxy` that publishes the promoted database ONLY on the tunnel address (10.77.0.2:5435) — nothing else listens there, and no restart of the leader's database — and lets the replication
+#      role in from the forwarder's network (a marked pg_hba line, reloaded — no restart; Postgres sees the forwarder's address, not the VM's);
 #   3. on the VM: `bridge-pg.sh standby-from` — the old container stopped and kept, a NEW volume filled by a base backup over the tunnel, a new container started as a standby;
 #   4. waits until the VM is streaming, and prints how to read the state.
 # What it does NOT do is the way back to the VM as the leader: that is a planned switch (the reverse of Stage 8), deliberately a separate, typed step — until then the home leads and the VM follows.
@@ -66,7 +67,7 @@ if printf '%s' "$vm_state" | grep -q '^bridge_backend 1/'; then die "the VM's br
 say "the VM answers and runs no bridge backend."
 
 if [ "$DRY_RUN" = 1 ]; then
-  say "dry run: would allow replication from $VM_WG in red's promoted database, create the slot $SLOT, start the tunnel-only forwarder on $RED_WG:$PROXY_PORT, make the VM's bridge-pg a standby (the old data kept aside), and wait for streaming. Nothing was changed."
+  say "dry run: would create the slot $SLOT, start the tunnel-only forwarder on $RED_WG:$PROXY_PORT, allow replication from the forwarder's network in red's promoted database, make the VM's bridge-pg a standby (the old data kept aside), and wait for streaming. Nothing was changed."
   exit 0
 fi
 
@@ -76,12 +77,24 @@ read -r -p "Make the VM's database a replica of the home? The VM's old database 
 [ "$answer" = FAILBACK-VM ] || { say "cancelled."; exit 1; }
 take_lock
 
-# --- 3. red: who may stream, the slot, the tunnel-only door
-hba="host replication replicator $VM_WG/32 scram-sha-256"
-red_ssh "c=\$(docker ps --filter name=bridgevm_standby -q | head -1); docker exec \"\$c\" sh -c 'f=\"\$PGDATA/pg_hba.conf\"; grep -qxF \"$hba\" \"\$f\" || echo \"$hba\" >> \"\$f\"' && printf '%s\\n' 'SELECT pg_reload_conf()' | docker exec -i \"\$c\" psql -U $DB_USER -At postgres >/dev/null"
+# --- 3. red: the slot, the tunnel-only door, who may stream through it
 printf '%s\n' "SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name='$SLOT') THEN 'slot exists' ELSE (SELECT 'slot created: ' || slot_name FROM pg_create_physical_replication_slot('$SLOT')) END" | red_psql
 printf '%s\n' "ALTER SYSTEM SET max_slot_wal_keep_size = '4GB'" | red_psql >/dev/null; printf '%s\n' 'SELECT pg_reload_conf()' | red_psql >/dev/null
 red_ssh "docker rm -f pipe-pg-vm-proxy >/dev/null 2>&1; docker run -d --name pipe-pg-vm-proxy --restart unless-stopped --network bridge_internal -p $RED_WG:$PROXY_PORT:5432 alpine/socat TCP-LISTEN:5432,fork,reuseaddr TCP:bridgevm_standby:5432 >/dev/null && echo 'forwarder up on $RED_WG:$PROXY_PORT'"
+# The VM's connection reaches the promoted database THROUGH the forwarder, so Postgres sees the forwarder's address on bridge_internal — not the VM's tunnel address (the first live run, 2026-12-11:
+# «no pg_hba.conf entry for replication connection from host 10.0.2.116»). The line therefore names the network's subnet (a recreated forwarder gets another address, and the stream must survive it);
+# the role still needs its password, and the forwarder itself is published on the tunnel address only. Lines of an earlier run (marked) are replaced; the database is not restarted.
+# read -d '' and not $(cat <<…): the Mac's bash 3.2 mis-parses an apostrophe inside a heredoc inside $( )
+IFS= read -r -d '' hba_script <<'REMOTE' || true
+set -e
+net="$(docker network inspect bridge_internal --format '{{(index .IPAM.Config 0).Subnet}}')"
+[ -n "$net" ] || { echo "bridge_internal has no subnet" >&2; exit 1; }
+c="$(docker ps --filter name=bridgevm_standby -q | head -1)"
+docker exec -e net="$net" "$c" sh -c 'f="$PGDATA/pg_hba.conf"; grep -v "pipe-pg-vm-proxy" "$f" > /tmp/hba.new || true; cat /tmp/hba.new > "$f"; echo "host replication replicator $net scram-sha-256 # pipe-pg-vm-proxy" >> "$f"'
+printf '%s\n' 'SELECT pg_reload_conf()' | docker exec -i "$c" psql -U "$DB_USER" -At postgres >/dev/null
+echo "replication allowed from the forwarder network $net"
+REMOTE
+red_ssh "DB_USER=$DB_USER; $hba_script"
 
 # --- 4. the VM
 say "the VM: the old database is kept aside, a new one is built from the home's…"
