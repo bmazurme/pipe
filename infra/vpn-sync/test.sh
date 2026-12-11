@@ -86,6 +86,12 @@ grep -q -- '--update-failure-action rollback' "$FIX/updates"; check "the swap ro
 cp "$FIX/secrets/$new" "$T/keep.json"; echo "$new" > "$FIX/current-secret-bridgew_vpn-client"; : > "$FIX/updates"; : > "$FIX/sent"
 sync; code=$?; [ "$code" = 0 ] && grep -q 'up to date (2 links' "$T/out" && [ ! -s "$FIX/updates" ] && [ "$(sent)" = 0 ]; check "the same links again → nothing is touched and nothing is said (idempotent: every manager may run it)" $?
 
+# ---------------------------------------------------------------- the service already runs the right secret (another manager swapped it), but THIS node's file is stale
+echo '{"stale":true}' > "$T/home/.pipe/xray-client.json"; : > "$FIX/updates"; sync
+grep -q 'up to date' "$T/out" && grep -q 'refreshed' "$T/out" && [ ! -s "$FIX/updates" ] && cmp -s "$T/home/.pipe/xray-client.json" "$FIX/secrets/$new"; check "up to date on the service but a stale ~/.pipe file on this node → the file is refreshed (else the next release deploy here brings the old pool back)" $?
+sync; ! grep -q 'refreshed' "$T/out"; check "…and an equal file is left alone" $?
+rm -f "$T/home/.pipe/xray-client.json"; sync; [ ! -f "$T/home/.pipe/xray-client.json" ]; check "a node with no such file (red, blue) does not get one" $?
+
 # ---------------------------------------------------------------- a link removed
 pool "$(q "$(mk 2)")"; sync; grep -q 'swapped' "$T/out" && grep -q "secret-rm $new" "$FIX/updates"; check "a link deleted on the page → the config is rebuilt without it and swapped in" $?
 python3 -c "

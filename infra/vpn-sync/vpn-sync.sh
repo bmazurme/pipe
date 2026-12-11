@@ -135,7 +135,17 @@ for service in $services; do
   hash="$(sha256sum "$out" | cut -c1-12)"
   new="xray_client_config_$hash"
   current="$(docker service inspect "$service" --format '{{range .Spec.TaskTemplate.ContainerSpec.Secrets}}{{if eq .File.Name "'"$SECRET_TARGET"'"}}{{.SecretName}}{{end}}{{end}}' 2>/dev/null)"
+  # the file a release deploy (deploy-worker.sh) reads on THIS node — kept equal to what runs, also when another manager already did the swap; otherwise the next
+  # release deploy here would bring the old pool back and the next pass would swap it away again
+  file="$PIPE_HOME/.pipe/xray-client$suffix.json"
+  refresh_file() {
+    [ "$DRY" = 1 ] && return 0
+    [ -f "$file" ] || return 0
+    cmp -s "$out" "$file" && return 0
+    install -m 600 -o "$PIPE_USER" "$out" "$file.new" 2>/dev/null && mv -f "$file.new" "$file" && echo "$stack: refreshed $file" || echo "(could not refresh $file)"
+  }
   if [ "$current" = "$new" ]; then
+    refresh_file
     echo "$stack: up to date ($n links, $new)"
     CONFIRM_RUNS=2 transition "update-$stack" 0 "" "✅ vpn-sync: $service снова обновляется."
     continue
@@ -157,11 +167,8 @@ for service in $services; do
   [ -z "$current" ] || args=(--secret-rm "$current" "${args[@]}")
   if docker service update "${args[@]}" "$service" >"$T/update.out" 2>&1; then
     echo "$stack: swapped ${current:-<none>} → $new ($n links)"
-    # the file the next release deploy (deploy-worker.sh) reads: the same bytes, so the same secret name — a release changes nothing here
-    file="$PIPE_HOME/.pipe/xray-client$suffix.json"
-    if [ -f "$file" ]; then
-      install -m 600 -o "$PIPE_USER" "$out" "$file.new" 2>/dev/null && mv -f "$file.new" "$file" || echo "(could not refresh $file)"
-    fi
+    # the same bytes, so the same secret name — a release deploy changes nothing here
+    refresh_file
     CONFIRM_RUNS=2 transition "update-$stack" 0 "" "✅ vpn-sync: $service снова обновляется."
     say "🔄 vpn-sync ($(hostname)): vpn-client стека $stack переведён на актуальные ссылки со страницы VPN ($n шт.)."
   else
