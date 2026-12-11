@@ -29,7 +29,7 @@ for tool in curl python3 flock; do command -v "$tool" >/dev/null || { echo "$too
 
 install -d -m 755 "$LIB"
 install -m 755 "$SRC/board-agent.sh" "$LIB/board-agent.sh"
-install -m 755 "$SRC/rollback.sh" "$LIB/rollback.sh"   # never replaced by an update: it restores a broken one
+install -m 755 "$SRC/rollback.sh" "$LIB/rollback.sh"   # a new one comes through the agent's self-update, and only after its own --selftest passed
 install -m 644 "$SRC/manifest.txt" "$LIB/manifest.txt"
 
 if [ ! -f /etc/pipe-boardagent.env ]; then

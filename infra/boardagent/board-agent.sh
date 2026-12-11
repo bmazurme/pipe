@@ -15,10 +15,11 @@
 #   - only scripts listed in the agent's own manifest (manifest.txt, copied by hand with the agent), to the place THAT list gives;
 #   - only scripts that are already installed here (it does not put new files on a board);
 #   - only from a commit that is on `main` (GitHub's compare says "behind" or "identical"), fetched from GitHub at that commit;
-#   - the agent itself (board-agent.sh, manifest.txt — nothing else of infra/boardagent/) only through the self-update below: a broken
-#     agent would leave the board with no way to be fixed from here, so the new version must first pass its own `selftest` (run from a
+#   - the agent itself (board-agent.sh, manifest.txt, rollback.sh — nothing else of infra/boardagent/) only through the self-update below: a
+#     broken agent would leave the board with no way to be fixed from here, so the new version must first pass its own `selftest` (run from a
 #     staging copy), the old one is kept in STATE_DIR/agent-prev, and if the new one then crashes on its first run the rollback unit
-#     (rollback.sh, installed by hand with the agent) puts the old one back;
+#     (rollback.sh) puts the old one back. rollback.sh is the net under all of this, so a new one is installed only after IT passed
+#     `rollback.sh --selftest` (a real rollback in a throwaway directory) from the staging copy; the old one is kept as agent-prev/rollback.sh;
 #   - every shell script passes `bash -n` before it replaces anything; the old file is kept, and everything is put back if any file
 #     of the decision fails to install or to verify.
 # The result goes back to bridge (a message on Telegram and the page).
@@ -52,7 +53,7 @@ CHOWN_CMD="${CHOWN_CMD:-chown}"
 MANIFEST_FILE="${MANIFEST_FILE:-/usr/local/lib/pipe-boardagent/manifest.txt}"
 CHECK_SCRIPT="${CHECK_SCRIPT:-/usr/local/lib/pipe-scriptcheck/check-scripts.sh}"
 HOST="${BOARD_HOST:-$(hostname)}"
-AGENT_VERSION=9
+AGENT_VERSION=10
 # S1(2): add the container hardening (see the header) when a worker is recreated. Off unless the board's settings file says WORKER_HARDEN=1.
 WORKER_HARDEN="${WORKER_HARDEN:-0}"
 WORKER_HARDEN_TMP_SIZE="${WORKER_HARDEN_TMP_SIZE:-128m}"
@@ -292,34 +293,53 @@ verify_self_update() {
   log "agent update verified"
 }
 
-# Replaces the agent (and its manifest) with the versions of this decision, safely. Only after `selftest` of the NEW pair passed.
+# Replaces the agent (its manifest, its rollback) with the versions of this decision, safely. Only after `selftest` of the NEW agent passed — and,
+# for a new rollback.sh, after `rollback.sh --selftest` of that file passed: the net under an agent update must not be replaced by an untried one.
 update_self() { # work-dir, then the repo paths of the agent files that changed
   local work="$1"; shift
   local stage="$work/self" f dest base
   mkdir -p "$stage" "$STATE_DIR/agent-prev" || { finish false "cannot prepare the agent update"; return 1; }
-  local agent_dest manifest_dest
+  local agent_dest manifest_dest rollback_dest=""
   agent_dest="$(installed_path_of infra/boardagent/board-agent.sh)" || { finish false "the agent is not in the manifest"; return 1; }
   manifest_dest="$(installed_path_of infra/boardagent/manifest.txt)" || { finish false "the agent manifest is not in the manifest"; return 1; }
-  # The staging pair: the new file where the decision has one, the installed one otherwise.
+  # A rollback.sh that is not in this board's manifest, or not installed, is simply not updated (older boards had it by hand, or not at all).
+  rollback_dest="$(installed_path_of infra/boardagent/rollback.sh 2>/dev/null)" || rollback_dest=""
+  [ -f "$rollback_dest" ] || rollback_dest=""
+  # The staging set: the new file where the decision has one, the installed one otherwise.
   cp "$agent_dest" "$stage/board-agent.sh" && cp "$manifest_dest" "$stage/manifest.txt" || { finish false "cannot copy the installed agent for the check"; return 1; }
-  for f in "$@"; do cp "$work/$(basename "$f")" "$stage/$(basename "$f")"; done
-  chmod 755 "$stage/board-agent.sh"
+  [ -z "$rollback_dest" ] || cp "$rollback_dest" "$stage/rollback.sh" || { finish false "cannot copy the installed rollback for the check"; return 1; }
+  local new_rollback=0
+  for f in "$@"; do
+    base="$(basename "$f")"
+    if [ "$base" = rollback.sh ]; then
+      [ -n "$rollback_dest" ] || continue
+      new_rollback=1
+    fi
+    cp "$work/$base" "$stage/$base"
+  done
+  chmod 755 "$stage/board-agent.sh"; [ ! -f "$stage/rollback.sh" ] || chmod 755 "$stage/rollback.sh"
 
   local out
   out="$(MANIFEST_FILE="$stage/manifest.txt" bash "$stage/board-agent.sh" selftest 2>&1)" \
     || { finish false "the new agent did not pass its own check — nothing replaced: $(printf '%s' "$out" | tail -c 400)"; return 1; }
+  if [ "$new_rollback" = 1 ]; then
+    out="$(bash "$stage/rollback.sh" --selftest 2>&1)" \
+      || { finish false "the new rollback.sh did not pass its own check — nothing replaced: $(printf '%s' "$out" | tail -c 400)"; return 1; }
+  fi
 
   rm -rf "$STATE_DIR/agent-prev"; mkdir -p "$STATE_DIR/agent-prev"
   cp -p "$agent_dest" "$STATE_DIR/agent-prev/board-agent.sh" && cp -p "$manifest_dest" "$STATE_DIR/agent-prev/manifest.txt" \
     || { finish false "could not keep the old agent — nothing replaced"; return 1; }
+  [ -z "$rollback_dest" ] || cp -p "$rollback_dest" "$STATE_DIR/agent-prev/rollback.sh" || { finish false "could not keep the old rollback — nothing replaced"; return 1; }
   echo "$UPDATE_ID $(date +%s)" > "$STATE_DIR/agent-update.pending"
 
   for f in "$@"; do
     base="$(basename "$f")"
-    case "$base" in board-agent.sh) dest="$agent_dest" ;; *) dest="$manifest_dest" ;; esac
+    case "$base" in board-agent.sh) dest="$agent_dest" ;; rollback.sh) dest="$rollback_dest"; [ -n "$dest" ] || continue ;; *) dest="$manifest_dest" ;; esac
     if ! cp "$stage/$base" "$dest.new.$$" || ! chmod "$(stat -c %a "$dest" 2>/dev/null || stat -f %Lp "$dest" 2>/dev/null || echo 755)" "$dest.new.$$" || ! mv -f "$dest.new.$$" "$dest"; then
       rm -f "$dest.new.$$"
       cp -p "$STATE_DIR/agent-prev/board-agent.sh" "$agent_dest"; cp -p "$STATE_DIR/agent-prev/manifest.txt" "$manifest_dest"
+      [ -z "$rollback_dest" ] || cp -p "$STATE_DIR/agent-prev/rollback.sh" "$rollback_dest"
       rm -f "$STATE_DIR/agent-update.pending"
       finish false "could not install the new agent — the old one is back"
       return 1
@@ -614,8 +634,8 @@ if update:
     [ -n "$rp" ] || continue
     if ! printf '%s' "$rp" | grep -qE '^infra/[A-Za-z0-9_./-]+$' || printf '%s' "$rp" | grep -q '\.\.'; then finish false "refused a path: $rp"; return 0; fi
     case "$rp" in
-      infra/boardagent/board-agent.sh|infra/boardagent/manifest.txt) ;;
-      infra/boardagent/*) finish false "refused: only the agent and its manifest can be updated from here ($rp)"; return 0 ;;
+      infra/boardagent/board-agent.sh|infra/boardagent/manifest.txt|infra/boardagent/rollback.sh) ;;
+      infra/boardagent/*) finish false "refused: only the agent, its manifest and its rollback can be updated from here ($rp)"; return 0 ;;
     esac
     dest="$(installed_path_of "$rp")" || { finish false "refused: $rp is not in this board's manifest"; return 0; }
     [ -f "$dest" ] || { log "$rp is not installed here — skipped"; continue; }

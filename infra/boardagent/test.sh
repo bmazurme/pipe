@@ -63,8 +63,8 @@ printf '#!/usr/bin/env bash\necho pull v2\n' > "$T/repo/$SHA/infra/backup/upload
 printf '#!/usr/bin/env bash\necho backup v1\n' > "$T/repo/$SHA/infra/backup/backup.sh"
 printf '#!/usr/bin/env bash\necho notify v2\n' > "$T/repo/$SHA/infra/notify/notify-telegram"
 cp "$T/repo/$SHA/infra/backup/"* "$T/repo/main/infra/backup/"; cp "$T/repo/$SHA/infra/notify/"* "$T/repo/main/infra/notify/"
-printf '%s|infra/backup/uploads-pull.sh\n%s|infra/backup/backup.sh\n%s|infra/notify/notify-telegram\n@BRIDGE_PI@/deploy.sh|infra/bridge-pi/deploy.sh\n%s|infra/backup/not-on-this-board.sh\n%s|infra/boardagent/board-agent.sh\n%s|infra/boardagent/manifest.txt\n' \
-  "$T/board/uploads-pull.sh" "$T/board/backup.sh" "$T/board/notify-telegram" "$T/board/nothing.sh" "$T/board/agent.sh" "$T/board/manifest.txt" > "$T/manifest.txt"
+printf '%s|infra/backup/uploads-pull.sh\n%s|infra/backup/backup.sh\n%s|infra/notify/notify-telegram\n@BRIDGE_PI@/deploy.sh|infra/bridge-pi/deploy.sh\n%s|infra/backup/not-on-this-board.sh\n%s|infra/boardagent/board-agent.sh\n%s|infra/boardagent/manifest.txt\n%s|infra/boardagent/rollback.sh\n' \
+  "$T/board/uploads-pull.sh" "$T/board/backup.sh" "$T/board/notify-telegram" "$T/board/nothing.sh" "$T/board/agent.sh" "$T/board/manifest.txt" "$T/board/rollback.sh" > "$T/manifest.txt"
 
 board() { # what the board has: uploads-pull old, the others as in the repository
   printf '#!/usr/bin/env bash\necho pull v1\n' > "$T/board/uploads-pull.sh"; chmod 750 "$T/board/uploads-pull.sh"
@@ -72,6 +72,7 @@ board() { # what the board has: uploads-pull old, the others as in the repositor
   printf '#!/usr/bin/env bash\necho notify v1\n' > "$T/board/notify-telegram"; chmod 755 "$T/board/notify-telegram"
   printf '#!/usr/bin/env bash\necho agent\n' > "$T/board/agent.sh"
   printf 'old manifest\n' > "$T/board/manifest.txt"
+  printf '#!/usr/bin/env bash\necho rollback v1\n' > "$T/board/rollback.sh"; chmod 755 "$T/board/rollback.sh"
 }
 decision() { # id path…
   local id="$1"; shift
@@ -114,7 +115,7 @@ python3 - "$T/calls/1" "$SHA" <<'PY'
 import json, sys
 body = json.loads(open(sys.argv[1]).read().split("\n", 1)[1])
 scripts = {s["repoPath"]: s["status"] for s in body["scripts"]}
-ok = (body["host"] == "ubuntu-red" and body["mainSha"] == sys.argv[2] and body["agentVersion"] == "9"
+ok = (body["host"] == "ubuntu-red" and body["mainSha"] == sys.argv[2] and body["agentVersion"] == "10"
       and scripts == {"infra/backup/uploads-pull.sh": "outdated", "infra/backup/backup.sh": "current", "infra/notify/notify-telegram": "outdated"})
 sys.exit(0 if ok else 1)
 PY
@@ -153,8 +154,8 @@ board_has uploads-pull.sh 'pull v1' && grep -q '"ok": false' <<< "$(last_result)
 fresh; FAKE_COMPARE=diverged; decision 15 infra/backup/uploads-pull.sh; agent apply
 board_has uploads-pull.sh 'pull v1'; check "…also a diverged one" $?
 
-fresh; decision 16 infra/boardagent/rollback.sh; agent apply
-grep -q 'only the agent and its manifest' <<< "$(last_result)"; check "refuses the rest of infra/boardagent (the installer and the rollback stay manual)" $?
+fresh; decision 16 infra/boardagent/install.sh; agent apply
+grep -q 'only the agent, its manifest and its rollback' <<< "$(last_result)"; check "refuses the rest of infra/boardagent (the installer and the units stay manual)" $?
 
 fresh; decision 17 infra/backup/uploads-pull.sh infra/evil/other.sh; agent apply
 board_has uploads-pull.sh 'pull v1' && grep -q 'not in this board' <<< "$(last_result)"; check "refuses a path outside its own manifest — and then changes nothing at all" $?
@@ -195,6 +196,19 @@ board_has agent.sh 'echo agent' && board_has manifest.txt 'old manifest' && [ ! 
 
 fresh; new_agent ok; printf '#!/usr/bin/env bash\nif then fi\n' > "$T/repo/$SHA/infra/boardagent/board-agent.sh"; decision 32 infra/boardagent/board-agent.sh; agent apply
 board_has agent.sh 'echo agent' && grep -q 'bash -n' <<< "$(last_result)"; check "a new agent with a syntax error is refused before anything" $?
+
+# rollback.sh is the net under the agent update: a new one goes in only after its own --selftest passed
+new_rollback() { printf '#!/usr/bin/env bash\n[ "${1:-}" = --selftest ] && { [ "%s" = ok ] && { echo "selftest ok"; exit 0; }; echo "selftest: broken rollback" >&2; exit 1; }\necho rollback v2\n' "$1" > "$T/repo/$SHA/infra/boardagent/rollback.sh"; }
+fresh; new_rollback ok; decision 40 infra/boardagent/rollback.sh; agent apply
+board_has rollback.sh 'rollback v2' && grep -q 'rollback v1' "$T/state/agent-prev/rollback.sh" && grep -q '"ok": true' <<< "$(last_result)"; check "a new rollback.sh that passes its own --selftest is installed, the old one kept" $?
+fresh; new_rollback fail; decision 41 infra/boardagent/rollback.sh; agent apply
+board_has rollback.sh 'rollback v1' && grep -q 'did not pass its own check' <<< "$(last_result)" && grep -q 'selftest: broken rollback' <<< "$(last_result)" && [ ! -e "$T/state/agent-update.pending" ]; check "a new rollback.sh that fails its --selftest replaces nothing, and says why" $?
+fresh; new_agent ok; new_rollback fail; decision 42 infra/boardagent/board-agent.sh infra/boardagent/manifest.txt infra/boardagent/rollback.sh; agent apply
+board_has agent.sh 'echo agent' && board_has manifest.txt 'old manifest' && board_has rollback.sh 'rollback v1'; check "…and a bad rollback.sh stops the agent update that came with it (all or nothing)" $?
+fresh; cp "$HERE/rollback.sh" "$T/repo/$SHA/infra/boardagent/rollback.sh"; decision 43 infra/boardagent/rollback.sh; agent apply
+cmp -s "$HERE/rollback.sh" "$T/board/rollback.sh"; check "the real rollback.sh from this checkout passes the check and installs" $?
+fresh; new_agent ok; new_rollback ok; decision 44 infra/boardagent/board-agent.sh infra/boardagent/manifest.txt infra/boardagent/rollback.sh; agent apply
+board_has agent.sh 'agent v2' && board_has rollback.sh 'rollback v2'; check "the agent, its manifest and its rollback are replaced together" $?
 
 fresh; new_agent ok; decision 33 infra/backup/uploads-pull.sh infra/boardagent/board-agent.sh infra/boardagent/manifest.txt; agent apply
 board_has uploads-pull.sh 'pull v2' && board_has agent.sh 'agent v2'; check "the other scripts of the decision are installed too, the agent last" $?
