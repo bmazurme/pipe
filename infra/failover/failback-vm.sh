@@ -113,8 +113,12 @@ vm_ssh "sudo $LIB/bridge-pg.sh standby-from $RED_WG $PROXY_PORT $SLOT"
 
 # --- 5. streaming?
 waited=0
-until printf '%s\n' "SELECT state FROM pg_stat_replication WHERE slot_name IS NULL OR true" | red_psql 2>/dev/null | grep -q streaming && printf '%s\n' "SELECT active FROM pg_replication_slots WHERE slot_name='$SLOT'" | red_psql 2>/dev/null | grep -q '^t$'; do
-  [ "$waited" -lt "$WAIT_SECONDS" ] || die "the VM is not streaming after ${WAIT_SECONDS}s — look at: ssh VM sudo docker logs bridge-pg"
+# the walsender that holds OUR slot is streaming (pg_stat_replication has no slot column: join through the slot's active_pid — the first version of this query could never succeed)
+until printf '%s\n' "SELECT r.state FROM pg_stat_replication r JOIN pg_replication_slots s ON s.active_pid = r.pid WHERE s.slot_name = '$SLOT'" | red_psql 2>/dev/null | grep -q streaming; do
+  if [ "$waited" -ge "$WAIT_SECONDS" ]; then
+    say "the VM's database, last log lines:"; vm_ssh 'sudo docker logs --tail 8 bridge-pg 2>&1' 2>&1 | sed 's/^/   /' || true
+    die "the VM is not streaming after ${WAIT_SECONDS}s — the lines above say why; the whole log: ssh VM sudo docker logs bridge-pg. The base backup itself is done: after fixing, a rerun builds another one (the half-built volume stays, harmless)."
+  fi
   sleep 5; waited=$((waited + 5))
 done
 say "the VM streams from the home (slot $SLOT active)."

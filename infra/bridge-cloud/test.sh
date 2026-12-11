@@ -63,7 +63,7 @@ echo "docker \$*" >> "$LOG"
 case "\$1" in
   volume) [ "\$2" = inspect ] && [ -f "$T/vol" ] && exit 0; [ "\$2" = inspect ] && exit 1; [ "\$2" = create ] && : > "$T/vol" ;;
   ps) if printf '%s ' "\$@" | grep -q -- '-a'; then [ -f "$T/ctr" ] && echo cid; else [ -f "$T/ctr_run" ] && echo cid; fi ;;
-  run) : > "$T/ctr"; : > "$T/ctr_run"; echo cid ;;
+  run) case "\$*" in *pg_controldata*) cat "$T/controldata" 2>/dev/null; exit 0;; esac; : > "$T/ctr"; : > "$T/ctr_run"; echo cid ;;
   start) : > "$T/ctr_run" ;;
   inspect) echo running ;;
   exec)
@@ -208,7 +208,7 @@ case "\$1" in
   stop) rm -f "$T/sb_run" ;;
   rename) : ;;
   volume) [ "\$2" = inspect ] && exit 1 ;;
-  run) case "\$*" in *pg_basebackup*) : > "$T/sb_basebackup" ;; esac; : > "$T/sb_ctr"; : > "$T/sb_run"; echo cid ;;
+  run) case "\$*" in *pg_controldata*) cat "$T/controldata" 2>/dev/null; exit 0;; *pg_basebackup*) : > "$T/sb_basebackup" ;; esac; : > "$T/sb_ctr"; : > "$T/sb_run"; echo cid ;;
 esac
 exit 0
 SH
@@ -220,6 +220,18 @@ grep -q 'pg_basebackup -h 10.77.0.2 -p 5435 -U replicator -D /var/lib/postgresql
 nv="$(cat "$T/etc/pipe-bridge-pg/volume")"; case "$nv" in bridge_pg_[0-9]*Z) true;; *) false;; esac && grep -q "docker volume create $nv" "$LOG" && grep -q -- "-v $nv:/var/lib/postgresql/data" <(grep 'docker run -d --name bridge-pg' "$LOG"); check "standby-from: a NEW volume is filled and used by the new container; its name is kept for later init runs" $?
 [ "$(ord 'pg_basebackup')" -lt "$(ord 'docker run -d --name bridge-pg')" ]; check "standby-from: the new container starts only after the base backup (never on an empty volume)" $?
 : > "$LOG"; rm -f "$T/sb_ctr" "$T/sb_run"; P init; grep -q -- "-v $nv:/var/lib/postgresql/data" "$LOG"; check "init after a failback uses the NEW volume (the old one is not mounted again by accident)" $?
+# a standby may not run with lower settings than its primary had (Postgres: «recovery aborted because of insufficient parameter settings» — the failback of 2026-12-11 restarted forever on max_connections 60 < 100)
+printf 'max_connections setting:                      100\nmax_worker_processes setting:                 8\nmax_wal_senders setting:                      10\nmax_prepared_xacts setting:                   0\nmax_locks_per_xact setting:                   64\n' > "$T/controldata"
+: > "$LOG"; : > "$T/sb_ctr"; : > "$T/sb_run"; P standby-from 10.77.0.2 5435 standby_vm
+R="$(grep 'docker run -d --name bridge-pg' "$LOG")"
+printf '%s' "$R" | grep -q -- '-c max_connections=60 -c max_connections=100' && printf '%s' "$R" | grep -q -- '-c max_wal_senders=10' && ! printf '%s' "$R" | grep -q -- '-c max_worker_processes' && ! printf '%s' "$R" | grep -q -- '-c max_locks_per_transaction'; check "standby-from: the new container takes the primary's higher settings from the backup's control file (max_connections 100, max_wal_senders 10), and only those that are higher" $?
+[ "$(ord 'pg_controldata')" -gt "$(ord 'pg_basebackup')" ] && [ "$(ord 'pg_controldata')" -lt "$(ord 'docker run -d --name bridge-pg')" ]; check "standby-from: …read AFTER the base backup and BEFORE the container starts" $?
+: > "$LOG"; : > "$T/sb_ctr"; : > "$T/sb_run"; P recreate; code=$?
+R="$(grep 'docker run -d --name bridge-pg' "$LOG")"
+[ "$code" = 0 ] && grep -q 'docker stop bridge-pg' "$LOG" && grep -q 'docker rm bridge-pg' "$LOG" && ! grep -qE 'volume rm|rm -rf' "$LOG" && printf '%s' "$R" | grep -q -- "-v $nv:/var/lib/postgresql/data" && printf '%s' "$R" | grep -q -- '-c max_connections=100'; check "recreate: the container is rebuilt on the SAME volume with the raised settings; no volume is touched (the way out of a restart loop)" $?
+rm -f "$T/controldata"; : > "$LOG"; : > "$T/sb_ctr"; : > "$T/sb_run"; P recreate; R="$(grep 'docker run -d --name bridge-pg' "$LOG")"
+[ "$?" = 0 ] && ! printf '%s' "$R" | grep -q -- '-c max_connections=100' && printf '%s' "$R" | grep -q -- '-c max_connections=60'; check "recreate: a data directory without higher settings gets none (nothing invented)" $?
+rm -f "$T/sb_ctr" "$T/sb_run"; P recreate; [ "$?" = 1 ] && grep -q 'no container' "$T/err"; check "recreate: no container → refused" $?
 P standby-from 'bad host!' 5435 slot; [ "$?" = 2 ]; check "standby-from: a malformed host is refused" $?
 P standby-from 10.77.0.2 5435 'x; drop'; [ "$?" = 2 ]; check "standby-from: a malformed slot name is refused" $?
 
