@@ -223,6 +223,34 @@ nv="$(cat "$T/etc/pipe-bridge-pg/volume")"; case "$nv" in bridge_pg_[0-9]*Z) tru
 P standby-from 'bad host!' 5435 slot; [ "$?" = 2 ]; check "standby-from: a malformed host is refused" $?
 P standby-from 10.77.0.2 5435 'x; drop'; [ "$?" = 2 ]; check "standby-from: a malformed slot name is refused" $?
 
+# ---- promote (return-to-vm.sh): the home's replica on the VM becomes the primary; the role gets THIS stack's password back; the replication role and slot are made
+cat > "$BIN/docker" <<SH
+#!/usr/bin/env bash
+echo "docker \$*" >> "$LOG"
+case "\$1" in
+  ps) printf 'cid\n' ;;
+  exec) shift; [ "\$1" = -i ] && shift; shift
+    case "\$1" in psql)
+      stdin=""; [ -t 0 ] || stdin="\$(cat)"; printf '%s\n' "\$*" >> "$T/pr_args"; [ -z "\$stdin" ] || printf '%s\n' "\$stdin" >> "$T/pr_stdin"
+      case "\$*" in
+        *pg_promote*) [ -n "\${FAKE_STUCK:-}" ] || : > "$T/pr_promoted" ;;
+        *pg_is_in_recovery*) if [ -f "$T/pr_promoted" ] || [ -n "\${FAKE_PRIMARY:-}" ]; then echo f; else echo t; fi ;;
+      esac ;;
+    esac ;;
+esac
+exit 0
+SH
+chmod +x "$BIN/docker"
+pr_reset() { rm -f "$T/pr_promoted" "$T/pr_args" "$T/pr_stdin"; : > "$LOG"; printf 'POSTGRES_PASSWORD=pgpw-of-this-vm\nREPLICATION_PASSWORD=replpw999\n' > "$T/etc/pipe-bridge-pg.env"; chmod 600 "$T/etc/pipe-bridge-pg.env"; }
+pr_reset; P promote; code=$?
+[ "$code" = 0 ] && grep -q '^promoted:' "$T/out" && grep -q 'pg_promote(wait => true' "$T/pr_args"; check "promote: a standby is promoted (pg_promote, waited for) and says so" $?
+grep -q "ALTER ROLE bridge WITH PASSWORD 'pgpw-of-this-vm'" "$T/pr_stdin" && ! grep -q 'pgpw-of-this-vm' "$LOG" "$T/pr_args"; check "promote: the role bridge gets THIS stack's password back (the data carries the home's) — on stdin, never in a command line" $?
+grep -q 'CREATE ROLE replicator\|ALTER ROLE replicator' "$T/pr_stdin" && grep -q "pg_create_physical_replication_slot('standby_red_vm')" "$T/pr_args" && ! grep -q 'replpw999' "$LOG" "$T/pr_args"; check "promote: the replication role and the slot red's new replica will use are made (a base backup carries no slot)" $?
+[ "$(grep -n 'pg_promote' "$T/pr_args" | head -1 | cut -d: -f1)" -lt "$(grep -n 'pg_create_physical_replication_slot' "$T/pr_args" | head -1 | cut -d: -f1)" ]; check "promote: the slot is made after the promotion (a standby cannot make one)" $?
+pr_reset; FAKE_PRIMARY=1 P promote; [ "$?" = 1 ] && grep -q 'not a standby' "$T/err" && ! grep -q 'pg_promote' "$T/pr_args" 2>/dev/null; check "promote: a database that is already a primary is refused, nothing is run" $?
+pr_reset; printf 'REPLICATION_PASSWORD=replpw999\n' > "$T/etc/pipe-bridge-pg.env"; P promote; [ "$?" = 1 ] && grep -q 'no POSTGRES_PASSWORD' "$T/err" && ! grep -q 'pg_promote' "$T/pr_args" 2>/dev/null; check "promote: no password for the backend's login → refused BEFORE the (irreversible) promotion" $?
+pr_reset; FAKE_STUCK=1 P promote; [ "$?" = 1 ] && grep -q 'did not finish' "$T/err" && ! grep -q 'ALTER ROLE' "$T/pr_stdin" 2>/dev/null; check "promote: a promotion that does not finish is an error and goes no further" $?
+
 # ---- deploy-cloud.sh (fake docker; bridge-pg.sh is replaced by a stub that prints the term)
 export DEPLOY_ALLOW_NONROOT=1
 mkdir -p "$T/dc/etc"; printf 'POSTGRES_PASSWORD=pgpw1234567890\n' > "$T/dc/etc/pipe-bridge-pg.env"
@@ -249,6 +277,13 @@ IMAGE_BACKEND='ghcr.io/o/b:stable' IMAGE_FRONTEND="$IMG_F" DC up; [ "$?" = 1 ] &
 echo "3|vm" > "$TERM_FILE"; IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND="$IMG_F" DC up; [ "$?" = 1 ] && grep -q "own term is '3|vm', not epoch 0" "$T/err" && ! grep -q 'stack deploy' "$LOG"; check "deploy-cloud up: a database whose term is not epoch 0 is refused (the backend would not start fenced)" $?
 echo "0|vm" > "$TERM_FILE"; FAKE_NO_PG=1 IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND="$IMG_F" DC up; [ "$?" = 1 ] && grep -q 'bridge-pg is not running' "$T/err"; check "deploy-cloud up: no bridge-pg: refused" $?
 IMAGE_FRONTEND="$IMG_F" DC up; [ "$?" = 1 ] && grep -q 'IMAGE_BACKEND is not set' "$T/err"; check "deploy-cloud up: no image given: refused, says who supplies them" $?
+echo "5|vm" > "$TERM_FILE"; IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND="$IMG_F" DC up --as-leader; code=$?
+[ "$code" = 0 ] && grep -q "docker stack deploy --compose-file $HERE/bridge-cloud.yml --with-registry-auth --resolve-image always bridge" "$LOG" && grep -q 'deployed as the LEADER (term 5|vm)' "$T/out"; check "deploy-cloud up --as-leader: a database whose term says «the VM leads» (5/vm) is deployed, with the digest-pinned images" $?
+echo "0|vm" > "$TERM_FILE"; IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND="$IMG_F" DC up --as-leader; [ "$?" = 1 ] && grep -q 'needs this database.s own term to be' "$T/err" && ! grep -q 'stack deploy' "$LOG"; check "deploy-cloud up --as-leader: the fenced standby's term (0/vm) is refused — nobody made this VM a leader" $?
+echo "5|pi" > "$TERM_FILE"; IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND="$IMG_F" DC up --as-leader; [ "$?" = 1 ] && ! grep -q 'stack deploy' "$LOG"; check "deploy-cloud up --as-leader: a term that names the HOME is refused" $?
+echo "5|vm" > "$TERM_FILE"; IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND='ghcr.io/o/f:stable' DC up --as-leader; [ "$?" = 1 ] && grep -q 'not pinned by digest' "$T/err" && ! grep -q 'stack deploy' "$LOG"; check "deploy-cloud up --as-leader: the images must still be pinned by digest" $?
+echo "5|vm" > "$TERM_FILE"; IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND="$IMG_F" DC up; [ "$?" = 1 ] && grep -q "not epoch 0" "$T/err" && ! grep -q 'stack deploy' "$LOG"; check "deploy-cloud up (plain): a leader's term is still refused — --as-leader must be asked for" $?
+echo "0|vm" > "$TERM_FILE"
 grep -v '^EMAILS=' "$DE" > "$T/e2"; cp "$T/e2" "$DE"; IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND="$IMG_F" DC up; [ "$?" = 1 ] && grep -q 'missing in .*EMAILS' "$T/err"; check "deploy-cloud up: a missing required key is refused" $?
 printf 'POSTGRES_PASSWORD=a$b"c&d\nJWT_SECRET=j\nREFRESH_JWT_SECRET=r\nCREDENTIALS_ENC_KEY=k\nEMAILS=e@e.e\nTOUCH=x\n' > "$DE"; chmod 600 "$DE"; IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND="$IMG_F" DC up; [ "$?" = 0 ]; check "deploy-cloud up: the env file is read as data (a \$, a quote and an & in a value do nothing)" $?
 

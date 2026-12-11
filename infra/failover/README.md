@@ -129,6 +129,25 @@ For a VM that is **alive and leading** (the state `switch-to-vm.sh` leaves); a d
 
 **Afterwards:** the VM's database is a copy as of the switch — run `infra/bridge-cloud/refresh-vm-db.sh` before the next `switch-to-vm.sh`; drop white's kept previous database after the week. Tests: `test-switch-pi.sh` (71 checks, fake ssh) and `test-way-back-pg.sh` (the data path on two real Postgres containers: dump → staged load → swap → counts → term; skipped without docker).
 
+## Returning the VM as leader after the home took over (`return-to-vm.sh`)
+```bash
+infra/failover/return-to-vm.sh check                             # every precondition and the plan; changes nothing
+infra/failover/return-to-vm.sh switch [--accept-no-leader-backup]   # asks you to type RETURN-TO-VM
+infra/failover/return-to-vm.sh abort                             # undo a half-done switch while the record still names the home
+```
+The state this starts from is what `promote-pi.sh` leaves, plus `failback-vm.sh`: the home leads **from red** (the promoted `bridgevm_standby`, epoch N / site pi, the stack on red, `bridge-primary` + `failover=active` on red's node), and the VM's `bridge-pg` is a **streaming replica** of it with its backend at 0. `switch-to-vm.sh` does not fit here — it starts from «white leads, the VM is a fenced standby with its own term 0/vm» (its `check` refuses with «the VM's database has its own term …»). So there is no dump and no staged copy: the replica is **promoted** once it has everything. Same order as the other switches — the old leader stops before the new one may write, no traffic moves until the new leader has been seen working on its own address, DNS last:
+0. the helper scripts go to the VM and it **pulls the home's exact images** (the data carries their migrations — the VM's own image may be older);
+1. red's node gets `leader-site=vm` (deploy.sh/autodeploy then refuse to start a stack there; blue's primary-watch reads the label from the node that holds `bridge-primary`, i.e. red), **then** the home's backend is scaled to 0 — the window starts;
+2. the replica must have replayed everything (lag 0) and **every table must hold the same number of rows** on red and the VM; uploads (`uploads-sync.sh to-vm`) and the landing (`landing-sync.sh to-vm`, warning only) follow;
+3. the home's keys → `deploy-cloud.sh load-secrets` (through the workstation, never printed), `TELEGRAM_POLLING=true`; **then** `bridge-pg.sh promote` (pg_promote; the role `bridge` gets this stack's password back — the data carries the home's; the replication role and slot `standby_red_vm`), the VM's term `N+1 / vm`, and the stack with the home's images (`deploy-cloud.sh up --as-leader`, which accepts only a term «epoch ≥ 1, site vm»); health 200 / leader 200 on its own port;
+4. from the workstation, over the real certificate, `--resolve`d to the VM's address, API and frontend answer 200 — before DNS;
+5. DNS on white: `flip.sh vm --epoch N+1 --apply` — **the point of return is before this step**;
+6. the home becomes the VM's replica again: red's promoted database is stopped, its volume is **copied aside** (`vmstandby_pgdata_home_<time>`, kept) and rebuilt as a standby of the VM (`cloud-pg.sh replica`) — what `promote-pi.sh` expects to find; the backup chain follows the VM.
+
+**A failure before step 5 undoes itself:** the VM's backend stops first, then the label comes off red and its backend returns. If it failed after the VM's replica was promoted, the VM's database is a primary now, no longer a replica — run `failback-vm.sh` again (it keeps the old database aside). After the record is written there is no automatic way back (`promote-pi.sh`). Red's old database is stopped **before** the rebuild on purpose: a stale primary left running on red is what `promote-pi.sh` would «continue» with; with the service gone it refuses until the replica streams again.
+
+**What you do first (ЧТО СДЕЛАТЬ):** 1) `infra/failover/failback-vm.sh` and type FAILBACK-VM — the VM becomes the home's replica; 2) `return-to-vm.sh check` until it says «every precondition holds»; 3) `return-to-vm.sh switch` and type RETURN-TO-VM; 4) afterwards open the site, send `/status` to the bot, and drop the kept volume `vmstandby_pgdata_home_*` on red after a week. Tests: `test-return.sh` (77 checks, fake ssh/curl) and, for the two helpers it needs, `infra/bridge-cloud/test.sh` (`bridge-pg.sh promote`, `deploy-cloud.sh up --as-leader`). **Never run for real** — `check` against the live hosts is the first step.
+
 ## Rehearsal checklist (needs a window of about an hour; white switched off)
 
 Before (white up, evening or weekend, nobody mid-task):
