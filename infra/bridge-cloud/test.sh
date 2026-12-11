@@ -226,6 +226,8 @@ printf 'max_connections setting:                      100\nmax_worker_processes 
 R="$(grep 'docker run -d --name bridge-pg' "$LOG")"
 printf '%s' "$R" | grep -q -- '-c max_connections=60 -c max_connections=100' && printf '%s' "$R" | grep -q -- '-c max_wal_senders=10' && ! printf '%s' "$R" | grep -q -- '-c max_worker_processes' && ! printf '%s' "$R" | grep -q -- '-c max_locks_per_transaction'; check "standby-from: the new container takes the primary's higher settings from the backup's control file (max_connections 100, max_wal_senders 10), and only those that are higher" $?
 [ "$(ord 'pg_controldata')" -gt "$(ord 'pg_basebackup')" ] && [ "$(ord 'pg_controldata')" -lt "$(ord 'docker run -d --name bridge-pg')" ]; check "standby-from: …read AFTER the base backup and BEFORE the container starts" $?
+# the volume name carries the second, and the standby-from above made its own: re-read it, or a second boundary between the two makes this check flaky
+nv="$(cat "$T/etc/pipe-bridge-pg/volume")"
 : > "$LOG"; : > "$T/sb_ctr"; : > "$T/sb_run"; P recreate; code=$?
 R="$(grep 'docker run -d --name bridge-pg' "$LOG")"
 [ "$code" = 0 ] && grep -q 'docker stop bridge-pg' "$LOG" && grep -q 'docker rm bridge-pg' "$LOG" && ! grep -qE 'volume rm|rm -rf' "$LOG" && printf '%s' "$R" | grep -q -- "-v $nv:/var/lib/postgresql/data" && printf '%s' "$R" | grep -q -- '-c max_connections=100'; check "recreate: the container is rebuilt on the SAME volume with the raised settings; no volume is touched (the way out of a restart loop)" $?
