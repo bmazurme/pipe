@@ -1,5 +1,7 @@
 # infra/failover — white is gone: red takes over the whole stack
 
+> The step-by-step manual runbook — building everything from scratch, every outage scenario with commands and checks, and the lessons of the 2026-12-11 drill — is [`docs/runbook-recovery.md`](../../docs/runbook-recovery.md); `infra/recovery/verify.sh` is its one-command, read-only state check.
+
 `infra/standby` keeps a hot copy of the database on red. This is the rest: the application, the files, the secrets, the roles.
 It is a **runbook with scripts you start by hand** — deliberately not automatic (you asked for a manual confirmation, and a
 promoted replica next to a living primary is worse than an outage).
