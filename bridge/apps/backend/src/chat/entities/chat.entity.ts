@@ -50,4 +50,9 @@ export class Chat extends BaseEntity {
   // What the chat is for when it is not a conversation ('router': the task-size classifier). Such a turn runs without tools.
   @Column({ type: 'varchar', length: 32, nullable: true })
   purpose: string | null;
+
+  // A worker capability this chat needs (WorkerCapability, e.g. 'fusion'): only a worker that has it may claim a turn (worker-eligibility.ts's
+  // claimCapabilityChatSql), the same rule a Worker job's requiredCapability already follows. Null = any worker.
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  requiredCapability: string | null;
 }

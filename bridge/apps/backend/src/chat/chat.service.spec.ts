@@ -93,6 +93,7 @@ describe('ChatService', () => {
         providerCredentialId: null,
         title: null,
         purpose: null,
+        requiredCapability: null,
       });
       expect(chat).toMatchObject({ id: 1, model: ChatModel.Gpt });
     });

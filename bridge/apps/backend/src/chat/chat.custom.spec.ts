@@ -165,7 +165,8 @@ describe('ChatService — custom model', () => {
 
       messages.query.mockClear();
       await service.claim(7, { id: 5, version: '0.1.0' });
-      expect(sqlOf()[1]).toHaveLength(3);
+      // Too old even for the capability clause (needs 0.4.0): no extra param either.
+      expect(sqlOf()[1]).toEqual(['running', 'pending', 7]);
     });
 
     it('limits a current worker to the chats whose key allows it', async () => {

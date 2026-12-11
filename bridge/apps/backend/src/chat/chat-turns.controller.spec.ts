@@ -189,6 +189,60 @@ describe('ChatTurnsController claim', () => {
       );
     },
   );
+
+  it("passes a managed worker's capabilities to the claim, and hands the chat's requiredCapability back to it", async () => {
+    const claimArgs: unknown[][] = [];
+    const chatService = {
+      claim: jest.fn((...args: unknown[]) => {
+        claimArgs.push(args);
+        return Promise.resolve({
+          chat: {
+            id: 2,
+            model: 'sonnet',
+            contextText: null,
+            requiredCapability: 'fusion',
+          },
+          message: { id: 3 },
+          history: [],
+        });
+      }),
+    };
+    const workersService = {
+      mayTakeChatTurn: jest.fn().mockResolvedValue(true),
+      findById: jest.fn().mockResolvedValue({
+        id: 9,
+        version: '0.4.0',
+        capabilities: ['fusion'],
+      }),
+    };
+    const controller = controllerWith({
+      chatService,
+      workersService,
+      runCredentials: {
+        resolve: jest.fn().mockResolvedValue({
+          claudeToken: 'tok',
+          provider: null,
+          codex: null,
+        }),
+      },
+    });
+    const r = {
+      status: jest.fn().mockReturnThis(),
+      end: jest.fn(),
+      json: jest.fn(),
+    };
+
+    await controller.claim({ id: 1, workerId: 9 }, r as never);
+
+    expect(claimArgs[0][1]).toEqual({
+      id: 9,
+      version: '0.4.0',
+      capabilities: ['fusion'],
+    });
+    expect(r.json).toHaveBeenCalledWith(
+      expect.objectContaining({ requiredCapability: 'fusion' }),
+    );
+  });
 });
 
 describe('ChatTurnsController claim — the system snapshot (A11)', () => {

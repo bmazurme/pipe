@@ -77,7 +77,13 @@ export class ChatTurnsController {
     const claimed = mayTake
       ? await this.chatService.claim(
           currentUser.id,
-          worker ? { id: worker.id, version: worker.version ?? null } : null,
+          worker
+            ? {
+                id: worker.id,
+                version: worker.version ?? null,
+                capabilities: worker.capabilities ?? null,
+              }
+            : null,
         )
       : null;
 
@@ -140,6 +146,7 @@ export class ChatTurnsController {
       provider,
       claudeToken,
       codex,
+      requiredCapability: claimed.chat.requiredCapability,
       context,
       history: claimed.history,
       toolless: isToolless(claimed.chat.purpose),

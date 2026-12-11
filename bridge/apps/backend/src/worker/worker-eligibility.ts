@@ -151,10 +151,18 @@ export function claimEligibilitySql(
 // pending-turn query. `params` already holds $1..$3; a worker that may take custom chats adds its id as $4. A legacy worker (null)
 // and a worker too old to know the model never get a custom chat; otherwise only those whose key allows this worker.
 export function claimCustomChatSql(
-  worker: { id: number; version: string | null } | null,
+  worker: {
+    id: number;
+    version: string | null;
+    capabilities?: string[] | null;
+  } | null,
   params: unknown[],
 ): string {
-  return claimCodexChatSql(worker) + claimCustomOnlyChatSql(worker, params);
+  return (
+    claimCodexChatSql(worker) +
+    claimCustomOnlyChatSql(worker, params) +
+    claimCapabilityChatSql(worker, params)
+  );
 }
 
 // A Codex chat: only a worker that can run Codex, and only while a sign-in is free ($3 is the account in the turn query).
@@ -164,6 +172,34 @@ function claimCodexChatSql(
   return worker && workerSupportsCodex(worker.version)
     ? ` AND (c.model::text <> 'codex' OR EXISTS (${freeCodexSql('$3')}))`
     : ` AND c.model::text <> 'codex'`;
+}
+
+// The first worker release that can run a chat turn pinned to a capability (chatTurn.ts's dispatch on turn.requiredCapability, e.g.
+// fusionChat.ts for 'fusion') rather than silently running it as an ordinary, tool-less conversation that never reaches the capability
+// at all. Older workers may already have 'fusion' ticked for Worker jobs (a much older mechanism, worker-eligibility's capability
+// check alone, no version gate) — this stops one of THOSE from being offered a fusion CHAT it would get visibly wrong.
+export const MIN_CAPABILITY_CHAT_WORKER_VERSION = '0.4.0';
+
+export function workerSupportsCapabilityChat(
+  version: string | null | undefined,
+): boolean {
+  return versionAtLeast(version, MIN_CAPABILITY_CHAT_WORKER_VERSION);
+}
+
+// A chat that needs a worker capability (e.g. 'fusion'): only a worker new enough AND whose own `capabilities` has it may claim a
+// turn — the same idea as a Job's requiredCapability (claimEligibilitySql), plus the version gate above. A legacy worker (null, a
+// personal API key) never gets one: it reports no capabilities and no version.
+export function claimCapabilityChatSql(
+  worker: { version?: string | null; capabilities?: string[] | null } | null,
+  params: unknown[],
+): string {
+  if (!worker || !workerSupportsCapabilityChat(worker.version)) {
+    return ` AND c."requiredCapability" IS NULL`;
+  }
+
+  params.push(worker.capabilities ?? []);
+
+  return ` AND (c."requiredCapability" IS NULL OR c."requiredCapability" = ANY($${params.length}::text[]))`;
 }
 
 function claimCustomOnlyChatSql(

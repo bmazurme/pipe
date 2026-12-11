@@ -9,7 +9,7 @@ import type {
   TChatMessage,
 } from '@gravity-ui/aikit';
 import { ArrowDownToLine, BookOpen, Paperclip, Pencil } from '@gravity-ui/icons';
-import { Alert, Button, Icon, Select, Text, TextInput } from '@gravity-ui/uikit';
+import { Alert, Button, Checkbox, Icon, Select, Text, TextInput } from '@gravity-ui/uikit';
 import { Dialog } from '../../shared/ui/Dialog';
 
 import { triggerBlobDownload } from '../../shared/lib/parcelCrypto';
@@ -195,6 +195,8 @@ export function ChatPage() {
 
   const [chatToDelete, setChatToDelete] = useState<ChatType | null>(null);
   const [newChatModel, setNewChatModel] = useState<ChatModelId>('sonnet');
+  // A new chat pinned to Fusion 360 (a live conversation through its MCP tools) — only a Claude model can carry it (bridge refuses any other).
+  const [newChatFusion, setNewChatFusion] = useState(false);
   // Like the model, fixed once the chat exists; never remembered between chats.
   const [newChatContextId, setNewChatContextId] = useState<number | undefined>(undefined);
   const { data: contextsData } = useListContextsQuery();
@@ -313,6 +315,7 @@ export function ChatPage() {
     newChatModel,
     newChatContextId,
     newChatProviderCredentialId: newChatKeyId ?? customKeys[0]?.id,
+    newChatRequiredCapability: newChatFusion ? 'fusion' : undefined,
     hasPendingReply,
     lastReplyStatus: lastReply?.status,
     messagesLoaded: Boolean(messagesData),
@@ -338,6 +341,7 @@ export function ChatPage() {
   const handleNewChat = () => {
     setActiveChatId(null);
     setNewChatContextId(undefined);
+    setNewChatFusion(false);
     composer.reset();
   };
 
@@ -429,6 +433,15 @@ export function ChatPage() {
         disabled={Boolean(activeChat) && (hasPendingReply || isChangingModel)}
         width={150}
       />
+      {!activeChat && isClaudeModel(newChatModel) && (
+        <Checkbox
+          size="l"
+          checked={newChatFusion}
+          onUpdate={setNewChatFusion}
+        >
+          Fusion 360
+        </Checkbox>
+      )}
       {activeModel === 'custom' &&
         (customKeys.length > 0 ? (
           <Select

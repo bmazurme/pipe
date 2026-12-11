@@ -1,6 +1,7 @@
 import { ChatBridgeClient, ClaimedChatTurn } from './chatBridgeClient.js';
 import { clipReasoning, clipReply } from './chatReply.js';
 import { claudeChat } from './chatRunners/claudeChat.js';
+import { fusionChat } from './chatRunners/fusionChat.js';
 import { codexChat } from './chatRunners/codexChat.js';
 import { openAiCompatibleChat } from './chatRunners/openAiCompatibleChat.js';
 import { toolsetForTurn } from './chatTools.js';
@@ -48,7 +49,18 @@ export async function processChatTurn(
       throw new Error('Нет входа Codex для этого хода: загрузите auth.json на странице Worker');
     }
 
-    const { text, reasoning } = provider.tool === 'codex'
+    // Driven from Fusion 360's own MCP tools, not whatever the model's own provider normally offers — bridge only ever pins this
+    // to a Claude model (chat.service.ts's createChat), checked again here since a stale/misconfigured worker should fail clearly,
+    // not silently fall back to a tool-less conversation.
+    if (turn.requiredCapability === 'fusion' && provider.tool !== 'claude') {
+      throw new Error('Fusion 360 работает только с моделью Claude (Sonnet, Opus или Haiku) — ей нужна оболочка');
+    }
+
+    const { text, reasoning } = turn.requiredCapability === 'fusion' && provider.tool === 'claude'
+      ? await fusionChat(turn.history, provider.claudeModel, config.workDir, config.proxyUrl, (report) => {
+          reports.push(client.reportClaudeUsage(report));
+        }, turn.claudeToken, (text) => client.reportProgress(turn.messageId, text), turn.context, chatTimeoutSec * 1000, options.shutdown)
+      : provider.tool === 'codex'
       ? await codexChat(turn.history, turn.codex!, config.workDir, releaseCodex, {
           proxyUrl: config.proxyUrl,
           context: turn.context,

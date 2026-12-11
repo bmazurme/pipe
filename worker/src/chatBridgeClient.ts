@@ -34,6 +34,8 @@ export interface ClaimedChatTurn {
   history: ChatHistoryEntry[];
   // An internal question (the router's classifier): run it with no tools and no attachments.
   toolless?: boolean;
+  // A worker capability this chat is pinned to (today only 'fusion'): run the turn with that capability's tools instead of the usual path.
+  requiredCapability?: string | null;
 }
 
 // Same auth shape as WorkerBridgeClient (a single personal API key, no
