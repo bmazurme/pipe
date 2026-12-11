@@ -29,6 +29,7 @@ RED_WG=10.77.0.2; VM_WG=10.77.0.1
 DB_USER="${DB_USER:-bridge}"
 WAIT_SECONDS="${WAIT_SECONDS:-180}"
 LIB=/usr/local/lib/pipe-bridge-cloud
+CLOUD_DIR="${CLOUD_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../bridge-cloud" && pwd)}"
 DRY_RUN=0
 [ "${1:-}" = --dry-run ] && DRY_RUN=1
 # The path from this machine to the hosts can be flaky (the first live run, 2026-12-11, died at the VM step on «Connection timed out during banner exchange»; switch-to-pi.sh has the same cure):
@@ -45,6 +46,8 @@ red_ssh_in() { ssh "${SSH_BASE[@]}" "$RED" "$@"; }
 white_ssh() { ssh -n "${SSH_BASE[@]}" "$WHITE" "$@"; }
 # shellcheck disable=SC2086
 vm_ssh() { ssh -n "${SSH_BASE[@]}" $VM_SSH_OPTS "$VM" "$@"; }
+# shellcheck disable=SC2086
+vm_ssh_in() { ssh "${SSH_BASE[@]}" $VM_SSH_OPTS "$VM" "$@"; }
 red_psql() { red_ssh_in 'c=$(docker ps --filter name=bridgevm_standby -q | head -1); [ -n "$c" ] && docker exec -i "$c" psql -v ON_ERROR_STOP=1 -U '"$DB_USER"' -d ntlstl-db -At -F "|"'; }
 
 LOCK_DIR='.pipe-switch.lock'; LOCKED=0
@@ -108,7 +111,9 @@ REMOTE
 red_ssh "DB_USER=$DB_USER; $hba_script"
 
 # --- 4. the VM
-say "the VM: the old database is kept aside, a new one is built from the home's…"
+# The VM must run THIS checkout's bridge-pg.sh: a stale copy (left there by an earlier run from an older checkout) once started the replica with too low settings and the stream never began (2026-12-11).
+tar -C "$CLOUD_DIR" -c bridge-pg.sh | vm_ssh_in "sudo install -d -m 755 $LIB && sudo tar -x --no-same-owner -C $LIB && sudo chmod 755 $LIB/bridge-pg.sh"
+say "the VM: bridge-pg.sh from this checkout installed; the old database is kept aside, a new one is built from the home's…"
 vm_ssh "sudo $LIB/bridge-pg.sh standby-from $RED_WG $PROXY_PORT $SLOT"
 
 # --- 5. streaming?

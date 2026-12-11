@@ -256,6 +256,8 @@ printf 'FAILBACK-VM\n' > "$T/in_ok"; STDIN="$T/in_ok" F; code=$?
 [ "$code" = 0 ] && grep -q 'the VM streams from the home' "$T/out"; check "failback-vm: typed FAILBACK-VM → red prepared, the VM rebuilt as a standby, streaming confirmed" $?
 grep -q 'host replication replicator $net scram-sha-256 # pipe-pg-vm-proxy' "$LOG" && grep -q 'docker network inspect bridge_internal' "$LOG" && ! grep -q 'replicator 10.77.0.1/32' "$LOG" && grep -q -- '-p 10.77.0.2:5435:5432' "$LOG"; check "failback-vm: replication is allowed from the FORWARDER's network (Postgres sees the forwarder, not the VM — the first live run was refused for exactly this), and the forwarder is published on the TUNNEL address only (not 0.0.0.0)" $?
 a="$(ord 'mkdir')"; c="$(ord 'docker run -d --name pipe-pg-vm-proxy')"; b="$(ord 'pg_hba.conf')"; d="$(ord 'standby-from 10.77.0.2 5435 standby_vm')"
+e="$(ord 'tar -x --no-same-owner -C /usr/local/lib/pipe-bridge-cloud')"
+[ -n "$e" ] && [ "$e" -lt "$d" ]; check "failback-vm: this checkout's bridge-pg.sh is installed on the VM BEFORE the base backup (a stale copy there once started the replica with too low settings)" $?
 [ "$a" -lt "$c" ] && [ "$c" -lt "$b" ] && [ "$b" -lt "$d" ]; check "failback-vm: lock → the door → who may stream through it → the VM's base backup (the VM never starts before red is ready)" $?
 ! grep -qE 'volume rm|rm -rf /var/lib|docker rm .*bridge-pg|DROP DATABASE' "$LOG"; check "failback-vm: nothing of the VM's old database is deleted" $?
 grep -q 'rm -rf "$HOME/.pipe-switch.lock"' "$LOG"; check "failback-vm: the lock is released at the end" $?
