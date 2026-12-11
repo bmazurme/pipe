@@ -31,7 +31,11 @@ WAIT_SECONDS="${WAIT_SECONDS:-180}"
 LIB=/usr/local/lib/pipe-bridge-cloud
 DRY_RUN=0
 [ "${1:-}" = --dry-run ] && DRY_RUN=1
-SSH_BASE=(-o BatchMode=yes -o ConnectTimeout=15)
+# The path from this machine to the hosts can be flaky (the first live run, 2026-12-11, died at the VM step on «Connection timed out during banner exchange»; switch-to-pi.sh has the same cure):
+# ONE connection per host is opened up front, with retries, and every later command rides on it — no new banner exchange left to lose.
+SSH_CTL="$(mktemp -d /tmp/fb.XXXXXX)"   # /tmp, not $TMPDIR: a unix-socket path is limited to ~104 characters on macOS
+SSH_BASE=(-o BatchMode=yes -o ConnectTimeout=60 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ControlMaster=auto -o "ControlPath=$SSH_CTL/%C" -o ControlPersist=30m)
+close_ssh() { local s; for s in "$SSH_CTL"/*; do if [ -S "$s" ]; then ssh -o "ControlPath=$s" -O exit x >/dev/null 2>&1 || true; fi; done; rm -rf "$SSH_CTL"; }
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'REFUSED: %s\n' "$*" >&2; exit 1; }
@@ -49,10 +53,17 @@ take_lock() {
   else die "another switch is running (or crashed): $(red_ssh "cat \"\$HOME/$LOCK_DIR/owner\" 2>/dev/null" || echo unknown). If you are SURE nothing runs: ssh $RED rm -rf $LOCK_DIR"; fi
 }
 release_lock() { [ "$LOCKED" = 1 ] && red_ssh "rm -rf \"\$HOME/$LOCK_DIR\"" >/dev/null 2>&1 || true; }
-trap release_lock EXIT
+trap 'release_lock; close_ssh' EXIT
 
 # --- 1. checks
-red_ssh true >/dev/null 2>&1 || die "red does not answer over ssh."
+nap() { sleep "${NAP_SECONDS:-$1}"; }   # tests set NAP_SECONDS=0
+warm_ssh() { # warm_ssh <label> <ssh function>: open (or re-open) the shared connection, 6 tries 10 s apart — only a refused connection is retried, nothing runs on the host
+  local label="$1" fn="$2" n=0
+  until "$fn" true >/dev/null 2>&1; do n=$((n + 1)); [ "$n" -ge 6 ] && return 1; say "   ($label: the connection failed — again in 10 s, $n/6)"; nap 10; done
+}
+warm_ssh red red_ssh || die "red does not answer over ssh (6 attempts) — nothing was changed."
+warm_ssh vm vm_ssh || die "the VM does not answer over ssh (6 attempts, 10 s apart) — bring it up first, with its stack off; nothing was changed."
+warm_ssh white white_ssh || true
 recovery="$(printf '%s\n' 'SELECT pg_is_in_recovery()' | red_psql 2>/dev/null)" || die "the promoted database (bridgevm_standby) is not running on red."
 [ "$recovery" = f ] || die "red's database is still a replica (in recovery) — the home does not lead; there is nothing for the VM to follow."
 term="$(printf '%s\n' 'SELECT epoch, site FROM site_leader WHERE id = 1' | red_psql)"
