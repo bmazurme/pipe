@@ -16,6 +16,7 @@ import { ContextService } from '../context/context.service';
 import { MAX_CONTEXT_LENGTH } from '../context/context.limits';
 import { describeRun, FINISHED_STATUSES } from '../worker/run-history';
 import { ProviderCredentialsService } from '../worker/provider-credentials.service';
+import { WORKER_CAPABILITY_LABEL } from '../worker/capabilities';
 import { claimCustomChatSql } from '../worker/worker-eligibility';
 import { CodexCredentialsService } from '../worker/codex-credentials.service';
 import { WorkerService } from '../worker/worker.service';
@@ -118,12 +119,42 @@ export class ChatService {
       );
     }
 
+    // A chat pinned to a worker capability (today only 'fusion') is driven from the model's own shell (its MCP tools) — only Claude has one;
+    // and better a clear answer now than turns that wait forever for a worker that does not exist.
+    if (dto.requiredCapability) {
+      const label =
+        WORKER_CAPABILITY_LABEL[
+          dto.requiredCapability as keyof typeof WORKER_CAPABILITY_LABEL
+        ];
+
+      if (
+        dto.model !== ChatModel.Sonnet &&
+        dto.model !== ChatModel.Opus &&
+        dto.model !== ChatModel.Haiku
+      ) {
+        throw new BadRequestException(
+          `${label} требует модель Claude (Sonnet, Opus или Haiku) — ей нужна оболочка`,
+        );
+      }
+      if (
+        !(await this.workerService.hasEnabledWorkerWith(
+          userId,
+          dto.requiredCapability,
+        ))
+      ) {
+        throw new BadRequestException(
+          `Нет включённого worker с ${label} — добавьте его на странице Worker`,
+        );
+      }
+    }
+
     return this.chatRepository.save({
       userId,
       model: dto.model,
       providerCredentialId,
       title: null,
       purpose,
+      requiredCapability: dto.requiredCapability ?? null,
       ...(context
         ? { contextName: context.name, contextText: context.content }
         : {}),
@@ -386,7 +417,11 @@ export class ChatService {
   // the model and is allowed by the chat's key — the same rule as for a job (worker-eligibility.ts).
   async claim(
     userId: number,
-    worker: { id: number; version: string | null } | null = null,
+    worker: {
+      id: number;
+      version: string | null;
+      capabilities?: string[] | null;
+    } | null = null,
   ): Promise<{
     message: ChatMessage;
     chat: Chat;

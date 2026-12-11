@@ -1,9 +1,11 @@
 import { JobModel } from './entities/job.entity';
 import {
+  claimCapabilityChatSql,
   claimCustomChatSql,
   claimEligibilitySql,
   whyWorkerCannotRun,
   workerHasCapability,
+  workerSupportsCapabilityChat,
   workerSupportsCodex,
   workerSupportsCustom,
 } from './worker-eligibility';
@@ -231,5 +233,68 @@ describe('Codex', () => {
     ).toContain(
       `c.model::text <> 'codex' OR EXISTS (SELECT 1 FROM codex_credentials cc WHERE cc."userId" = $3`,
     );
+  });
+});
+
+describe('claimCapabilityChatSql', () => {
+  it('workerSupportsCapabilityChat needs 0.4.0 or newer', () => {
+    expect(workerSupportsCapabilityChat('0.4.0')).toBe(true);
+    expect(workerSupportsCapabilityChat('1.0.0')).toBe(true);
+    expect(workerSupportsCapabilityChat('0.3.9')).toBe(false);
+    expect(workerSupportsCapabilityChat(null)).toBe(false);
+  });
+
+  it('a legacy worker (a personal API key) never gets a chat pinned to a capability', () => {
+    expect(claimCapabilityChatSql(null, [])).toBe(
+      ` AND c."requiredCapability" IS NULL`,
+    );
+  });
+
+  it("a managed worker new enough gets it only when its own capabilities include the chat's", () => {
+    const params: unknown[] = [];
+    const clause = claimCapabilityChatSql(
+      { version: '0.4.0', capabilities: ['fusion'] },
+      params,
+    );
+
+    expect(clause).toBe(
+      ` AND (c."requiredCapability" IS NULL OR c."requiredCapability" = ANY($1::text[]))`,
+    );
+    expect(params).toEqual([['fusion']]);
+  });
+
+  it('a worker with no capabilities still takes an ordinary (unpinned) chat', () => {
+    const params: unknown[] = [];
+
+    claimCapabilityChatSql({ version: '0.4.0', capabilities: null }, params);
+    expect(params).toEqual([[]]);
+  });
+
+  it("an old worker never gets a capability-pinned chat, even one that already has 'fusion' ticked for Worker jobs", () => {
+    const params: unknown[] = [];
+
+    expect(
+      claimCapabilityChatSql(
+        { version: '0.3.0', capabilities: ['fusion'] },
+        params,
+      ),
+    ).toBe(` AND c."requiredCapability" IS NULL`);
+    expect(params).toEqual([]);
+  });
+
+  it('claimCustomChatSql folds the capability clause in too, so a Fusion chat only reaches a worker that has it', () => {
+    const withFusion = claimCustomChatSql(
+      { id: 9, version: '0.4.0', capabilities: ['fusion'] },
+      [1, 2, 3],
+    );
+    const without = claimCustomChatSql(
+      { id: 9, version: '0.4.0', capabilities: [] },
+      [1, 2, 3],
+    );
+
+    expect(withFusion).toMatch(
+      /c\."requiredCapability" = ANY\(\$\d+::text\[\]\)/,
+    );
+    expect(without).toMatch(/c\."requiredCapability" = ANY\(\$\d+::text\[\]\)/);
   });
 });

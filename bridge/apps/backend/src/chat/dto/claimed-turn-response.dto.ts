@@ -29,6 +29,9 @@ export class ClaimedTurnResponseDto {
   claudeToken: string | null;
   // A Codex turn's leased ChatGPT sign-in; handed back when the turn ends.
   codex: ClaimedCodexDto | null;
+  // A worker capability this chat is pinned to (today only 'fusion'): the worker runs the turn with that capability's MCP tools, not
+  // the usual toolless/bridge-tool chat path. Null for an ordinary conversation.
+  requiredCapability: string | null;
   // Text of the Context snapshotted into the chat at creation; null when none was attached.
   context: string | null;
   // Every message in the chat up to and including the user message this
