@@ -89,7 +89,11 @@ other="$(docker node ls -q 2>/dev/null | xargs -r docker node inspect --format '
 [ -z "$other" ] || { echo "a failover to $other is active — refusing to deploy from $(hostname). Failback is a deliberate procedure: infra/failover/README.md" >&2; exit 1; }
 
 [ -f "$ENV_FILE" ] || { echo "no $ENV_FILE" >&2; exit 1; }
-[ -s "$XRAY" ] || { echo "missing $XRAY (the Xray client config for your VPN server) — OUT=$XRAY ./vless-to-xray.sh" >&2; exit 1; }
+# A node that has no config yet (a new or rebuilt one) gets it from bridge's VPN page — nobody pastes a link onto a node (infra/vpn-sync, which also keeps it current afterwards).
+if [ ! -s "$XRAY" ] && [ -x /usr/local/lib/pipe-vpn-sync/vpn-sync.sh ]; then
+  sudo -n env PIPE_USER="$(id -un)" /usr/local/lib/pipe-vpn-sync/vpn-sync.sh --seed "$XRAY" || true
+fi
+[ -s "$XRAY" ] || { echo "missing $XRAY (the Xray client config) — it is built from bridge's VPN page: install infra/vpn-sync (it seeds this file), or by hand: OUT=$XRAY ./vless-to-xray.sh" >&2; exit 1; }
 set -a
 # shellcheck disable=SC1090
 . "$ENV_FILE"

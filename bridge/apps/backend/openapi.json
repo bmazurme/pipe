@@ -3105,6 +3105,27 @@
         ]
       }
     },
+    "/api/v1/boards/agent/vpn-pool": {
+      "get": {
+        "operationId": "VpnAgentController_pool",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VpnPoolResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "VpnAgent"
+        ]
+      }
+    },
     "/api/v1/vpn/connections": {
       "get": {
         "operationId": "VpnConnectionsController_list",
@@ -10974,6 +10995,29 @@
           "sshUser",
           "sshPassword",
           "confirm"
+        ]
+      },
+      "VpnPoolResponseDto": {
+        "type": "object",
+        "properties": {
+          "links": {
+            "description": "vless:// links of the active connection (a subscription is already expanded), at most MAX_POOL_LINKS",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "standby": {
+            "description": "links of the connections marked «Резерв» that are not already in `links` — a client uses them only when `links` is empty",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "links",
+          "standby"
         ]
       },
       "VpnConnectionResponseDto": {
