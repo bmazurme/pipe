@@ -49,6 +49,10 @@ LOCK="${VPN_SYNC_LOCK:-/var/lock/pipe-vpn-sync.lock}"
 LIB="${MONITOR_LIB:-/usr/local/lib/pipe-monitor/monitor-lib.sh}"
 export STATE_DIR="${STATE_DIR:-/var/lib/pipe-vpn-sync}"
 SECRET_TARGET=/usr/local/etc/xray/config.json
+# A swap restarts the proxy, so it happens only when the links REALLY changed, and not more often than this (a guard if a link's text ever varies by itself).
+SWAP_MIN_INTERVAL="${SWAP_MIN_INTERVAL:-300}"
+LABEL_KEY=pipe.vpn-sync.key
+LABEL_AT=pipe.vpn-sync.at
 
 log() { echo "[$(date +%T)] $*"; }
 # The alert state machine of infra/monitor (CONFIRM_RUNS bad passes in a row, repeats, «fixed» when it ends); without it a plain message.
@@ -116,6 +120,25 @@ then
   exit 0
 fi
 CONFIRM_RUNS=3 transition pool-empty 0 "" "✅ vpn-sync: на странице VPN снова есть ссылки."
+# What the links ARE, not how they are spelled: a subscription hands out the same servers with a different SNI on every request (found on 2026-12-11: the config, hence its hash, changed
+# every minute and the proxy was restarted every minute). An ordinary link counts as a whole, a standby link by server, port, user and Reality key. The key travels on the secret itself
+# as a label, so every manager compares with the same thing.
+key="$(python3 - "$T/links.txt" <<'PYKEY'
+import sys, hashlib
+from urllib.parse import urlsplit, parse_qs
+active, standby = [], set()
+for line in open(sys.argv[1]):
+    line = line.strip()
+    if not line:
+        continue
+    if line.startswith("@standby"):
+        u = urlsplit(line[len("@standby"):].strip())
+        standby.add((u.hostname, u.port or 443, u.username, (parse_qs(u.query).get("pbk") or [""])[0]))
+    else:
+        active.append(line)
+print(hashlib.sha256(repr((sorted(active), sorted(standby))).encode()).hexdigest()[:16])
+PYKEY
+)"
 n="$(grep -vc '^@standby' "$T/links.txt")"
 nstandby="$(grep -c '^@standby' "$T/links.txt" || true)"
 extra=""; [ "${nstandby:-0}" = 0 ] || extra=" + резерв: $nstandby"
@@ -154,10 +177,28 @@ for service in $services; do
     cmp -s "$out" "$file" && return 0
     install -m 600 -o "$PIPE_USER" "$out" "$file.new" 2>/dev/null && mv -f "$file.new" "$file" && echo "$stack: refreshed $file" || echo "(could not refresh $file)"
   }
+  cur_key=""; cur_at=0
+  if [ -n "$current" ]; then
+    cur_key="$(docker secret inspect "$current" --format "{{index .Spec.Labels \"$LABEL_KEY\"}}" 2>/dev/null || true)"
+    cur_at="$(docker secret inspect "$current" --format "{{index .Spec.Labels \"$LABEL_AT\"}}" 2>/dev/null || true)"
+  fi
+  case "$cur_at" in ''|*[!0-9]*) cur_at=0;; esac
+  if [ -n "$cur_key" ] && [ "$cur_key" = "$key" ] && [ "$current" != "$new" ]; then
+    echo "$stack: up to date ($n links$extra; the links are the same as in the running config, only their spelling differs)"
+    CONFIRM_RUNS=2 transition "update-$stack" 0 "" "✅ vpn-sync: $service снова обновляется."
+    continue
+  fi
   if [ "$current" = "$new" ]; then
     refresh_file
     echo "$stack: up to date ($n links, $new)"
     CONFIRM_RUNS=2 transition "update-$stack" 0 "" "✅ vpn-sync: $service снова обновляется."
+    continue
+  fi
+
+  # a different key but a swap only a moment ago: wait (a link that changes by itself must never restart the proxy every minute)
+  now_s="$(date +%s)"
+  if [ -n "$cur_key" ] && [ $((now_s - cur_at)) -lt "$SWAP_MIN_INTERVAL" ]; then
+    echo "$stack: the links changed again $((now_s - cur_at)) s after the last swap (less than ${SWAP_MIN_INTERVAL} s) — waiting"
     continue
   fi
 
@@ -173,7 +214,7 @@ for service in $services; do
 
   if [ "$DRY" = 1 ]; then echo "$stack: would swap ${current:-<none>} → $new ($n links)"; continue; fi
 
-  docker secret inspect "$new" >/dev/null 2>&1 || docker secret create "$new" "$out" >/dev/null 2>&1 || docker secret inspect "$new" >/dev/null 2>&1 || {
+  docker secret inspect "$new" >/dev/null 2>&1 || docker secret create --label "$LABEL_KEY=$key" --label "$LABEL_AT=$(date +%s)" "$new" "$out" >/dev/null 2>&1 || docker secret inspect "$new" >/dev/null 2>&1 || {
     CONFIRM_RUNS=2 transition "update-$stack" 1 "🔴 vpn-sync на $(hostname): не удалось создать секрет $new для $service.
 
 ЧТО СДЕЛАТЬ: на этом узле sudo docker secret ls | head и sudo journalctl -u pipe-vpn-sync -n 30; vpn-client остаётся на прежнем конфиге, повтор — раз в минуту." "✅ vpn-sync: $service снова обновляется."; continue; }
