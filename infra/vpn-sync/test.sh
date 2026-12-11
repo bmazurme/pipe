@@ -45,8 +45,16 @@ case "$1 $2" in
       *Secrets*) cat "$FIX/current-secret-$3" 2>/dev/null;;
     esac;;
   "service update") [ -f "$FIX/update-fails" ] && { echo "update paused: task failed"; exit 1; }; echo "$*" >> "$FIX/updates";;
-  "secret inspect") [ -f "$FIX/secrets/$3" ];;
-  "secret create") mkdir -p "$FIX/secrets"; cp "$4" "$FIX/secrets/$3";;
+  "secret inspect")
+    case "$*" in
+      *--format*) # a label of the secret: the value, empty when there is none (or no such secret)
+        name="$3"; case "$*" in *vpn-sync.key*) label=pipe.vpn-sync.key;; *) label=pipe.vpn-sync.at;; esac
+        [ -f "$FIX/labels/$name" ] && sed -n "s/^$label=//p" "$FIX/labels/$name" | head -1; exit 0;;
+      *) [ -f "$FIX/secrets/$3" ];;
+    esac;;
+  "secret create")
+    shift 2; labels=(); while [ "$1" = --label ]; do labels+=("$2"); shift 2; done
+    name="$1"; file="$2"; mkdir -p "$FIX/secrets" "$FIX/labels"; cp "$file" "$FIX/secrets/$name"; : > "$FIX/labels/$name"; for l in "${labels[@]}"; do echo "$l" >> "$FIX/labels/$name"; done;;
   "run --rm") [ -f "$FIX/xray-test-fails" ] && { echo "Failed to start: invalid config"; exit 23; }; exit 0;;
 esac
 SH
@@ -93,6 +101,8 @@ sync; ! grep -q 'refreshed' "$T/out"; check "…and an equal file is left alone"
 rm -f "$T/home/.pipe/xray-client.json"; sync; [ ! -f "$T/home/.pipe/xray-client.json" ]; check "a node with no such file (red, blue) does not get one" $?
 
 # ---------------------------------------------------------------- a link removed
+# the previous swap was a moment ago: age it past the minimum interval, as time would
+f="$FIX/labels/$new"; [ ! -f "$f" ] || printf 'pipe.vpn-sync.key=%s\npipe.vpn-sync.at=%s\n' "$(sed -n 's/^pipe.vpn-sync.key=//p' "$f")" "$(( $(date +%s) - 1000 ))" > "$f"
 pool "$(q "$(mk 2)")"; sync; grep -q 'swapped' "$T/out" && grep -q "secret-rm $new" "$FIX/updates"; check "a link deleted on the page → the config is rebuilt without it and swapped in" $?
 python3 -c "
 import json
@@ -145,6 +155,22 @@ reset; pool "$(q "$(mk 1)")"; touch "$FIX/xray-test-fails"; sync; sync; grep -q 
 reset; pool "$(q "$(mk 1)")"; touch "$FIX/update-fails"; sync; sync; grep -q 'ЧТО СДЕЛАТЬ: на этом узле sudo docker service ps' "$FIX/sent"; check "swap failed: the message gives the commands to look with" $?
 reset; pool "$(q "$(mk 1)")"; sync; grep -q 'ЧТО СДЕЛАТЬ: ничего' "$FIX/sent"; check "a change that was made: the message says nothing is needed" $?
 reset; touch "$FIX/bridge-down"; for _ in 1 2 3 4; do UNREACHABLE_RUNS=4 sync; done; grep -q 'ЧТО СДЕЛАТЬ: 1) проверьте, отвечает ли bridge' "$FIX/sent"; check "bridge unreachable for long: the message says how to check and that it is expected during a switch" $?
+
+# ---------------------------------------------------------------- the same links spelled differently are NOT a change (the 2026-12-11 flapping: a subscription's SNI differs on every request)
+applied() { n2="$(sed -n 's/.*secret-add source=\(xray_client_config_[0-9a-f]*\),.*/\1/p' "$FIX/updates" | tail -1)"; echo "$n2" > "$FIX/current-secret-bridgew_vpn-client"; }
+respell() { sed 's/sni=example.com/sni=rotated.example/'; }
+reset; pool "$(q "$(mk 1)")" "$(q "$(mk 7)"),$(q "$(mk 8)")"; sync; applied; : > "$FIX/updates"; : > "$FIX/sent"
+pool "$(q "$(mk 1)")" "$(q "$(mk 7 | respell)"),$(q "$(mk 8 | respell)")"; sync
+[ ! -s "$FIX/updates" ] && grep -q 'only their spelling differs' "$T/out" && [ "$(sent)" = 0 ]; check "standby links with a DIFFERENT SNI (same servers) → no swap, no message: the proxy is not restarted for spelling" $?
+pool "$(q "$(mk 1)")" "$(q "$(mk 8)"),$(q "$(mk 7)")"; sync; [ ! -s "$FIX/updates" ]; check "the standby links in another ORDER → no swap" $?
+pool "$(q "$(mk 1 | respell)")" "$(q "$(mk 7)"),$(q "$(mk 8)")"; printf 'pipe.vpn-sync.key=%s\npipe.vpn-sync.at=%s\n' "$(sed -n 's/^pipe.vpn-sync.key=//p' "$FIX/labels/$(cat "$FIX/current-secret-bridgew_vpn-client")")" "$(( $(date +%s) - 1000 ))" > "$FIX/labels/$(cat "$FIX/current-secret-bridgew_vpn-client")"; sync
+grep -q 'swapped' "$T/out"; check "an ORDINARY link's edit (its SNI changed on the page) IS a change → swapped, once the minimum interval has passed" $?
+applied; : > "$FIX/updates"
+pool "$(q "$(mk 1 | respell)")" "$(q "$(mk 7)"),$(q "$(mk 8)"),$(q "$(mk 9)")"; sync
+[ ! -s "$FIX/updates" ] && grep -q 'changed again .* s after the last swap' "$T/out"; check "a change right after a swap waits (the guard: nothing may restart the proxy every minute)" $?
+f="$FIX/labels/$(cat "$FIX/current-secret-bridgew_vpn-client")"; printf 'pipe.vpn-sync.key=%s\npipe.vpn-sync.at=%s\n' "$(sed -n 's/^pipe.vpn-sync.key=//p' "$f")" "$(( $(date +%s) - 1000 ))" > "$f"; sync
+grep -q 'swapped' "$T/out"; check "…and goes through once the interval has passed — a standby server that is NEW is a real change" $?
+grep -q -- '--label pipe.vpn-sync.key=' "$FIX/docker.log" && grep -q -- '--label pipe.vpn-sync.at=' "$FIX/docker.log"; check "every secret it creates carries the key and the time as labels (that is how every manager compares)" $?
 
 # ---------------------------------------------------------------- a node with no vpn-client yet: --seed
 reset; pool "$(q "$(mk 1)"),$(q "$(mk 2)")"; touch "$FIX/not-manager"; rm -f "$T/seeded.json"; sync --seed "$T/seeded.json"; code=$?
