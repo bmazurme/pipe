@@ -26,6 +26,7 @@ case "$host" in
       *"umask 077; cat > ~/.pipe/bridge.env"*) printf '%s\n' "$stdin" > "$FAKE_RED_ENV" ;;
       *'grep -q "^JWT_SECRET=." ~/.pipe/bridge.env'*) grep -q '^JWT_SECRET=.' "$FAKE_RED_ENV" ;;
       *"test -s ~/.pipe/bridge.env.age"*) [ -z "${FAKE_UNPREPARED:-}" ]; exit $? ;;
+      *"test -x ~/bridge-pi/deploy.sh"*) [ -z "${FAKE_UNPREPARED:-}" ]; exit $? ;;
       *"promote-pi-red.sh"*) echo "(red: promoted)" ;;
       *"docker ps --filter name=bridgevm_standby"*)
         case "$stdin" in
@@ -41,6 +42,8 @@ case "$host" in
   *@white)
     case "$cmd" in
       true) exit 0 ;;
+      *'grep -q "^JWT_SECRET=." ~/.pipe/bridge.env && grep -q "^CREDENTIALS_ENC_KEY=."'*) [ -z "${FAKE_WHITE_NOENV:-}" ]; exit $? ;;
+      "cat ~/.pipe/bridge.env") printf 'JWT_SECRET=whitesecret\nCREDENTIALS_ENC_KEY=whitekey\n' ;;
       *"regru.sh query"*) printf '%b' "${FAKE_TXT-ns1.reg.ru\\tepoch=5;site=vm;ts=x\\nns2.reg.ru\\tepoch=5;site=vm;ts=x\\n}" ;;
       *"flip.sh"*) echo "(white: flipped)" ;;
     esac ;;
@@ -54,6 +57,12 @@ case "$host" in
 esac
 exit 0
 SH
+cat > "$BIN/ssh-keyscan" <<'SH'
+#!/usr/bin/env bash
+echo "ssh-keyscan $*" >> "$LOG"
+[ -n "${FAKE_SSHD_UP:-}" ] && echo "vm ssh-ed25519 AAAAfake"
+exit 0
+SH
 cat > "$BIN/age" <<'SH'
 #!/usr/bin/env bash
 sed 's/^ENC://'
@@ -63,7 +72,7 @@ cat > "$BIN/curl" <<'SH'
 echo "curl $*" >> "$LOG"
 [ -n "${FAKE_PUBLIC_VM:-}" ] && printf 'HTTP/2 503\r\nx-pipe-site: vm\r\n\r\n' || printf 'HTTP/2 200\r\nx-pipe-site: pi\r\n\r\n'
 SH
-chmod +x "$BIN/ssh" "$BIN/age" "$BIN/curl"
+chmod +x "$BIN/ssh" "$BIN/ssh-keyscan" "$BIN/age" "$BIN/curl"
 : > "$T/key"; export AGE_IDENTITY="$T/key" FAKE_RED_ENV="$T/red_env" RED=pi@red WHITE=pi@white VM=bmazur@vm VM_SSH_OPTS="" FAKE_VM_DOWN=1
 export FAKE_HS_AGE=9999
 P() { : > "$LOG"; : > "$FAKE_RED_ENV"; bash "$HERE/promote-pi.sh" "$@" > "$T/out" 2> "$T/err" < "${STDIN:-/dev/null}"; }
@@ -79,6 +88,18 @@ P --dry-run; code=$?
 [ "$code" = 0 ] && grep -q 'answers on none of the paths' "$T/out" && grep -q 'dry run' "$T/out" && ! mutated; check "promote-pi --dry-run: all three paths silent → every check passes and NOTHING is changed" $?
 mkdir -p "$T/emptyhome"; AGE_IDENTITY="$T/nokey" P --dry-run; refused && ! grep -q '^pi@\|^bmazur' "$LOG"; check "promote-pi: no age key → refused before any ssh" $?
 FAKE_RED_DOWN=1 P --dry-run; refused; check "promote-pi: red does not answer → refused" $?
+FAKE_SSHD_UP=1 P --dry-run; refused && grep -q "ssh server answers (ssh-keyscan" "$T/err" && ! mutated; check "promote-pi: no login to the VM, but its ssh server hands out its host key → REFUSED (a living VM)" $?
+P --dry-run; grep -q 'ssh-keyscan -T 6 vm' "$LOG"; check "promote-pi: a VM that refuses the login is still asked for its host key, by name, no login" $?
+
+# ---- stage B: no workstation — the secrets from white, the confirmation given beforehand
+SECRETS_FROM=white AGE_IDENTITY= P --dry-run; [ "$?" = 0 ] && grep -q 'from: white' "$T/out" && ! grep -q 'bridge.env.age' "$LOG"; check "promote-pi (stage B): SECRETS_FROM=white needs no age key and no encrypted copy on red" $?
+FAKE_WHITE_NOENV=1 SECRETS_FROM=white AGE_IDENTITY= P --dry-run; refused && grep -q 'white has no usable' "$T/err" && ! mutated; check "promote-pi (stage B): white without its secrets file → REFUSED in the checks, says to use the age key" $?
+SECRETS_FROM=bogus P --dry-run; refused && grep -q 'age or white' "$T/err"; check "promote-pi: an unknown SECRETS_FROM is refused" $?
+SECRETS_FROM=white AGE_IDENTITY= PROMOTE_CONFIRMED=PROMOTE-PI PROMOTE_CONFIRMED_BY="Telegram 12:00" P; code=$?
+[ "$code" = 0 ] && grep -q 'confirmed beforehand (Telegram 12:00)' "$T/out" && grep -q 'DONE: the home leads, epoch 6' "$T/out"; check "promote-pi (stage B): PROMOTE_CONFIRMED=PROMOTE-PI runs to the end without reading the terminal" $?
+grep -q 'whitesecret' "$FAKE_RED_ENV" && ! grep -q 'whitesecret' "$LOG" "$T/out" "$T/err" && ! grep -q 'age' "$LOG"; check "promote-pi (stage B): white's secrets reach red through a pipe — never in a command line, a log or the output" $?
+[ "$(ord 'cat ~/.pipe/bridge.env$')" -lt "$(ord 'promote-pi-red.sh 6')" ] && [ "$(ord 'promote-pi-red.sh 6')" -lt "$(ord 'flip.sh pi')" ]; check "promote-pi (stage B): secrets → promote on red → DNS last, as with the age key" $?
+printf '\n' > "$T/in_empty"; SECRETS_FROM=white AGE_IDENTITY= PROMOTE_CONFIRMED=yes STDIN="$T/in_empty" P; [ "$?" = 1 ] && grep -q cancelled "$T/out" && ! mutated; check "promote-pi (stage B): any confirmation value but PROMOTE-PI falls back to asking — and with nothing typed, cancels" $?
 
 # ---- the new term is higher than every one seen
 P --dry-run; grep -q 'replica.s own term 1, the leader record 5; the new term will be 6' "$T/out"; check "promote-pi: own term 1, record epoch 5 → the new term is 6" $?
