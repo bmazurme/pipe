@@ -226,7 +226,7 @@ case "$host" in
         case "$stdin" in
           *"SELECT pg_is_in_recovery()"*) echo "${FAKE_PRIMARY:-f}" ;;
           *"SELECT epoch, site FROM site_leader"*) echo "${FAKE_TERM:-6|pi}" ;;
-          *"SELECT state FROM pg_stat_replication"*) echo "streaming" ;;
+          *"FROM pg_stat_replication r JOIN pg_replication_slots s ON s.active_pid = r.pid WHERE s.slot_name = 'standby_vm'"*) echo "streaming" ;;
           *"active FROM pg_replication_slots"*) echo "t" ;;
           *) echo "slot created: standby_vm" ;;
         esac ;;
