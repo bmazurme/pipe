@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+#
+# Keeps every stack's `vpn-client` on the links of bridge's VPN page — nobody edits a node by hand.
+#
+# A stack's vpn-client (Xray, one HTTP proxy on :1080: Telegram, GitHub, the boards' notify-telegram, the backend's fallback) used to run on a config somebody
+# pasted onto a node with vless-to-xray.sh. A link added to, or deleted from, the VPN page changed nothing there, so the proxy kept an abandoned server
+# until somebody noticed (2026-12-10, again 2026-12-11: the boards could not reach Telegram). Bridge's backend, the workers and the VM already follow the page;
+# this is the last copy.
+#
+# Every pass (a timer, once a minute, on EVERY Swarm manager — a pool, not one board; the passes are idempotent and the first one to act wins):
+#   1. GET /api/v1/boards/agent/vpn-pool with the board agent's key (/etc/pipe-boardagent.env): the active connection's links, and the «Резерв» ones;
+#   2. builds the Xray config exactly as vless-to-xray.sh does (one link: a plain outbound; several: a pool probed once a minute, the fastest answering exit);
+#   3. checks it with the running image (`xray run -test`) — a config that does not pass is never put in place;
+#   4. when it differs from what the service runs (the secret's name carries the config's hash — the same naming deploy-worker.sh uses, so the next release
+#      deploy finds the same secret and changes nothing): creates the secret and swaps it into the service (`docker service update`, rolled back if it fails);
+#      the node's ~/.pipe/xray-client.json is rewritten too, so a release deploy never brings an old pool back.
+# Silence is not success: an empty pool, a config that fails the test, an update that fails — each is a Telegram message (the transition state machine of
+# infra/monitor); bridge unreachable keeps the current config and is mentioned only when it lasts hours (it is also what a bridge outage looks like).
+#
+#   vpn-sync.sh              one pass            vpn-sync.sh --dry-run    says what it would do, changes nothing
+#   vpn-sync.sh --seed FILE  writes the config built from the page to FILE and stops — for a node that has no vpn-client yet: deploy-worker.sh calls it
+#                            when ~/.pipe/xray-client.json is missing, so a new or rebuilt node needs no link pasted on it either
+#
+# Settings: /etc/pipe-boardagent.env (BRIDGE_API_URL, BRIDGE_API_KEY — the same file the board agent uses), optional /etc/pipe-vpn-sync.env:
+#   PIPE_USER (the user whose ~/.pipe and ~/bridge-pi the stack scripts live under; default pi), SERVICE_FILTER (default `_vpn-client`).
+set -uo pipefail
+
+DRY=0; SEED=""
+case "${1:-}" in
+  --dry-run) DRY=1;;
+  --seed) SEED="${2:?--seed needs the file to write, e.g. ~/.pipe/xray-client.json}";;
+  "") ;;
+  *) echo "usage: $0 [--dry-run | --seed FILE]" >&2; exit 2;;
+esac
+CONF="${VPN_SYNC_ENV:-/etc/pipe-vpn-sync.env}"
+# shellcheck disable=SC1090
+[ -r "$CONF" ] && { set -a; . "$CONF"; set +a; }
+
+PIPE_USER="${PIPE_USER:-pi}"
+PIPE_HOME="${PIPE_HOME:-$(getent passwd "$PIPE_USER" 2>/dev/null | cut -d: -f6)}"
+PIPE_HOME="${PIPE_HOME:-/home/$PIPE_USER}"
+AGENT_ENV="${AGENT_ENV:-/etc/pipe-boardagent.env}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# install.sh puts vless-to-xray.sh next to this script — a manager that never deployed the stack has no ~/bridge-pi
+VLESS_TO_XRAY="${VLESS_TO_XRAY:-$HERE/vless-to-xray.sh}"
+[ -f "$VLESS_TO_XRAY" ] || VLESS_TO_XRAY="$PIPE_HOME/bridge-pi/vless-to-xray.sh"
+SERVICE_FILTER="${SERVICE_FILTER:-_vpn-client}"
+LOCK="${VPN_SYNC_LOCK:-/var/lock/pipe-vpn-sync.lock}"
+LIB="${MONITOR_LIB:-/usr/local/lib/pipe-monitor/monitor-lib.sh}"
+export STATE_DIR="${STATE_DIR:-/var/lib/pipe-vpn-sync}"
+SECRET_TARGET=/usr/local/etc/xray/config.json
+
+log() { echo "[$(date +%T)] $*"; }
+# The alert state machine of infra/monitor (CONFIRM_RUNS bad passes in a row, repeats, «fixed» when it ends); without it a plain message.
+if [ -r "$LIB" ]; then
+  # shellcheck disable=SC1090
+  . "$LIB"
+else
+  transition() { [ "$2" = 1 ] && echo "ALERT: $3" >&2 || true; }
+fi
+say() { # a one-off message (a change that was made)
+  if [ "$DRY" = 1 ]; then return; fi
+  if [ -x "${NOTIFY_CMD:-/usr/local/bin/notify-telegram}" ]; then "${NOTIFY_CMD:-/usr/local/bin/notify-telegram}" "$1" || true; else echo "NOTE: $1" >&2; fi
+}
+
+command -v docker >/dev/null && command -v python3 >/dev/null && command -v curl >/dev/null || { echo "needs docker, python3 and curl" >&2; exit 1; }
+services=""
+if [ -z "$SEED" ]; then
+  [ "$(docker info --format '{{.Swarm.ControlAvailable}}' 2>/dev/null)" = true ] || { echo "not a Swarm manager — nothing to do here"; exit 0; }
+  mkdir -p "$(dirname "$LOCK")" "$STATE_DIR" 2>/dev/null || true
+  exec 9>"$LOCK"; flock -n 9 || { echo "another pass is running"; exit 0; }
+
+  services="$(docker service ls --format '{{.Name}}' 2>/dev/null | grep -E "${SERVICE_FILTER}\$" || true)"
+  [ -n "$services" ] || { echo "no vpn-client service in this Swarm"; exit 0; }
+fi
+
+T="$(mktemp -d)"; chmod 700 "$T"; trap 'rm -rf "$T"' EXIT
+
+# --- 1. the pool
+[ -r "$AGENT_ENV" ] || { echo "no $AGENT_ENV (the board agent's key) — cannot ask bridge" >&2; exit 1; }
+# shellcheck disable=SC1090
+url="$(set -a; . "$AGENT_ENV" >/dev/null 2>&1; printf '%s' "${BRIDGE_API_URL:-}")"
+# shellcheck disable=SC1090
+key="$(set -a; . "$AGENT_ENV" >/dev/null 2>&1; printf '%s' "${BRIDGE_API_KEY:-}")"
+[ -n "$url" ] && [ -n "$key" ] || { echo "$AGENT_ENV has no BRIDGE_API_URL / BRIDGE_API_KEY" >&2; exit 1; }
+if printf 'header = "Authorization: Bearer %s"\n' "$key" | curl -fsS -m 25 -K - "${url%/}/api/v1/boards/agent/vpn-pool" -o "$T/pool.json" 2>"$T/curl.err"; then
+  CONFIRM_RUNS="${UNREACHABLE_RUNS:-180}" transition bridge-unreachable 0 "" "✅ vpn-sync: bridge снова отдаёт список ссылок."
+else
+  echo "bridge did not answer ($(tail -c 160 "$T/curl.err" | tr '\n' ' ')) — every vpn-client keeps the config it has"
+  CONFIRM_RUNS="${UNREACHABLE_RUNS:-180}" REPEAT_SECONDS=21600 transition bridge-unreachable 1 "⚠️ vpn-sync на $(hostname): bridge не отдаёт список VPN-ссылок уже ~${UNREACHABLE_RUNS:-180} проверок подряд. vpn-client держит последний конфиг; новые ссылки со страницы VPN сюда не доходят." "✅ vpn-sync: bridge снова отдаёт список ссылок."
+  exit 0
+fi
+
+if ! python3 - "$T/pool.json" "$T/links.txt" <<'PY'
+import json, sys
+try:
+    doc = json.load(open(sys.argv[1]))
+    links = [l.strip() for l in doc.get("links", []) if isinstance(l, str) and l.strip().startswith("vless://")]
+    standby = [l.strip() for l in doc.get("standby", []) if isinstance(l, str) and l.strip().startswith("vless://")]
+except Exception as e:
+    sys.exit("the answer is not the expected JSON: %s" % e)
+use = links or standby
+if not use:
+    sys.exit(3)
+open(sys.argv[2], "w").write("\n".join(use) + "\n")
+print(("active" if links else "STANDBY only"), len(use))
+PY
+then
+  CONFIRM_RUNS=3 transition pool-empty 1 "🔴 vpn-sync на $(hostname): на странице VPN нет ни активной, ни резервной vless-ссылки (или ответ bridge не разобрать). Конфиг vpn-client НЕ тронут — он держит прежние ссылки. Добавьте ссылку на странице VPN." "✅ vpn-sync: на странице VPN снова есть ссылки."
+  exit 0
+fi
+CONFIRM_RUNS=3 transition pool-empty 0 "" "✅ vpn-sync: на странице VPN снова есть ссылки."
+n="$(grep -c . "$T/links.txt")"
+
+if [ -n "$SEED" ]; then
+  OUT="$T/seed.json" bash "$VLESS_TO_XRAY" "$T/links.txt" >/dev/null 2>"$T/build.err" || { echo "the config could not be built: $(tail -c 300 "$T/build.err")" >&2; exit 1; }
+  umask 077; mkdir -p "$(dirname "$SEED")"; cp "$T/seed.json" "$SEED.new" && chown "$PIPE_USER" "$SEED.new" 2>/dev/null; mv -f "$SEED.new" "$SEED"
+  echo "wrote $SEED from the VPN page ($n links)"
+  exit 0
+fi
+
+# --- 2..4 each vpn-client
+for service in $services; do
+  stack="${service%%_*}"
+  suffix=""; [ "$stack" = bridgew ] || suffix="-$stack"
+  out="$T/xray-$stack.json"
+
+  if ! OUT="$out" bash "$VLESS_TO_XRAY" "$T/links.txt" >"$T/build.out" 2>"$T/build.err"; then
+    echo "$stack: the config could not be built: $(tail -c 300 "$T/build.err")"
+    CONFIRM_RUNS=2 transition "build-$stack" 1 "🔴 vpn-sync на $(hostname): из ссылок со страницы VPN не собирается конфиг для $service: $(tail -c 200 "$T/build.err" | tr '\n' ' '). vpn-client держит прежний конфиг." "✅ vpn-sync: конфиг для $service снова собирается."
+    continue
+  fi
+  CONFIRM_RUNS=2 transition "build-$stack" 0 "" "✅ vpn-sync: конфиг для $service снова собирается."
+
+  hash="$(sha256sum "$out" | cut -c1-12)"
+  new="xray_client_config_$hash"
+  current="$(docker service inspect "$service" --format '{{range .Spec.TaskTemplate.ContainerSpec.Secrets}}{{if eq .File.Name "'"$SECRET_TARGET"'"}}{{.SecretName}}{{end}}{{end}}' 2>/dev/null)"
+  if [ "$current" = "$new" ]; then
+    echo "$stack: up to date ($n links, $new)"
+    CONFIRM_RUNS=2 transition "update-$stack" 0 "" "✅ vpn-sync: $service снова обновляется."
+    continue
+  fi
+
+  image="$(docker service inspect "$service" --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' 2>/dev/null)"
+  if ! docker run --rm -v "$T:/c:ro" "$image" run -test -c "/c/$(basename "$out")" >"$T/test.out" 2>&1; then
+    echo "$stack: the new config fails «xray run -test» — NOT applied: $(tail -c 300 "$T/test.out")"
+    CONFIRM_RUNS=2 transition "update-$stack" 1 "🔴 vpn-sync на $(hostname): новый конфиг для $service не проходит проверку xray (ссылка со страницы VPN битая?): $(tail -c 200 "$T/test.out" | tr '\n' ' '). Применён НЕ был, vpn-client работает на прежнем." "✅ vpn-sync: $service снова обновляется."
+    continue
+  fi
+
+  if [ "$DRY" = 1 ]; then echo "$stack: would swap ${current:-<none>} → $new ($n links)"; continue; fi
+
+  docker secret inspect "$new" >/dev/null 2>&1 || docker secret create "$new" "$out" >/dev/null 2>&1 || docker secret inspect "$new" >/dev/null 2>&1 || {
+    CONFIRM_RUNS=2 transition "update-$stack" 1 "🔴 vpn-sync на $(hostname): не удалось создать секрет $new для $service." "✅ vpn-sync: $service снова обновляется."; continue; }
+  args=(--secret-add "source=$new,target=$SECRET_TARGET" --update-failure-action rollback)
+  [ -z "$current" ] || args=(--secret-rm "$current" "${args[@]}")
+  if docker service update "${args[@]}" "$service" >"$T/update.out" 2>&1; then
+    echo "$stack: swapped ${current:-<none>} → $new ($n links)"
+    # the file the next release deploy (deploy-worker.sh) reads: the same bytes, so the same secret name — a release changes nothing here
+    file="$PIPE_HOME/.pipe/xray-client$suffix.json"
+    if [ -f "$file" ]; then
+      install -m 600 -o "$PIPE_USER" "$out" "$file.new" 2>/dev/null && mv -f "$file.new" "$file" || echo "(could not refresh $file)"
+    fi
+    CONFIRM_RUNS=2 transition "update-$stack" 0 "" "✅ vpn-sync: $service снова обновляется."
+    say "🔄 vpn-sync ($(hostname)): vpn-client стека $stack переведён на актуальные ссылки со страницы VPN ($n шт.)."
+  else
+    echo "$stack: the update failed: $(tail -c 300 "$T/update.out")"
+    CONFIRM_RUNS=2 transition "update-$stack" 1 "🔴 vpn-sync на $(hostname): не удалось перевести $service на новый конфиг (откат сделан): $(tail -c 200 "$T/update.out" | tr '\n' ' ')" "✅ vpn-sync: $service снова обновляется."
+  fi
+done
+exit 0

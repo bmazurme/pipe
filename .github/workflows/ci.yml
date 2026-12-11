@@ -175,6 +175,7 @@ jobs:
       - run: bash infra/ups/test.sh
       - run: bash infra/cloudagent/test.sh
       - run: bash infra/monitor/test.sh
+      - run: bash infra/vpn-sync/test.sh
       - run: bash infra/bridge-cloud/test-monitor.sh
       - run: bash infra/bridge-pi/test-vless-to-xray.sh
       - run: bash infra/linkprobe/test.sh

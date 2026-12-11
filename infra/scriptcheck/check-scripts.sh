@@ -51,6 +51,8 @@ manifest() {
 /usr/local/lib/pipe-monitor/primary-watch.sh|infra/monitor/primary-watch.sh
 /usr/local/lib/pipe-monitor/promote-offer.sh|infra/monitor/promote-offer.sh
 /usr/local/lib/pipe-monitor/promote-pi.sh|infra/failover/promote-pi.sh
+/usr/local/lib/pipe-vpn-sync/vpn-sync.sh|infra/vpn-sync/vpn-sync.sh
+/usr/local/lib/pipe-vpn-sync/vless-to-xray.sh|infra/bridge-pi/vless-to-xray.sh
 /usr/local/sbin/pipe-swarm-heal|infra/pi/swarm-heal.sh
 /usr/local/lib/pipe-scriptcheck/check-scripts.sh|infra/scriptcheck/check-scripts.sh
 /usr/local/lib/pipe-boardagent/board-agent.sh|infra/boardagent/board-agent.sh

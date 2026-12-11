@@ -97,6 +97,7 @@ infra/bridge-pi/build-worker-image.sh          # on the Mac: arm64 image → gre
 ./secrets.sh set WORKER_BRIDGE_API_KEY         # bridge → Profile → Access → API keys (brk_…, shown once)
 ./secrets.sh set CLAUDE_CODE_OAUTH_TOKEN       # `claude setup-token` where you are logged in to Claude
 ./vless-to-xray.sh                              # paste your vless://… Reality link (hidden) → ~/.pipe/xray-client.json
+# (only when infra/vpn-sync is NOT installed: with it the file is built from bridge's VPN page by itself — deploy-worker.sh seeds it, and the sync keeps it current)
 ./deploy-worker.sh local && ./deploy-worker.sh status        # or: ./deploy-worker.sh ghcr stable (a bare run prints the usage)
 ```
 

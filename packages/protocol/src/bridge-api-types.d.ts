@@ -1465,6 +1465,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/boards/agent/vpn-pool": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VpnAgentController_pool"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vpn/connections": {
         parameters: {
             query?: never;
@@ -4599,6 +4615,12 @@ export interface components {
             sshUser: string;
             sshPassword: string;
             confirm: boolean;
+        };
+        VpnPoolResponseDto: {
+            /** @description vless:// links of the active connection (a subscription is already expanded), at most MAX_POOL_LINKS */
+            links: string[];
+            /** @description links of the connections marked «Резерв» that are not already in `links` — a client uses them only when `links` is empty */
+            standby: string[];
         };
         VpnConnectionResponseDto: {
             id: number;
@@ -7798,6 +7820,25 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    VpnAgentController_pool: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VpnPoolResponseDto"];
+                };
             };
         };
     };
