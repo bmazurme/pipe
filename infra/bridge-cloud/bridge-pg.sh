@@ -8,6 +8,8 @@
 #   bridge-pg.sh counts [--deep]  # exact row count per table, «table|n» (--deep: «table|md5 of all rows») — to compare with the source
 #   bridge-pg.sh standby-from <host> <port> <slot>   # failback: this VM's database becomes a STANDBY of the primary at host:port (the home, after it took the lead): the old, diverged data is kept aside,
 #                              # a new volume gets a base backup (pg_basebackup -R, the slot), and a new container `bridge-pg` starts as the standby. Refuses unless the old container is stopped by it.
+#   bridge-pg.sh promote      # return-to-vm.sh: this STANDBY (the home's replica, after failback-vm.sh) becomes the primary: pg_promote, then the role `bridge` gets THIS stack's password back (the data is the home's copy:
+#                              # its role carries the home stack's password, set by promote-pi-red.sh), then the replication role and the slot (a base backup does not carry a slot). Refuses a database that is not a standby
 #   bridge-pg.sh own-term [set <site> <epoch>]   # this database's own term in `site_leader` (what the bridge backend compares with the leader record); `set` changes it
 #   bridge-pg.sh refresh-load  # pg_restore of a fresh dump (stdin) into a SEPARATE database «ntlstl-db_new»; the live database is not touched, a failed or truncated dump leaves nothing behind
 #   bridge-pg.sh refresh-swap  # ends the sessions of the live database, renames it to «ntlstl-db_prev_<time>» and «ntlstl-db_new» to the live name — with rollback if the second rename fails —,
@@ -40,8 +42,8 @@ SLOT="${SLOT:-standby_red_vm}"
 PG_USER=bridge
 PG_DB=ntlstl-db
 
-usage() { sed -n '3,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-case "$CMD" in init|replication|load|counts|status|own-term|standby-from|refresh-load|refresh-swap) ;; *) usage;; esac
+usage() { sed -n '3,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+case "$CMD" in init|replication|load|counts|status|own-term|standby-from|refresh-load|refresh-swap|promote) ;; *) usage;; esac
 [ "$(id -u)" = 0 ] || [ -n "${PG_ALLOW_NONROOT:-}" ] || { echo "run as root (sudo)" >&2; exit 1; }
 
 running() { [ -n "$(docker ps -q -f "name=^${NAME}\$")" ]; }
@@ -197,6 +199,19 @@ SQL
       qdb_ postgres -c "drop database \"$old\" with (force)" >/dev/null && echo "dropped the older copy $old"
     done
     echo "swapped: the new database is live (term $term kept); the previous one is kept as $prev"
+    ;;
+  promote)
+    running || { echo "$NAME is not running" >&2; exit 1; }
+    [ "$(q_ -c 'select pg_is_in_recovery()')" = t ] || { echo "REFUSED: $NAME is not a standby (it is already a primary) — nothing to promote" >&2; exit 1; }
+    # read BEFORE promoting: a promotion cannot be undone, so everything that can be refused is refused first
+    pw="$(envval POSTGRES_PASSWORD)"; [ -n "$pw" ] || { echo "REFUSED: no POSTGRES_PASSWORD in $ENV_FILE — the backend of this VM could not log in after the promotion" >&2; exit 1; }
+    q_ -c 'select pg_promote(wait => true, wait_seconds => 60)' >/dev/null
+    [ "$(q_ -c 'select pg_is_in_recovery()')" = f ] || { echo "the promotion did not finish" >&2; exit 1; }
+    # the password goes in on stdin, never on a command line
+    printf "ALTER ROLE %s WITH PASSWORD '%s';\n" "$PG_USER" "$pw" | psql_ >/dev/null
+    # the replication role (its password is this VM's own) and the slot red's new replica will use: a standby has none, and a base backup does not copy one
+    bash "$0" replication >/dev/null
+    echo "promoted: $NAME is the primary (role $PG_USER has this stack's password, replication slot $SLOT ready)"
     ;;
   own-term)
     running || { echo "$NAME is not running" >&2; exit 1; }
