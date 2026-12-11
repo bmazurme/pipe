@@ -26,6 +26,8 @@ set -euo pipefail
 WHITE="${WHITE:-pi@192.168.50.11}"
 RED="${RED:-pi@192.168.50.12}"
 VM="${VM:-bmazur@89.169.132.49}"
+# a systemd service (the watch on blue runs this through promote-offer.sh) has no HOME: `set -u` made the whole script die on «HOME: unbound variable» (found in the 2026-12-11 drill)
+HOME="${HOME:-$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6 || true)}"; HOME="${HOME:-/root}"; export HOME
 VM_SSH_OPTS="${VM_SSH_OPTS:--i $HOME/.ssh/pipe_cloud_vm}"
 PUBLIC_URL="${PUBLIC_URL:-https://api.bridge.ntlstl.dev/api/v1/health/leader}"
 MAX_RPO_SECONDS="${MAX_RPO_SECONDS:-900}"

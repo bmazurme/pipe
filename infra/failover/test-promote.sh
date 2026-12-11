@@ -88,6 +88,7 @@ P --dry-run; code=$?
 [ "$code" = 0 ] && grep -q 'answers on none of the paths' "$T/out" && grep -q 'dry run' "$T/out" && ! mutated; check "promote-pi --dry-run: all three paths silent → every check passes and NOTHING is changed" $?
 mkdir -p "$T/emptyhome"; AGE_IDENTITY="$T/nokey" P --dry-run; refused && ! grep -q '^pi@\|^bmazur' "$LOG"; check "promote-pi: no age key → refused before any ssh" $?
 FAKE_RED_DOWN=1 P --dry-run; refused; check "promote-pi: red does not answer → refused" $?
+( unset HOME; P --dry-run ); [ "$?" = 0 ] && ! grep -q 'unbound' "$T/err" && grep -q 'dry run' "$T/out"; check "promote-pi: with NO HOME (a systemd service) it still runs — it died on «HOME: unbound variable» in the 2026-12-11 drill" $?
 FAKE_SSHD_UP=1 P --dry-run; refused && grep -q "ssh server answers (ssh-keyscan" "$T/err" && ! mutated; check "promote-pi: no login to the VM, but its ssh server hands out its host key → REFUSED (a living VM)" $?
 P --dry-run; grep -q 'ssh-keyscan -T 6 vm' "$LOG"; check "promote-pi: a VM that refuses the login is still asked for its host key, by name, no login" $?
 
@@ -131,7 +132,7 @@ cat > "$BIN/docker" <<SH
 echo "docker \$*" >> "$LOG"
 case "\$1" in
   ps) echo cid-standby ;;
-  node) case "\$2" in ls) echo n1; echo n2 ;; inspect) if printf '%s ' "\$@" | grep -q 'Description.Hostname'; then [ "\$3" = n1 ] && echo ubuntu-red || echo ubuntu-white; else [ "\$3" = n2 ] && echo true; fi ;; update) ;; esac ;;
+  node) case "\$2" in ls) echo n1; echo n2 ;; inspect) if printf '%s ' "\$@" | grep -q 'Description.Hostname'; then [ "\$3" = n1 ] && echo ubuntu-red || echo ubuntu-white; elif printf '%s ' "\$@" | grep -q 'leader-site'; then [ "\$3" = n2 ] && echo "\${FAKE_LEADER_SITE:-}"; else [ "\$3" = n2 ] && echo true; fi ;; update) ;; esac ;;
   network) exit 0 ;;
   service) exit 0 ;;
   volume) case "\$2" in inspect) if [ -n "\${FAKE_NOVOL:-}" ] && [ ! -d "$T/vol" ]; then exit 1; fi; echo "$T/vol" ;; create) mkdir -p "$T/vol" ;; esac ;;
@@ -163,7 +164,9 @@ R 7; code=$?
 [ "$code" = 0 ] && grep -q 'pg_promote' "$LOG" && grep -q "UPDATE site_leader SET epoch = 7, site = 'pi'" "$LOG" && grep -q 'WHERE id = 1 AND epoch < 7' "$LOG"; check "promote-pi-red: promotes, then writes epoch N+1 / site pi (only ever upwards)" $?
 grep -q "ALTER ROLE bridge WITH PASSWORD 'homepw123'" "$LOG" && ! grep '^docker' "$LOG" | grep -q 'homepw123'; check "promote-pi-red: the role gets the home stack's password through stdin, never in a command line" $?
 grep -q 'docker node update --label-add bridge-primary=true --label-add failover=active ubuntu-red' "$LOG" || grep -q 'label-add bridge-primary=true --label-add failover=active n1' "$LOG"; check "promote-pi-red: this board becomes bridge-primary with failover=active (every deploy script then refuses elsewhere)" $?
-grep -q 'deploy.sh env: POSTGRES_HOST=bridgevm_standby POSTGRES_REPLICAS=0 args=ghcr stable' "$LOG" && grep -q 'service update --network-add bridge_internal' "$LOG"; check "promote-pi-red: the stack is deployed against the promoted service (no postgres of its own), which is then joined to the stack's network" $?
+FAKE_LEADER_SITE=vm R 7; grep -q 'docker node update --label-rm leader-site n2' "$LOG" && grep -q 'took the leader-site label off ubuntu-white' "$T/out" && [ "$(ord 'label-rm leader-site')" -lt "$(ord 'deploy.sh env')" ]; check "promote-pi-red: the leader-site=vm label comes off white's node BEFORE the stack is deployed (deploy.sh refuses next to a believed leader — the 2026-12-11 drill)" $?
+R 7; ! grep -q 'label-rm leader-site' "$LOG"; check "promote-pi-red: no leader-site label anywhere → nothing is removed" $?
+R 7; grep -q 'deploy.sh env: POSTGRES_HOST=bridgevm_standby POSTGRES_REPLICAS=0 args=ghcr stable' "$LOG" && grep -q 'service update --network-add bridge_internal' "$LOG"; check "promote-pi-red: the stack is deployed against the promoted service (no postgres of its own), which is then joined to the stack's network" $?
 [ "$(ord 'pg_promote')" -lt "$(ord 'UPDATE site_leader')" ] && [ "$(ord 'UPDATE site_leader')" -lt "$(ord 'ALTER ROLE')" ] && [ "$(ord 'ALTER ROLE')" -lt "$(ord 'deploy.sh env')" ]; check "promote-pi-red: promote → term → password → stack, in that order (the backend never starts on a database without its term)" $?
 grep -q '/health/leader is 200' "$T/out"; check "promote-pi-red: success needs the leader endpoint to say 200, not only a healthy database" $?
 FAKE_LEADER_CODE=503 R 7; [ "$?" = 1 ] && grep -q 'answered 503' "$T/err"; check "promote-pi-red: a backend that still says 503 (fenced) is a FAILURE, not a success" $?

@@ -209,7 +209,7 @@ offered; touch "$FIX/tg-down"; po 1; po 1; po 1; [ "$(wc -l < "$FIX/gh-calls" | 
 offered; printf 'OWNER_GITHUB=\n' > "$T/offer.env"; touch "$FIX/tg-down"; po 1; [ ! -f "$FIX/gh-calls" ]; check "offer: no OWNER_GITHUB → GitHub is never asked (Telegram only)" $?
 printf 'OWNER_GITHUB=bmazurme\n' > "$T/offer.env"
 offered; touch "$FIX/promote-fail"; tg 111 private 111 'PROMOTE-PI' 5; po 1; po 1
-grep -q 'остановилось (код 1)' "$FIX/sent" && grep -q 'red does not answer' "$FIX/sent" && grep -q 'promote-pi.sh — продолжит' "$FIX/sent" && [ "$(calls 'CONFIRMED=PROMOTE-PI')" = 1 ]; check "offer: a failed switch is reported with its last lines and the command to finish by hand — and NOT retried" $?
+grep -q 'остановилось (код 1)' "$FIX/sent" && grep -q 'red does not answer' "$FIX/sent" && grep -q 'продолжит с места остановки' "$FIX/sent" && [ "$(calls 'CONFIRMED=PROMOTE-PI')" = 1 ]; check "offer: a failed switch is reported with its last lines and the command to finish by hand — and NOT retried" $?
 reset; touch "$FIX/promote-refuse"; po 1; [ "$(sent)" = 1 ] && grep -q 'НЕ предлагаю' "$FIX/sent" && grep -q 'ssh server answers' "$FIX/sent" && [ ! -f "$STATE_DIR/promote-offer/offer" ]; check "offer: promote-pi's checks refuse → no offer; the reason is said once" $?
 po 1; [ "$(calls dry-run)" = 1 ]; check "offer: a refusal is re-checked later, not every minute" $?
 REFUSED_RECHECK=0 po 1; [ "$(calls dry-run)" = 2 ] && [ "$(sent)" = 1 ]; check "offer: …and when re-checked and still refused, it is not said again" $?
@@ -219,6 +219,16 @@ offered; po 0; [ "$(sent)" = 2 ] && grep -q 'предложение перекл
 reset; po 0; [ "$(sent)" = 0 ]; check "offer: nothing open → «answers again» says nothing" $?
 offered; po reset; [ "$(sent)" = 1 ] && [ -z "$(ls "$STATE_DIR/promote-offer")" ]; check "offer: reset (the home leads) forgets everything silently" $?
 po 2; [ "$?" = 2 ]; check "offer: an unknown argument is refused" $?
+
+# ---- the drill's findings (2026-12-11): no HOME under systemd, a refusal re-checked every minute with its reasons in the journal, an instruction in every message
+offered; grep -q 'ЧТО СДЕЛАТЬ' "$FIX/sent" && grep -q 'ничего не отвечайте — предложение само погаснет' "$FIX/sent" && grep -q 'Переключить на дом: ответьте боту' "$FIX/sent"; check "offer message: says what to do to switch AND what to do (nothing) to not switch" $?
+offered; po 0; grep -q 'ЧТО СДЕЛАТЬ: ничего' "$FIX/sent"; check "withdrawal message: says what to do (nothing)" $?
+offered; tg 111 private 111 'PROMOTE-PI' 5; po 1; grep -q 'ЧТО СДЕЛАТЬ: ничего, дождитесь' "$FIX/sent" && grep -q 'ЧТО СДЕЛАТЬ:' "$FIX/sent" && grep -q 'failback-vm.sh' "$FIX/sent" && grep -q 'НЕ запускайте' "$FIX/sent"; check "start and success messages: what to do (wait; check the site; do NOT start the VM; failback-vm.sh)" $?
+offered; touch "$FIX/promote-fail"; tg 111 private 111 'PROMOTE-PI' 5; po 1; grep -q 'ЧТО СДЕЛАТЬ (сайт может быть недоступен' "$FIX/sent" && grep -q 'sudo env HOME=/root SECRETS_FROM=white PROMOTE_CONFIRMED=PROMOTE-PI /usr/local/lib/pipe-monitor/promote-pi.sh' "$FIX/sent" && grep -q 'AGE_IDENTITY=<ваш ключ age> infra/failover/promote-pi.sh' "$FIX/sent"; check "failure message: the exact commands to continue (from blue, from the Mac) and where the log is" $?
+reset; touch "$FIX/promote-refuse"; po 1; grep -q 'ЧТО СДЕЛАТЬ: если VM работает' "$FIX/sent" && grep -q 'refused (promote-pi.sh exit 1): .*ssh server answers' "$T/out"; check "refusal: an instruction in the message, and the reasons in the journal (stdout)" $?
+REFUSED_RECHECK=60 po 1; [ "$(calls dry-run)" = 1 ]; check "refusal: not re-checked within the minute…" $?
+printf '%s\n' "$(( $(date +%s) - 61 ))" > "$STATE_DIR/promote-offer/refused"; po 1; [ "$(calls dry-run)" = 2 ] && grep -q 'refused (promote-pi.sh exit 1)' "$T/out" && [ "$(sent)" = 1 ]; check "refusal: …but is after a minute (was 5), every refusal in the journal, the message only once" $?
+rm -f "$FIX/promote-refuse"; reset; ( unset HOME; PROMOTE_CMD="$T/fake-promote" PROMOTE_OFFER_ENV="$T/offer.env" NOTIFY_ENV_FILE="$T/notify.env" "$HERE/promote-offer.sh" 1 > "$T/out" 2>&1 ); [ "$?" = 0 ] && grep -q 'offered' "$T/out"; check "offer: runs with NO HOME (the watch is a systemd service)" $?
 
 # ---- the second channel: ntfy (needs neither the home VPN nor the VM)
 NTFY=https://ntfy.sh/secret-topic-abc123
