@@ -82,9 +82,13 @@ log "deploying the stack here (database: the promoted replica)"
 # --- 5. health
 waited=0
 until curl -fsS --max-time 10 "$HEALTH_URL" 2>/dev/null | grep -q '"database":true'; do
-  [ "$waited" -lt "$MAX_WAIT_SECONDS" ] || { notify "🔴 Переключение на $ME: API не поднялся за ${MAX_WAIT_SECONDS}с — смотрите docker service ps bridge_backend"; echo "API did not become healthy in ${MAX_WAIT_SECONDS}s" >&2; exit 1; }
+  [ "$waited" -lt "$MAX_WAIT_SECONDS" ] || { notify "🔴 Переключение на $ME: API не поднялся за ${MAX_WAIT_SECONDS}с
+
+ЧТО СДЕЛАТЬ: 1) ssh pi@$ME, затем docker service ps bridge_backend --no-trunc | head -5 и docker service logs bridge_backend --tail 30; 2) вставьте вывод в сессию Claude — переключение остановлено, продолжать надо с понимания причины."; echo "API did not become healthy in ${MAX_WAIT_SECONDS}s" >&2; exit 1; }
   sleep 10
   waited=$((waited + 10))
 done
 log "the API reports a healthy database"
-notify "✅ Переключение выполнено: bridge работает на $ME (база — бывшая реплика). С плавающим адресом роутер трогать не нужно (адрес переедет сам за ~15 с); без него — перекиньте порты 80/443 роутера на $ME."
+notify "✅ Переключение выполнено: bridge работает на $ME (база — бывшая реплика).
+
+ЧТО СДЕЛАТЬ: 1) с плавающим адресом роутер трогать не нужно (адрес переедет сам за ~15 с); без него — перекиньте порты 80/443 роутера на $ME; 2) откройте https://bridge.ntlstl.dev и войдите; 3) старую основную плату после ремонта не включайте как основную — сначала вставьте это сообщение в сессию Claude."

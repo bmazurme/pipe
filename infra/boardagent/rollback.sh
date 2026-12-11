@@ -25,7 +25,9 @@ for file in board-agent.sh manifest.txt; do
 done
 rm -f "$STATE_DIR/agent-update.pending"
 
-message="🔙 Агент плат $(hostname): новая версия не заработала, вернул предыдущую (infra/boardagent/rollback.sh)"
+message="🔙 Агент плат $(hostname): новая версия не заработала, вернул предыдущую (infra/boardagent/rollback.sh)
+
+ЧТО СДЕЛАТЬ: ничего срочного — плата работает на прежней версии агента. Причину можно посмотреть: sudo journalctl -u pipe-boardagent-apply -n 40; если новая версия ломается снова — вставьте вывод в сессию Claude."
 echo "$message"
 if [ -n "${ALERT_CMD:-}" ]; then $ALERT_CMD "$message" || true; fi
 exit 0

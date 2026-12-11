@@ -57,7 +57,8 @@ IMAGES=(pipe-bridge-backend pipe-bridge-frontend pipe-worker)
 SERVICES_FILE_GLOB=(bridge-pi.yml worker-pi.yml worker-managed-pi.yml Caddyfile)
 
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
-notify() { log "$1"; if [ -n "${NOTIFY_CMD:-}" ]; then $NOTIFY_CMD "$1" || true; fi; }
+# notify "message" "what the owner does" — the second argument is the «ЧТО СДЕЛАТЬ» block of the message (the owner's rule of 2026-12-11: always, also «ничего»); the log keeps the message alone
+notify() { log "$1"; if [ -n "${NOTIFY_CMD:-}" ]; then $NOTIFY_CMD "$1"$'\n\n'"ЧТО СДЕЛАТЬ: ${2:-ничего.}" || true; fi; }
 
 mkdir -p "$STATE_DIR"
 
@@ -269,7 +270,7 @@ if [ "$SOAK_MINUTES" -gt 0 ]; then
   now_epoch="$(date +%s)"
   if [ "${soak_ready:-0}" -gt "$now_epoch" ]; then
     if [ "${soak_told:-0}" = 0 ]; then
-      notify "⏳ Pi: версия ${sha:0:8} ждёт выдержки ещё ~$(( (soak_ready - now_epoch + 59) / 60 )) мин — в ней рискованные PR бота: ${soak_prs}. Если что-то не так — откатите (откат станет следующим релизом и заменит этот); сразу: /usr/local/lib/pipe-autodeploy/autodeploy.sh now"
+      notify "⏳ Pi: версия ${sha:0:8} ждёт выдержки ещё ~$(( (soak_ready - now_epoch + 59) / 60 )) мин — в ней рискованные PR бота: ${soak_prs}." "ничего — версия развернётся сама после выдержки. Если версия не нужна — откатите (откат станет следующим релизом и заменит этот); если ждать не нужно — развернуть сразу: sudo /usr/local/lib/pipe-autodeploy/autodeploy.sh now"
       echo "$release_id $soak_ready 1 $soak_prs" > "$soak_file"
     fi
     exit 0
@@ -292,7 +293,7 @@ if [ "$VERIFY_SIGNATURES" != off ]; then
     if [ "$VERIFY_SIGNATURES" = enforce ]; then
       log "release $release_id (${sha:0:8}): signature check failed ($why) — NOT deploying"
       if [ "$told" = 0 ]; then
-        notify "🔒 Pi: версия ${sha:0:8} НЕ развёрнута — подпись образов не проверилась ($why). Ничего не менялось; повторю на следующем проходе. Если это сбой Sigstore, а версия нужна: VERIFY_SIGNATURES=warn /usr/local/lib/pipe-autodeploy/autodeploy.sh now"
+        notify "🔒 Pi: версия ${sha:0:8} НЕ развёрнута — подпись образов не проверилась ($why). Ничего не менялось; повторю на следующем проходе." "ничего, если это короткий сбой Sigstore — следующий проход (раз в 5 минут) повторит сам. Если версия нужна срочно, а проверка не проходит: sudo VERIFY_SIGNATURES=warn /usr/local/lib/pipe-autodeploy/autodeploy.sh now; если подпись не проходит часами — вставьте это сообщение в сессию Claude."
         echo "$release_id enforce refused: $why" > "$sig_file"
       fi
       exit 1
@@ -300,7 +301,7 @@ if [ "$VERIFY_SIGNATURES" != off ]; then
     sig_note=", БЕЗ проверки подписей"
     log "release $release_id (${sha:0:8}): signature check failed ($why) — deploying anyway (VERIFY_SIGNATURES=warn)"
     if [ "$told" = 0 ]; then
-      notify "⚠️ Pi: подпись образов версии ${sha:0:8} не проверилась ($why) — развёртываю, режим warn"
+      notify "⚠️ Pi: подпись образов версии ${sha:0:8} не проверилась ($why) — развёртываю, режим warn" "ничего срочного — версия развёртывается, это предупреждение. Если повторяется несколько релизов подряд — вставьте это сообщение в сессию Claude."
       echo "$release_id warn: $why" > "$sig_file"
     fi
   fi
@@ -315,7 +316,7 @@ for file in "${SERVICES_FILE_GLOB[@]}"; do
   [ -s "$work/$file" ] || { log "$file of ${sha:0:8} is empty — nothing done"; exit 0; }
 done
 grep -q '^services:' "$work/bridge-pi.yml" && grep -q '^services:' "$work/worker-pi.yml" && grep -q '^services:' "$work/worker-managed-pi.yml" \
-  || { notify "⚠️ release ${sha:0:8}: the stack files look wrong — not deployed"; echo "$release_id ${sha:0:8} bad-stack-files" > "$STATE_DIR/failed.txt"; report_deploy failed "$sha" 'the stack files look wrong'; exit 0; }
+  || { notify "⚠️ release ${sha:0:8}: the stack files look wrong — not deployed" "ничего срочного — сайт работает на прежней версии. Релиз с испорченными stack-файлами исправляется новым PR; вставьте это сообщение в сессию Claude, если нового релиза нет в течение дня."; echo "$release_id ${sha:0:8} bad-stack-files" > "$STATE_DIR/failed.txt"; report_deploy failed "$sha" 'the stack files look wrong'; exit 0; }
 
 # --- deploy
 before="$(services_snapshot)"
@@ -334,7 +335,7 @@ if [ "$deploy_failed" = 0 ] && wait_healthy; then
   if running_matches_release $digests; then
     echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/deployed.txt"
     rm -f "$STATE_DIR/failed.txt"
-    notify "✅ Pi: развёрнута версия ${sha:0:8} (релиз $release_id${sig_note})"
+    notify "✅ Pi: развёрнута версия ${sha:0:8} (релиз $release_id${sig_note})" "ничего."
     report_deploy deployed "$sha"
     exit 0
   fi
@@ -344,7 +345,7 @@ if [ "$deploy_failed" = 0 ] && wait_healthy; then
     [ -f "$backup/$file" ] && cp "$backup/$file" "$BRIDGE_DIR/$file"
   done
   echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/failed.txt"
-  notify "🔴 Pi: версия ${sha:0:8} не прошла проверку Swarm — он сам откатил сервисы на предыдущую"
+  notify "🔴 Pi: версия ${sha:0:8} не прошла проверку Swarm — он сам откатил сервисы на предыдущую" "ничего срочного — сайт работает на предыдущей версии, этот релиз больше не повторяется. Причину ищите в новом PR: вставьте это сообщение в сессию Claude; руками откатывать не нужно."
   report_deploy rolled_back "$sha" 'Swarm rolled the services back to the previous images'
   exit 1
 fi
@@ -363,6 +364,6 @@ for file in "${SERVICES_FILE_GLOB[@]}"; do
   [ -f "$backup/$file" ] && cp "$backup/$file" "$BRIDGE_DIR/$file"
 done
 echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/failed.txt"
-notify "🔴 Pi: версия ${sha:0:8} не поднялась (проверка здоровья) — откат на предыдущую; новый релиз попробуем, когда он появится"
+notify "🔴 Pi: версия ${sha:0:8} не поднялась (проверка здоровья) — откат на предыдущую; новый релиз попробуем, когда он появится" "ничего срочного — сайт работает на предыдущей версии. Причина: sudo journalctl -u pipe-autodeploy -n 60 на этой плате; вставьте это сообщение в сессию Claude — релиз нужно исправить новым PR."
 report_deploy rolled_back "$sha" 'the services did not become healthy in time'
 exit 1

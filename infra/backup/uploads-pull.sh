@@ -39,12 +39,21 @@ MAX_DELETE_FILES="${MAX_DELETE_FILES:-50}"
 
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
 alert() { log "ALERT: $1" >&2; if [ -n "${ALERT_CMD:-}" ]; then $ALERT_CMD "$1" || true; fi; }
-fail() { alert "uploads copy failed — the local copy is unchanged: $1"; exit 1; }
+fail() {
+  alert "uploads copy failed — the local copy is unchanged: $1
+
+ЧТО СДЕЛАТЬ: прежняя копия файлов цела. 1) sudo journalctl -u 'pipe-uploads*pull*' -n 40 на этом узле; 2) если сказано «refused» — проверьте, что файлы на источнике действительно удалены (а не потерялся том/бакет); если так и задумано — один раз вручную с FORCE=1: sudo bash -c 'set -a; . /etc/pipe-uploads.env; FORCE=1 /usr/local/lib/pipe-backup/uploads-pull.sh'; 3) иначе после исправления: sudo systemctl start pipe-uploads-pull.service (на VM — pipe-uploads-vm-pull.service)."
+  exit 1
+}
 
 if [ "${1:-}" = "--check" ]; then
-  [ -f "$BACKUP_DIR/last-success" ] || { alert "no successful uploads copy recorded in $BACKUP_DIR"; exit 1; }
+  [ -f "$BACKUP_DIR/last-success" ] || { alert "no successful uploads copy recorded in $BACKUP_DIR
+
+ЧТО СДЕЛАТЬ: на этом узле sudo systemctl start pipe-uploads-pull.service (на VM — pipe-uploads-vm-pull.service); sudo journalctl -u 'pipe-uploads*pull*' -n 40. Если узел новый — достаточно первого успешного запуска."; exit 1; }
   age_s=$(( $(date +%s) - $(cat "$BACKUP_DIR/last-success") ))
-  [ "$age_s" -le $(( MAX_AGE_HOURS * 3600 )) ] || { alert "the last uploads copy is $(( age_s / 3600 )) h old (limit ${MAX_AGE_HOURS} h)"; exit 1; }
+  [ "$age_s" -le $(( MAX_AGE_HOURS * 3600 )) ] || { alert "the last uploads copy is $(( age_s / 3600 )) h old (limit ${MAX_AGE_HOURS} h)
+
+ЧТО СДЕЛАТЬ: 1) sudo journalctl -u 'pipe-uploads*pull*' -n 40 — почему копия не обновляется (мог прийти и отдельный «uploads copy failed»); 2) после исправления: sudo systemctl start pipe-uploads-pull.service (на VM — pipe-uploads-vm-pull.service)."; exit 1; }
   log "ok: last uploads copy $(( age_s / 3600 )) h ago"
   exit 0
 fi

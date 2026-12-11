@@ -79,6 +79,7 @@ unchanged; check "…and latest is untouched" $?
 
 [ -z "$(ls -A "$BACKUP_DIR/snapshots" | grep '^\.incoming')" ]; check "no half-written snapshot is left behind" $?
 [ "$(wc -l < "$ALERTS")" -ge 6 ]; check "every failure raised an alert" $?
+[ "$(grep -c 'ЧТО СДЕЛАТЬ' "$ALERTS")" -ge 6 ]; check "…and every alert says what to do (the owner's rule of 2026-12-11)" $?
 
 # 4. a big but valid change is accepted with a warning
 : > "$ALERTS"; sleep 1; dump_of 8000; run; check "a 50% bigger dump is accepted" $?

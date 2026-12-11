@@ -48,11 +48,15 @@ alert() {
 
 if [ "${1:-}" = "--check" ]; then
   if [ ! -f "$BACKUP_DIR/last-success" ]; then
-    alert "no successful backup recorded in $BACKUP_DIR"; exit 1
+    alert "no successful backup recorded in $BACKUP_DIR
+
+ЧТО СДЕЛАТЬ: на этом узле запустите дамп и посмотрите, чем кончился: sudo systemctl start pipe-backup.service; sudo journalctl -u pipe-backup -n 40. Если узел новый — достаточно первого успешного запуска."; exit 1
   fi
   age_s=$(( $(date +%s) - $(cat "$BACKUP_DIR/last-success") ))
   if [ "$age_s" -gt $(( MAX_AGE_HOURS * 3600 )) ]; then
-    alert "last successful backup is $(( age_s / 3600 )) h old (limit ${MAX_AGE_HOURS} h)"; exit 1
+    alert "last successful backup is $(( age_s / 3600 )) h old (limit ${MAX_AGE_HOURS} h)
+
+ЧТО СДЕЛАТЬ: 1) sudo journalctl -u pipe-backup -n 40 — почему ночной дамп не прошёл (в это время мог прийти и отдельный «backup failed»); 2) после исправления: sudo systemctl start pipe-backup.service; 3) пока дампа нет, самая свежая копия лежит у второго узла/NAS — проверьте: sudo journalctl -u 'pipe-backup*pull*' -n 10 на узле-приёмнике."; exit 1
   fi
   log "ok: last backup $(( age_s / 3600 )) h ago"
   exit 0
@@ -70,7 +74,12 @@ WORK="$BACKUP_DIR/snapshots/.incoming-$STAMP"
 mkdir -p "$WORK"
 cleanup() { rm -rf "$WORK"; }
 trap cleanup EXIT
-fail() { alert "backup failed — latest is unchanged: $1"; exit 1; }
+fail() {
+  alert "backup failed — latest is unchanged: $1
+
+ЧТО СДЕЛАТЬ: прежняя копия цела, срочного нет. 1) sudo journalctl -u pipe-backup -n 40 на этом узле; 2) проверьте место (df -h $BACKUP_DIR) и что база отвечает; 3) после исправления: sudo systemctl start pipe-backup.service. Следующая плановая попытка — по таймеру."
+  exit 1
+}
 
 log "dumping"
 # shellcheck disable=SC2086
@@ -127,4 +136,6 @@ date +%s > "$BACKUP_DIR/last-success"
 ls -1dt "$BACKUP_DIR"/snapshots/[0-9]* 2>/dev/null | tail -n +"$((KEEP + 1))" | xargs -r rm -rf
 
 log "ok: $BACKUP_DIR/latest -> snapshots/$STAMP ($raw_bytes bytes, $tables tables with data)"
-[ -z "$warning" ] || alert "backup accepted, but $warning"
+[ -z "$warning" ] || alert "backup accepted, but $warning
+
+ЧТО СДЕЛАТЬ: копия принята и годится — срочного нет. Если предупреждение повторяется несколько дней подряд, откройте сессию Claude и вставьте это сообщение."

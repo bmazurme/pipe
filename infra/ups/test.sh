@@ -23,7 +23,7 @@ exit "$(cat "$FIX/curl_code" 2>/dev/null || echo 0)"
 SH
 cat > "$BIN/notify-telegram" <<'SH'
 #!/usr/bin/env bash
-printf '%s|%s\n' "${NOTIFY_QUIET_HOURS:-unset}" "$1" >> "$FIX/sent"
+printf '%s|%s\n--\n' "${NOTIFY_QUIET_HOURS:-unset}" "$1" >> "$FIX/sent"
 SH
 cat > "$BIN/systemctl" <<'SH'
 #!/usr/bin/env bash
@@ -93,9 +93,12 @@ reset; set_ups "OB DISCHRG" 80 2700 12; note ONBATT
 grep -q '^off|⚡ Питание пропало.*заряд 80 %, хватит примерно на 45 мин, нагрузка 12 %' "$FIX/sent"; check "notify: the mains gone says so, with charge, minutes and load, and ignores the quiet hours" $?
 reset; set_ups "OL CHRG" 80 2700 12; note ONLINE
 grep -q '^off|✅ Питание вернулось' "$FIX/sent"; check "notify: the mains back says so" $?
+reset; set_ups "OB DISCHRG" 80 2700 12; note ONBATT; note ONLINE
+[ "$(grep -c '^--$' "$FIX/sent")" = 2 ] && [ "$(grep -c 'ЧТО СДЕЛАТЬ' "$FIX/sent")" = 2 ]; check "notify: the mains gone and back both say what to do (the owner's rule of 2026-12-11)" $?
 for type in LOWBATT FSD COMMBAD COMMOK REPLBATT; do
   reset; set_ups "OB LB" 5 120 12; note "$type"
-  [ "$(wc -l < "$FIX/sent")" = 1 ]; check "notify: $type sends one message" $?
+  [ "$(grep -c '^--$' "$FIX/sent")" = 1 ]; check "notify: $type sends one message" $?
+  grep -q 'ЧТО СДЕЛАТЬ' "$FIX/sent"; check "notify: $type says what to do" $?
 done
 reset; set_ups "OL" 100 4000 10; note SHUTDOWN; note NOCOMM; note ""
 [ ! -f "$FIX/sent" ]; check "notify: types nobody needs to read in Telegram send nothing" $?

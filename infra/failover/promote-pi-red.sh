@@ -93,17 +93,23 @@ if grep -q '^STORAGE_DRIVER=s3' "$ENV_FILE"; then
       if [ -n "$stamp" ] && [ "$stamp" -gt 0 ] 2>/dev/null; then
         age_h=$(( ( $(date +%s) - stamp ) / 3600 ))
         log "uploads (STORAGE_DRIVER=s3): the VM's copy ($(sudo find "$VM_COPY/current" -type f | wc -l | tr -d ' ') files, ${age_h} h old) is merged into the bucket — files the VM took since are lost with it"
-        [ "$age_h" -le "$MAX_COPY_AGE_HOURS" ] || notify "⚠️ Переход на дом: копия файлов VM устарела ($age_h ч) — файлы, загруженные позже, потеряны"
+        [ "$age_h" -le "$MAX_COPY_AGE_HOURS" ] || notify "⚠️ Переход на дом: копия файлов VM устарела ($age_h ч) — файлы, загруженные позже, потеряны
+
+ЧТО СДЕЛАТЬ: сайт работает, срочного нет. Если VM ещё жива хотя бы по ssh — заберите свежие файлы с неё (infra/bridge-cloud/uploads-sync.sh, порядок — в infra/failover/README.md); иначе — ничего, потерянное восстановить нельзя."
       else
         log "uploads (STORAGE_DRIVER=s3): the VM's copy is merged into the bucket (its age is unknown — no stamp)"
       fi
     else
       log "WARNING: the VM's copy could not be put into the bucket (the bucket unreachable from here?) — files uploaded on the VM are NOT available; the copy stays at $VM_COPY/current: bucket-copy.sh push <it> later"
-      notify "⚠️ Переход на дом: файлы VM не удалось слить в бакет — они не видны; копия лежит на red"
+      notify "⚠️ Переход на дом: файлы VM не удалось слить в бакет — они не видны; копия лежит на red
+
+ЧТО СДЕЛАТЬ: сайт работает. Когда бакет станет доступен — залейте копию: на red sudo bash infra/bridge-cloud/bucket-copy.sh push <каталог копии VM>/current (точные пути — в журнале переключения, строка WARNING). Не получается — вставьте это сообщение в сессию Claude."
     fi
   else
     log "STORAGE_DRIVER=s3: the files live in the bucket; WARNING: no copy of the VM's uploaded files at $VM_COPY/current — files uploaded on the VM since the home last led are NOT here"
-    notify "⚠️ Переход на дом: нет копии файлов VM — загруженные на VM файлы недоступны"
+    notify "⚠️ Переход на дом: нет копии файлов VM — загруженные на VM файлы недоступны
+
+ЧТО СДЕЛАТЬ: сайт работает, срочного нет. Если VM ещё доступна — заберите файлы с неё (infra/bridge-cloud/uploads-sync.sh, порядок — в infra/failover/README.md) и вставьте это сообщение в сессию Claude; если VM потеряна — файлы, загруженные на неё после последней копии, восстановить нельзя."
   fi
 else
   docker volume inspect "$UPLOADS_VOLUME" >/dev/null 2>&1 || docker volume create "$UPLOADS_VOLUME" >/dev/null
@@ -120,13 +126,17 @@ else
     if [ -n "$stamp" ] && [ "$stamp" -gt 0 ] 2>/dev/null; then
       age_h=$(( ( $(date +%s) - stamp ) / 3600 ))
       log "uploads: merged the VM's copy ($(( after - before )) files added; the copy is ${age_h} h old — files the VM took since are lost with it)"
-      [ "$age_h" -le "$MAX_COPY_AGE_HOURS" ] || notify "⚠️ Переход на дом: копия файлов VM устарела ($age_h ч) — файлы, загруженные позже, потеряны"
+      [ "$age_h" -le "$MAX_COPY_AGE_HOURS" ] || notify "⚠️ Переход на дом: копия файлов VM устарела ($age_h ч) — файлы, загруженные позже, потеряны
+
+ЧТО СДЕЛАТЬ: сайт работает, срочного нет. Если VM ещё жива хотя бы по ssh — заберите свежие файлы с неё (infra/bridge-cloud/uploads-sync.sh, порядок — в infra/failover/README.md); иначе — ничего, потерянное восстановить нельзя."
     else
       log "uploads: merged the VM's copy ($(( after - before )) files added; its age is unknown — no stamp)"
     fi
   else
     log "WARNING: no copy of the VM's uploaded files at $VM_COPY/current — files uploaded on the VM since the home last led are NOT here (run vm-uploads-pull-install.sh on red beforehand, or uploads-sync.sh from-vm while the VM lives)"
-    notify "⚠️ Переход на дом: нет копии файлов VM — загруженные на VM файлы недоступны"
+    notify "⚠️ Переход на дом: нет копии файлов VM — загруженные на VM файлы недоступны
+
+ЧТО СДЕЛАТЬ: сайт работает, срочного нет. Если VM ещё доступна — заберите файлы с неё (infra/bridge-cloud/uploads-sync.sh, порядок — в infra/failover/README.md) и вставьте это сообщение в сессию Claude; если VM потеряна — файлы, загруженные на неё после последней копии, восстановить нельзя."
   fi
 fi
 
@@ -139,11 +149,17 @@ docker service update --network-add bridge_internal --detach=true "$STANDBY_FILT
 # --- 6. health
 waited=0
 until curl -fsS --max-time 10 "$HEALTH_URL" 2>/dev/null | grep -q '"database":true'; do
-  [ "$waited" -lt "$MAX_WAIT_SECONDS" ] || { notify "🔴 Переход на дом: API не поднялся за ${MAX_WAIT_SECONDS}с — смотрите docker service ps bridge_backend"; echo "API did not become healthy in ${MAX_WAIT_SECONDS}s" >&2; exit 1; }
+  [ "$waited" -lt "$MAX_WAIT_SECONDS" ] || { notify "🔴 Переход на дом: API не поднялся за ${MAX_WAIT_SECONDS}с
+
+ЧТО СДЕЛАТЬ: переключение остановлено, DNS не тронут. 1) на $ME: docker service ps bridge_backend --no-trunc | head -5 и docker service logs bridge_backend --tail 30; 2) вставьте вывод в сессию Claude; повторный запуск promote-pi.sh безопасен (продолжит с места остановки)."; echo "API did not become healthy in ${MAX_WAIT_SECONDS}s" >&2; exit 1; }
   sleep 10; waited=$((waited + 10))
 done
 log "the API reports a healthy database"
 code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$LEADER_URL" || true)"
-[ "$code" = 200 ] || { notify "🔴 Переход на дом: /health/leader отвечает $code, а не 200 — этот сайт не лидер"; echo "/health/leader answered $code, expected 200 — this site does not lead" >&2; exit 1; }
+[ "$code" = 200 ] || { notify "🔴 Переход на дом: /health/leader отвечает $code, а не 200 — этот сайт не лидер
+
+ЧТО СДЕЛАТЬ: переключение остановлено, DNS не тронут. 1) проверьте на $ME: curl -s http://localhost:3300/api/v1/health/leader и docker service logs bridge_backend --tail 30; 2) вставьте вывод в сессию Claude; повторный запуск promote-pi.sh безопасен."; echo "/health/leader answered $code, expected 200 — this site does not lead" >&2; exit 1; }
 log "/health/leader is 200: this site leads (epoch $NEW_EPOCH)"
-notify "✅ Дом стал лидером (эпоха $NEW_EPOCH): bridge работает на $ME, база — бывшая реплика базы VM. Следующий шаг сам скрипт: DNS."
+notify "✅ Дом стал лидером (эпоха $NEW_EPOCH): bridge работает на $ME, база — бывшая реплика базы VM. Следующий шаг сам скрипт: DNS.
+
+ЧТО СДЕЛАТЬ: ничего — дождитесь следующего сообщения (DNS переключён; сайт откроется с домашнего адреса в течение ~10 минут)."

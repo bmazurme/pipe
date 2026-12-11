@@ -205,7 +205,9 @@ on_failure() {
     say "== putting it back (before DNS: nothing moved)"
     refence_white
     restart_vm_backend
-    notify "🔴 Возврат на дом остановлен на шаге $STAGE, лидером снова остаётся облачная VM."
+    notify "🔴 Возврат на дом остановлен на шаге $STAGE, лидером снова остаётся облачная VM.
+
+ЧТО СДЕЛАТЬ: сайт работает на VM. 1) прочитайте причину в окне терминала, где запускали switch-to-pi.sh; 2) когда исправите — infra/failover/switch-to-pi.sh check, затем снова без check (слово SWITCH-TO-PI); 3) не получается — вставьте вывод в сессию Claude."
     say "== back at the VM: it leads again, white is stopped and fenced. White's database may hold the VM's data from step 2 — harmless: white is a standby (its previous database is kept as ntlstl-db_prev_<time>)."
   fi
   rmdir "$LOCK_DIR" 2>/dev/null || true
@@ -239,7 +241,9 @@ if [ "$MODE" = abort ]; then
   case "$VM_REPLICAS" in ''|0|*[!0-9]*) VM_REPLICAS=1;; esac
   refence_white
   restart_vm_backend
-  notify "↩️ Возврат на дом отменён вручную: лидер — облачная VM."
+  notify "↩️ Возврат на дом отменён вручную: лидер — облачная VM.
+
+ЧТО СДЕЛАТЬ: ничего."
   say "done: the VM leads (its backend is up), white is stopped and fenced."
   exit 0
 fi
@@ -257,7 +261,9 @@ read -r -p "Make the HOME the leader (epoch $NEW)? The VM stops taking writes NO
 [ "$answer" = SWITCH-TO-PI ] || { say "cancelled."; exit 1; }
 mkdir "$LOCK_DIR" 2>/dev/null || die "another switch holds $LOCK_DIR — if none runs, remove it"
 trap on_failure ERR
-notify "🔶 Возврат на дом начался (эпоха $NEW): облачная VM перестаёт принимать записи."
+notify "🔶 Возврат на дом начался (эпоха $NEW): облачная VM перестаёт принимать записи.
+
+ЧТО СДЕЛАТЬ: ничего — не закрывайте терминал, где идёт switch-to-pi.sh, и дождитесь следующего сообщения (✅ или 🔴). Сайт на несколько минут может быть недоступен."
 
 say "== 0. prepare white (the live site is not touched)"
 STAGE=0
@@ -316,7 +322,9 @@ connect_all || true
 STAGE=5
 white_ssh "cd ~/pipe-dns && WAIT_SECS=600 ./flip.sh pi --epoch $NEW --apply"
 trap - ERR
-notify "✅ Лидер — дом (эпоха $NEW). Облачная VM — запасная. Проверьте бота: /status."
+notify "✅ Лидер — дом (эпоха $NEW). Облачная VM — запасная.
+
+ЧТО СДЕЛАТЬ: 1) через ~10 минут (DNS доходит до всех) откройте https://bridge.ntlstl.dev и войдите; 2) проверьте бота: /status; 3) VM остаётся запасной — вручную с ней ничего не делайте."
 
 say "== the public name"
 waited=0; seen=no

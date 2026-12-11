@@ -127,11 +127,17 @@ notify() { [ -n "$NOTIFY_CMD" ] && $NOTIFY_CMD "$1" >/dev/null 2>&1 || true; }
 if [ "$OK" = 1 ]; then
   touch "$STATE_DIR/last-ok" 2>/dev/null || true
   log "ok — through the relay: ${RESULTS% }"
-  if [ "$previous_ok" = 0 ]; then notify "✅ yc-relay: снова проходит трафик (${RESULTS% })"
-  elif [ "$(date -u +%d)" = 01 ]; then notify "yc-relay, ежемесячная проверка: трафик идёт через relay до внешних адресов (${RESULTS% })"; fi
+  if [ "$previous_ok" = 0 ]; then notify "✅ yc-relay: снова проходит трафик (${RESULTS% })
+
+ЧТО СДЕЛАТЬ: ничего."
+  elif [ "$(date -u +%d)" = 01 ]; then notify "yc-relay, ежемесячная проверка: трафик идёт через relay до внешних адресов (${RESULTS% })
+
+ЧТО СДЕЛАТЬ: ничего."; fi
   exit 0
 fi
 log "FAILED — $REASON ${RESULTS% }"
 # Every failure is sent, not only the first: the run is daily, one message a day is the right pressure for a reserve that does not work.
-notify "⚠️ yc-relay: проверка не прошла — $REASON ${RESULTS% }"
+notify "⚠️ yc-relay: проверка не прошла — $REASON ${RESULTS% }
+
+ЧТО СДЕЛАТЬ: резервный путь через relay не работает; основной при этом может работать — срочного нет, но резерв нужен на случай отказа основного. 1) на VM: sudo journalctl -u pipe-yc-relay-drill -n 40 и sudo systemctl status pipe-yc-relay; 2) проверьте ссылки на странице https://bridge.ntlstl.dev/vpn; 3) не получается — вставьте вывод в сессию Claude."
 exit 1
