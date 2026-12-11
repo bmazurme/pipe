@@ -214,6 +214,8 @@ cat > "$BIN/ssh" <<'SH'
 host=""; nflag=0; for a in "${@:1:$#-1}"; do case "$a" in *@*) host="$a";; -n) nflag=1;; esac; done
 cmd="${@: -1}"; stdin=""; if [ "$nflag" = 0 ] && [ ! -t 0 ]; then stdin="$(cat)"; fi
 echo "$host :: $cmd" | cut -c1-500 >> "$LOG"
+case "$*" in *ControlMaster=auto*) ;; *) echo "NOCONTROL $host" >> "$LOG";; esac
+if [ -s "${FAKE_VM_FLAKY:-/nonexistent}" ]; then case "$host" in *@vm) n="$(cat "$FAKE_VM_FLAKY")"; if [ "$n" -gt 0 ]; then echo $((n - 1)) > "$FAKE_VM_FLAKY"; exit 255; fi;; esac; fi
 case "$host" in
   *@red)
     case "$cmd" in
@@ -236,7 +238,7 @@ esac
 exit 0
 SH
 chmod +x "$BIN/ssh"; unset FAKE_VM_DOWN
-F() { : > "$LOG"; WAIT_SECONDS=0 bash "$HERE/failback-vm.sh" "$@" > "$T/out" 2> "$T/err" < "${STDIN:-/dev/null}"; }
+F() { : > "$LOG"; NAP_SECONDS=0 WAIT_SECONDS=0 bash "$HERE/failback-vm.sh" "$@" > "$T/out" 2> "$T/err" < "${STDIN:-/dev/null}"; }
 vmmut() { grep -qE 'standby-from|pipe-pg-vm-proxy|pg_create_physical|pg_hba' "$LOG"; }
 F --dry-run; code=$?
 [ "$code" = 0 ] && grep -q 'the home leads: epoch 6, site pi' "$T/out" && grep -q 'dry run' "$T/out" && ! vmmut; check "failback-vm --dry-run: the home leads (database and record agree), the VM is quiet → ok, NOTHING changed" $?
@@ -245,6 +247,10 @@ FAKE_TERM='4|vm' F --dry-run; [ "$?" = 1 ] && grep -q "site is not pi" "$T/err";
 FAKE_TXT='ns1.reg.ru\tepoch=5;site=vm;ts=x\n' F --dry-run; [ "$?" = 1 ] && grep -q 'does not name the home' "$T/err"; check "failback-vm: the leader record names the VM, or a lower epoch → REFUSED, says to run flip.sh" $?
 FAKE_VM_SERVICES='bridge_backend 1/1\n' F --dry-run; [ "$?" = 1 ] && grep -q 'backend is RUNNING' "$T/err"; check "failback-vm: a bridge backend running on the VM → REFUSED (a second backend next to the leader)" $?
 FAKE_VM_DOWN=1 F --dry-run; [ "$?" = 1 ] && grep -q 'does not answer over ssh' "$T/err"; check "failback-vm: the VM is not there yet → REFUSED" $?
+echo 2 > "$T/flaky"; FAKE_VM_FLAKY="$T/flaky" F --dry-run; code=$?
+[ "$code" = 0 ] && grep -q 'vm: the connection failed — again in 10 s, 2/6' "$T/out" && grep -q 'dry run' "$T/out" && ! grep -q NOCONTROL "$LOG"; check "failback-vm: a VM whose first two connections fail (banner timeout) is retried and the run goes on — every ssh call asks for the shared connection (ControlMaster=auto)" $?
+echo 9 > "$T/flaky"; FAKE_VM_FLAKY="$T/flaky" F --dry-run; code=$?
+[ "$code" = 1 ] && grep -q 'does not answer over ssh (6 attempts' "$T/err" && ! vmmut; check "failback-vm: a VM that never answers: six attempts, then REFUSED, nothing changed" $?
 printf 'x\n' > "$T/in_x"; STDIN="$T/in_x" F; [ "$?" = 1 ] && grep -q cancelled "$T/out" && ! vmmut; check "failback-vm: anything but FAILBACK-VM cancels, nothing changed" $?
 printf 'FAILBACK-VM\n' > "$T/in_ok"; STDIN="$T/in_ok" F; code=$?
 [ "$code" = 0 ] && grep -q 'the VM streams from the home' "$T/out"; check "failback-vm: typed FAILBACK-VM → red prepared, the VM rebuilt as a standby, streaming confirmed" $?
