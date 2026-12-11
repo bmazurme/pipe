@@ -33,6 +33,8 @@ Stage B sits between them: **blue proposes, you answer, blue does it — no work
    attempt per outage**: a failure is reported with the log's tail and the command to finish from your workstation; nothing is retried by itself.
    The log stays in `/var/lib/pipe-monitor/promote-offer/`.
 
+**Delivery is a pool too.** From the home, Telegram is ONE VPN link (`vpn-client` on green) and the fallback — the board agent's way through bridge — goes through the very bridge that is down when the VM is. On 2026-12-11 the link delivered nothing, so the offer could not have reached you. Hence a channel that needs neither: **ntfy** (`NTFY_URL` in `/etc/pipe-promote-offer.env`, a secret topic on ntfy.sh — `openssl rand -hex 16` — subscribed to in the ntfy app). Every message (the offer, its withdrawal, the start, the result) goes to Telegram AND to ntfy; the topic is passed to curl on stdin and the file is mode 600. `CONFIRM_URL` (a standing issue) is the link the push opens, so the answer from a phone is two taps: open it, comment `PROMOTE-PI` as `OWNER_GITHUB`. Reading the answer from Telegram needs the same home VPN, so with it down only the GitHub comment counts — which is why that channel exists.
+
 What it still needs, being the same switch as stage A: white alive (REG.API answers only from the home address, and the secrets come from there),
 red alive with its replica of the VM. Without white it is stage A again, from your workstation with the age key.
 
@@ -59,4 +61,4 @@ Then on each board: `scp -r infra/monitor pi@HOST:/tmp/ && ssh -t pi@HOST 'sudo 
 
 ## Tests
 
-`bash infra/monitor/test.sh` (89 checks: the alert state machine, every threshold, the watch's decisions, the stage-B offer — both ways to confirm, what does not count, one attempt, the refusals — and the installer). Needs python3.
+`bash infra/monitor/test.sh` (98 checks: the alert state machine, every threshold, the watch's decisions, the stage-B offer — both ways to confirm, what does not count, one attempt, the refusals — and the installer). Needs python3.

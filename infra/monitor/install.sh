@@ -66,7 +66,12 @@ OWNER_GITHUB=
 GITHUB_REPO=bmazurme/pipe
 # OWNER_TELEGRAM_ID: your Telegram user id, needed only when TELEGRAM_CHAT_ID is a group.
 OWNER_TELEGRAM_ID=
+# NTFY_URL: a push to the phone that needs neither the home VPN nor the VM: https://ntfy.sh/<a topic nobody can guess: openssl rand -hex 16>, subscribed to in the ntfy app. A SECRET (this file is mode 600).
+NTFY_URL=
+# CONFIRM_URL: a standing issue to comment PROMOTE-PI on; the link goes into the offer.
+CONFIRM_URL=
 '; fi
+    [ "$DRY" = 1 ] || chmod 600 "$conf"
     key="$ROOT/root/.ssh/id_ed25519"
     [ -f "$key" ] || run ssh-keygen -q -t ed25519 -N '' -C "promote-offer@$(hostname)" -f "$key"
     [ "$DRY" = 1 ] || { log "root's public key — add it to ~pi/.ssh/authorized_keys on white and red:"; cat "$key.pub"; }

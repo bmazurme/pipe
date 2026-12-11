@@ -78,6 +78,13 @@ ip="${@: -1}"; [ ! -f "$FIX/down-$ip" ]
 SH
 cat > "$BIN/curl" <<'SH'
 #!/usr/bin/env bash
+# ntfy: the topic arrives as a curl config on stdin (-K -), never as an argument
+case " $* " in *" -K - "*)
+  cfg="$(cat)"; nurl="$(printf '%s' "$cfg" | sed -n 's/^url = "\(.*\)"$/\1/p')"
+  echo "ARGS: $*" >> "$FIX/ntfy-args"
+  [ -f "$FIX/ntfy-down" ] && exit 22
+  printf '%s | %s\n' "$nurl" "$*" >> "$FIX/ntfy.log"; exit 0;;
+esac
 url="${@: -1}"
 case "$url" in
   https://api.github.com/*) echo "$url" >> "$FIX/gh-calls"; [ -f "$FIX/gh-down" ] && exit 22; cat "$FIX/gh-comments" 2>/dev/null || echo '[]'; exit 0;;
@@ -213,6 +220,18 @@ reset; po 0; [ "$(sent)" = 0 ]; check "offer: nothing open → «answers again»
 offered; po reset; [ "$(sent)" = 1 ] && [ -z "$(ls "$STATE_DIR/promote-offer")" ]; check "offer: reset (the home leads) forgets everything silently" $?
 po 2; [ "$?" = 2 ]; check "offer: an unknown argument is refused" $?
 
+# ---- the second channel: ntfy (needs neither the home VPN nor the VM)
+NTFY=https://ntfy.sh/secret-topic-abc123
+offered_n() { reset; printf 'OWNER_GITHUB=bmazurme\nNTFY_URL=%s\nCONFIRM_URL=https://github.com/bmazurme/pipe/issues/7\n' "$NTFY" > "$T/offer.env"; po 1; }
+offered_n; [ -f "$FIX/ntfy.log" ] && grep -q "^$NTFY | " "$FIX/ntfy.log" && grep -q 'Priority: urgent' "$FIX/ntfy.log" && grep -q -- '-d 🟠 Предлагаю' "$FIX/ntfy.log"; check "ntfy: the offer also goes to the ntfy topic, urgent" $?
+grep -q 'Click: https://github.com/bmazurme/pipe/issues/7' "$FIX/ntfy.log" && grep -q '(удобно здесь: https://github.com/bmazurme/pipe/issues/7)' "$FIX/sent"; check "ntfy: tapping the push opens the standing issue, and the link is in the text too" $?
+! grep -q 'secret-topic-abc123' "$FIX/ntfy-args"; check "ntfy: the secret topic is never on a command line (stdin config)" $?
+tg 111 private 111 'PROMOTE-PI' 5; po 1; grep -q 'Переключение лидера на дом подтверждено\|подтверждено (Telegram' "$FIX/ntfy.log" && grep -q 'Дом стал лидером' "$FIX/ntfy.log"; check "ntfy: the start and the result of the switch are pushed too" $?
+reset; printf 'OWNER_GITHUB=bmazurme\nNTFY_URL=%s\n' "$NTFY" > "$T/offer.env"; touch "$FIX/ntfy-down"; po 1; [ "$(sent)" = 1 ] && grep -q 'ntfy did not take the message' "$T/out"; check "ntfy: a topic that does not answer does not stop the Telegram path — and is said on stderr" $?
+reset; printf 'OWNER_GITHUB=bmazurme\n' > "$T/offer.env"; po 1; [ ! -f "$FIX/ntfy.log" ] && [ "$(sent)" = 1 ] && ! grep -q 'ntfy' "$T/out"; check "ntfy: no NTFY_URL → nothing is sent there, and nothing is complained about" $?
+offered_n; po 0; grep -q 'предложение переключить лидера на дом снято' "$FIX/ntfy.log"; check "ntfy: the withdrawal is pushed as well" $?
+printf 'OWNER_GITHUB=bmazurme\n' > "$T/offer.env"
+
 # the watch calls it — only when both scripts are installed next to it
 LIBT="$T/lib"; mkdir -p "$LIBT"; cp "$HERE/primary-watch.sh" "$HERE/monitor-lib.sh" "$HERE/promote-offer.sh" "$LIBT/"; cp "$T/fake-promote" "$LIBT/promote-pi.sh"; chmod +x "$LIBT"/*
 pwo() { CONFIRM_RUNS=3 PROMOTE_OFFER_ENV="$T/offer.env" NOTIFY_ENV_FILE="$T/notify.env" "$LIBT/primary-watch.sh" > "$T/out" 2>&1; }
@@ -262,6 +281,8 @@ fresh; inst --watch-primary --offer-promote; L="$T/root/usr/local/lib/pipe-monit
 [ -x "$L/promote-offer.sh" ] && [ -x "$L/promote-pi.sh" ] && grep -q '^OWNER_GITHUB=$' "$T/root/etc/pipe-promote-offer.env" && [ -f "$T/root/root/.ssh/id_ed25519" ] && grep -q 'AAAApub' "$T/out"
 check "install: --offer-promote installs the offer and promote-pi.sh, a settings file, root's key — and prints the public half" $?
 echo 'OWNER_GITHUB=me' > "$T/root/etc/pipe-promote-offer.env"; inst --watch-primary --offer-promote; grep -q 'OWNER_GITHUB=me' "$T/root/etc/pipe-promote-offer.env" && [ "$(grep -c -- '-t ed25519' "$FIX/keygen")" = 1 ]; check "install: a re-run keeps the settings and the key" $?
+inst --watch-primary --offer-promote; [ "$(stat -c %a "$T/root/etc/pipe-promote-offer.env" 2>/dev/null || stat -f %Lp "$T/root/etc/pipe-promote-offer.env")" = 600 ]; check "install: the settings file is mode 600 (it holds the secret ntfy topic)" $?
+fresh; inst --watch-primary --offer-promote; grep -q '^NTFY_URL=$' "$T/root/etc/pipe-promote-offer.env" && grep -q '^CONFIRM_URL=$' "$T/root/etc/pipe-promote-offer.env"; check "install: the template has NTFY_URL and CONFIRM_URL" $?
 inst --watch-primary; [ ! -e "$L/promote-offer.sh" ] && [ ! -e "$L/promote-pi.sh" ]; check "install: dropping --offer-promote removes both — the watch then only tells" $?
 
 echo; echo "$PASS passed, $FAILED failed"; [ "$FAILED" -eq 0 ]

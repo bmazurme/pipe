@@ -18,7 +18,8 @@
 # 3. Confirmed: promote-pi.sh runs for real (SECRETS_FROM=white PROMOTE_CONFIRMED=PROMOTE-PI) — it repeats every check first, so a VM that came back meanwhile is not
 #    promoted over. ONE attempt per outage: a failure is reported with the log's tail and the command to finish by hand; nothing is retried automatically.
 #
-# Settings: /etc/pipe-promote-offer.env (OWNER_GITHUB, GITHUB_REPO, OWNER_TELEGRAM_ID, OFFER_TTL, WHITE, RED …), bot settings from /etc/pipe-notify.env.
+# Settings: /etc/pipe-promote-offer.env (OWNER_GITHUB, GITHUB_REPO, OWNER_TELEGRAM_ID, NTFY_URL — a secret topic on ntfy.sh, CONFIRM_URL — the issue to comment on, OFFER_TTL, WHITE, RED …), bot settings from /etc/pipe-notify.env.
+# Every message (the offer, its withdrawal, the start, the result) also goes to NTFY_URL when set: Telegram from the home depends on one VPN link and, as a second way, on the VM's own bridge.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -33,6 +34,8 @@ GITHUB_EVERY="${GITHUB_EVERY:-120}"
 GITHUB_REPO="${GITHUB_REPO:-bmazurme/pipe}"
 OWNER_GITHUB="${OWNER_GITHUB:-}"
 OWNER_TELEGRAM_ID="${OWNER_TELEGRAM_ID:-}"
+NTFY_URL="${NTFY_URL:-}"
+CONFIRM_URL="${CONFIRM_URL:-}"
 PROMOTE_CMD="${PROMOTE_CMD:-$HERE/promote-pi.sh}"
 PROMOTE_TIMEOUT="${PROMOTE_TIMEOUT:-2400}"
 NOTIFY_CMD="${NOTIFY_CMD:-/usr/local/bin/notify-telegram}"
@@ -45,7 +48,18 @@ WORD=PROMOTE-PI
 OFFER="$OFFER_DIR/offer"; ATTEMPTED="$OFFER_DIR/attempted"; REFUSED="$OFFER_DIR/refused"; GH_LAST="$OFFER_DIR/github-last"
 now="$(date +%s)"
 
-say() { if [ -x "$NOTIFY_CMD" ]; then NOTIFY_URGENT=1 "$NOTIFY_CMD" "$1" || true; else echo "ALERT: $1" >&2; fi; }
+# One urgent message through EVERY channel that is set up — a pool, since the home path to Telegram is a single VPN link and the second one goes through the very bridge this is about:
+# Telegram (direct, then through bridge) and ntfy (a push to the phone that needs neither the home VPN nor the VM). The ntfy topic is a secret: it goes to curl on stdin, never a command line.
+ntfy() {
+  [ -n "$NTFY_URL" ] || return 1
+  local args=(-fsS -m 20 -K - -H "Title: Переключение лидера на дом" -H "Priority: urgent" -H "Tags: rotating_light")
+  [ -z "$CONFIRM_URL" ] || args+=(-H "Click: $CONFIRM_URL")
+  printf 'url = "%s"\n' "$NTFY_URL" | curl "${args[@]}" -d "$1" >/dev/null 2>&1
+}
+say() {
+  if [ -x "$NOTIFY_CMD" ]; then NOTIFY_URGENT=1 "$NOTIFY_CMD" "$1" || true; else echo "ALERT: $1" >&2; fi
+  ntfy "$1" || { [ -z "$NTFY_URL" ] || echo "promote-offer: ntfy did not take the message" >&2; }
+}
 
 # Prints who confirmed («Telegram 12:34 UTC») when a private message PROMOTE-PI arrived after $1 (unix time).
 telegram_confirmed() {
@@ -153,7 +167,10 @@ echo "$now" > "$OFFER"
 epoch="$(printf '%s\n' "$out" | sed -n 's/.*the new term will be \([0-9][0-9]*\).*/\1/p' | head -1)"
 lag="$(printf '%s\n' "$out" | sed -n 's/.*last replayed transaction is \([0-9n/a]*\)s old.*/\1/p' | head -1)"
 how="ответьте боту в этом чате одним сообщением: $WORD"
-[ -n "$OWNER_GITHUB" ] && how="$how — или, если Telegram не доходит, комментарием $WORD от $OWNER_GITHUB в любой issue $GITHUB_REPO"
+if [ -n "$OWNER_GITHUB" ]; then
+  how="$how — или, если Telegram не доходит, комментарием $WORD от $OWNER_GITHUB в любой issue $GITHUB_REPO"
+  [ -z "$CONFIRM_URL" ] || how="$how (удобно здесь: $CONFIRM_URL)"
+fi
 say "🟠 Предлагаю переключить лидера на дом (эпоха ${epoch:-?}): облачная VM не отвечает ни по одному пути (публичное имя, туннель, ssh). Реплика на red отстаёт на ${lag:-?} с.
 Чтобы переключить, $how. Предложение действует $((OFFER_TTL / 60)) мин; без ответа ничего не произойдёт.
 Перед действием все проверки повторятся: если VM оживёт, переключения не будет."
