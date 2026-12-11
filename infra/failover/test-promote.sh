@@ -248,9 +248,9 @@ FAKE_VM_DOWN=1 F --dry-run; [ "$?" = 1 ] && grep -q 'does not answer over ssh' "
 printf 'x\n' > "$T/in_x"; STDIN="$T/in_x" F; [ "$?" = 1 ] && grep -q cancelled "$T/out" && ! vmmut; check "failback-vm: anything but FAILBACK-VM cancels, nothing changed" $?
 printf 'FAILBACK-VM\n' > "$T/in_ok"; STDIN="$T/in_ok" F; code=$?
 [ "$code" = 0 ] && grep -q 'the VM streams from the home' "$T/out"; check "failback-vm: typed FAILBACK-VM → red prepared, the VM rebuilt as a standby, streaming confirmed" $?
-grep -q 'host replication replicator 10.77.0.1/32 scram-sha-256' "$LOG" && grep -q -- '-p 10.77.0.2:5435:5432' "$LOG"; check "failback-vm: replication is allowed from the VM's tunnel address only, and the forwarder is published on the TUNNEL address only (not 0.0.0.0)" $?
-a="$(ord 'mkdir')"; b="$(ord 'pg_hba')"; c="$(ord 'pipe-pg-vm-proxy')"; d="$(ord 'standby-from 10.77.0.2 5435 standby_vm')"
-[ "$a" -lt "$b" ] && [ "$b" -lt "$c" ] && [ "$c" -lt "$d" ]; check "failback-vm: lock → who may stream → the door → the VM's base backup (the VM never starts before red is ready)" $?
+grep -q 'host replication replicator $net scram-sha-256 # pipe-pg-vm-proxy' "$LOG" && grep -q 'docker network inspect bridge_internal' "$LOG" && ! grep -q 'replicator 10.77.0.1/32' "$LOG" && grep -q -- '-p 10.77.0.2:5435:5432' "$LOG"; check "failback-vm: replication is allowed from the FORWARDER's network (Postgres sees the forwarder, not the VM — the first live run was refused for exactly this), and the forwarder is published on the TUNNEL address only (not 0.0.0.0)" $?
+a="$(ord 'mkdir')"; c="$(ord 'docker run -d --name pipe-pg-vm-proxy')"; b="$(ord 'pg_hba.conf')"; d="$(ord 'standby-from 10.77.0.2 5435 standby_vm')"
+[ "$a" -lt "$c" ] && [ "$c" -lt "$b" ] && [ "$b" -lt "$d" ]; check "failback-vm: lock → the door → who may stream through it → the VM's base backup (the VM never starts before red is ready)" $?
 ! grep -qE 'volume rm|rm -rf /var/lib|docker rm .*bridge-pg|DROP DATABASE' "$LOG"; check "failback-vm: nothing of the VM's old database is deleted" $?
 grep -q 'rm -rf "$HOME/.pipe-switch.lock"' "$LOG"; check "failback-vm: the lock is released at the end" $?
 FAKE_LOCKED=1 STDIN="$T/in_ok" F; [ "$?" = 1 ] && grep -q 'another switch is running' "$T/err" && ! grep -q 'standby-from' "$LOG"; check "failback-vm: another switch running → REFUSED, the VM is not touched" $?
