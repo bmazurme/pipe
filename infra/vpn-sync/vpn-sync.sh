@@ -142,7 +142,8 @@ for service in $services; do
   fi
 
   image="$(docker service inspect "$service" --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' 2>/dev/null)"
-  if ! docker run --rm -v "$T:/c:ro" "$image" run -test -c "/c/$(basename "$out")" >"$T/test.out" 2>&1; then
+  # --user: the Xray image runs as nobody, which cannot read a mode-600 file of ours in a mode-700 directory (found live on 2026-12-11: every config «failed» the test)
+  if ! docker run --rm --user "$(id -u):$(id -g)" -v "$T:/c:ro" "$image" run -test -c "/c/$(basename "$out")" >"$T/test.out" 2>&1; then
     echo "$stack: the new config fails «xray run -test» — NOT applied: $(tail -c 300 "$T/test.out")"
     CONFIRM_RUNS=2 transition "update-$stack" 1 "🔴 vpn-sync на $(hostname): новый конфиг для $service не проходит проверку xray (ссылка со страницы VPN битая?): $(tail -c 200 "$T/test.out" | tr '\n' ' '). Применён НЕ был, vpn-client работает на прежнем." "✅ vpn-sync: $service снова обновляется."
     continue
