@@ -130,8 +130,13 @@ describe('the scripts that can be updated from here', () => {
     expect(isUpdatable('infra/boardagent/board-agent.sh')).toBe(true);
     expect(isUpdatable('infra/boardagent/manifest.txt')).toBe(true);
     // what installs and restores it stays a manual copy
+    // what installs it stays a manual copy; rollback.sh follows only for an agent that knows how to check it (10+)
     expect(isUpdatable('infra/boardagent/rollback.sh')).toBe(false);
-    expect(isUpdatable('infra/boardagent/install.sh')).toBe(false);
+    expect(isUpdatable('infra/boardagent/rollback.sh', '9')).toBe(false);
+    expect(isUpdatable('infra/boardagent/rollback.sh', null)).toBe(false);
+    expect(isUpdatable('infra/boardagent/rollback.sh', '10')).toBe(true);
+    expect(isUpdatable('infra/boardagent/rollback.sh', '11')).toBe(true);
+    expect(isUpdatable('infra/boardagent/install.sh', '10')).toBe(false);
     expect(isUpdatable('infra/scriptcheck/check-scripts.sh')).toBe(true);
   });
 });
@@ -324,9 +329,10 @@ describe('BoardsService.requestUpdate', () => {
     );
   });
 
-  it('includes the agent itself, but never what installs and restores it', async () => {
+  it('includes the agent itself, but never what installs it — and its rollback only once the agent is 10 or newer', async () => {
     const { service } = setup(
       fresh({
+        agentVersion: '9',
         scripts: [
           script('infra/boardagent/board-agent.sh', 'outdated'),
           script('infra/boardagent/rollback.sh', 'outdated'),
@@ -340,6 +346,26 @@ describe('BoardsService.requestUpdate', () => {
     ).toEqual([
       'infra/boardagent/board-agent.sh',
       'infra/notify/notify-telegram',
+    ]);
+  });
+
+  it('names rollback.sh to an agent that can check it', async () => {
+    const { service } = setup(
+      fresh({
+        agentVersion: '10',
+        scripts: [
+          script('infra/boardagent/board-agent.sh', 'outdated'),
+          script('infra/boardagent/rollback.sh', 'outdated'),
+          script('infra/boardagent/install.sh', 'outdated'),
+        ],
+      }),
+    );
+
+    expect(
+      (await service.requestUpdate(7, 'ubuntu-red', 'ui')).repoPaths,
+    ).toEqual([
+      'infra/boardagent/board-agent.sh',
+      'infra/boardagent/rollback.sh',
     ]);
   });
 

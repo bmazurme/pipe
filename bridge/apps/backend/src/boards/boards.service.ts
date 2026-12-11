@@ -30,19 +30,29 @@ export const ONLINE_WITHIN_MS = 3 * 60 * 60 * 1000;
 export const REPORT_FRESH_MS = 48 * 60 * 60 * 1000;
 // A decision nobody picked up (the board is off) is dropped, so it cannot be applied by surprise much later.
 export const PENDING_EXPIRES_MS = 60 * 60 * 1000;
-// The agent can update itself — its script and its manifest, nothing else of infra/boardagent/ — because the agent checks the new
-// version before replacing the running one, keeps the old, and a rollback unit restores it if the new one crashes. Everything else
-// there (install.sh, rollback.sh, the units) stays a manual copy: rollback.sh in particular must not depend on what it restores.
+// The agent can update itself — its script, its manifest and (agent 10 and newer) its rollback, nothing else of infra/boardagent/ — because the
+// agent checks the new version before replacing the running one (a new rollback.sh must pass its own --selftest), keeps the old, and a rollback unit
+// restores it if the new one crashes. install.sh and the units stay a manual copy.
 export const SELF_UPDATABLE = [
   'infra/boardagent/board-agent.sh',
   'infra/boardagent/manifest.txt',
 ];
+// An agent older than this refuses a decision that names rollback.sh (and would refuse the WHOLE decision), so bridge does not name it to one: the
+// agent is updated first, rollback.sh follows in the next decision.
+export const ROLLBACK_UPDATE_FROM_AGENT = 10;
+const ROLLBACK_PATH = 'infra/boardagent/rollback.sh';
 
-export function isUpdatable(repoPath: string): boolean {
-  return (
-    !repoPath.startsWith('infra/boardagent/') ||
-    SELF_UPDATABLE.includes(repoPath)
-  );
+export function isUpdatable(
+  repoPath: string,
+  agentVersion?: string | null,
+): boolean {
+  if (!repoPath.startsWith('infra/boardagent/')) return true;
+  if (SELF_UPDATABLE.includes(repoPath)) return true;
+  if (repoPath === ROLLBACK_PATH) {
+    return Number(agentVersion) >= ROLLBACK_UPDATE_FROM_AGENT;
+  }
+
+  return false;
 }
 
 export interface BoardView {
@@ -177,7 +187,7 @@ export class BoardsService {
 
       // The claim is released when Telegram did not take the message, so the next report retries.
       const sent = await this.safely(() =>
-        this.announce(dto.host, dto.mainSha, outdated),
+        this.announce(dto.host, dto.mainSha, outdated, dto.agentVersion),
       );
 
       if (!sent) {
@@ -259,9 +269,12 @@ export class BoardsService {
     host: string,
     sha: string,
     outdated: BoardScript[],
+    agentVersion?: string | null,
   ): Promise<boolean> {
-    const updatable = outdated.filter((script) => isUpdatable(script.repoPath));
-    const manual = outdated.filter((script) => !isUpdatable(script.repoPath));
+    const canUpdate = (script: BoardScript) =>
+      isUpdatable(script.repoPath, agentVersion);
+    const updatable = outdated.filter(canUpdate);
+    const manual = outdated.filter((script) => !canUpdate(script));
     const lines = [
       `⚠️ Скрипты на ${host} устарели относительно main (${sha.slice(0, 7)}):`,
       ...outdated.slice(0, 15).map((script) => `• ${script.repoPath}`),
@@ -357,7 +370,9 @@ export class BoardsService {
         health: report.health,
         warnings: healthWarnings(report.health),
         outdated: outdated.length,
-        updatable: outdated.filter((s) => isUpdatable(s.repoPath)).length,
+        updatable: outdated.filter((s) =>
+          isUpdatable(s.repoPath, report.agentVersion),
+        ).length,
         pending: pending
           ? {
               id: pending.id,
@@ -433,7 +448,11 @@ export class BoardsService {
     }
 
     const repoPaths = report.scripts
-      .filter((s) => s.status === 'outdated' && isUpdatable(s.repoPath))
+      .filter(
+        (s) =>
+          s.status === 'outdated' &&
+          isUpdatable(s.repoPath, report.agentVersion),
+      )
       .map((s) => s.repoPath);
 
     if (repoPaths.length === 0) {
