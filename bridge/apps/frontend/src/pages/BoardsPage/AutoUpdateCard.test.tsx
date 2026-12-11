@@ -9,7 +9,7 @@ import { boardsApi } from '../../store/api';
 import { AutoUpdateCard } from './AutoUpdateCard';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-const view = (over: object = {}) => ({ enabled: false, window: '03:00-05:00', timezone: 'Europe/Moscow', inWindowNow: false, last: null, ...over });
+const view = (over: object = {}) => ({ enabled: false, scripts: false, window: '03:00-05:00', timezone: 'Europe/Moscow', inWindowNow: false, last: null, lastScripts: null, ...over });
 
 let sent: Array<{ method: string; body: unknown }>;
 let current: object;
@@ -69,8 +69,27 @@ describe('AutoUpdateCard', () => {
     await user.type(screen.getByLabelText('Окно'), '02:00-04:00');
     await user.click(screen.getByRole('button', { name: 'Сохранить' }));
 
-    await waitFor(() => expect(sent).toEqual([{ method: 'PUT', body: { enabled: true, window: '02:00-04:00', timezone: 'Europe/Moscow' } }]));
+    await waitFor(() => expect(sent).toEqual([{ method: 'PUT', body: { enabled: true, scripts: false, window: '02:00-04:00', timezone: 'Europe/Moscow' } }]));
     expect(await screen.findByText('включено')).toBeTruthy();
+  });
+
+  it('has a separate switch for the boards’ scripts, saved beside the worker one', async () => {
+    const user = userEvent.setup();
+
+    renderCard();
+    await screen.findByText('выключено');
+    await user.click(screen.getByLabelText('Обновлять скрипты плат самому'));
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => expect(sent).toEqual([{ method: 'PUT', body: { enabled: false, scripts: true, window: '03:00-05:00', timezone: 'Europe/Moscow' } }]));
+    expect(await screen.findByText('включено')).toBeTruthy();
+  });
+
+  it('shows the last automatic scripts update apart from the worker one', async () => {
+    current = view({ scripts: true, lastScripts: { host: 'ubuntu-blue', status: 'applied', at: new Date().toISOString(), result: '3 installed' } });
+    renderCard();
+
+    expect(await screen.findByText(/Последнее автообновление скриптов: ubuntu-blue — обновлён/)).toBeTruthy();
   });
 
   it('says whether it is the window now, so the owner sees why nothing happens', async () => {

@@ -4882,6 +4882,7 @@ export interface components {
         };
         SaveAutoUpdateDto: {
             enabled: boolean;
+            scripts?: boolean;
             window: string;
             timezone: string;
         };

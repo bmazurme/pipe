@@ -80,12 +80,23 @@ export interface Board {
 }
 
 /** R2: whether bridge updates the workers by itself, and the daily window it may. */
+export interface AutoUpdateLast {
+  host: string;
+  status: string;
+  at: string | null;
+  result: string | null;
+}
+
 export interface AutoUpdate {
+  /** The worker containers. */
   enabled: boolean;
+  /** The boards' scripts (the decision of the «Обновить» button), in the same window. */
+  scripts: boolean;
   window: string;
   timezone: string;
   inWindowNow: boolean;
-  last: { host: string; status: string; at: string | null; result: string | null } | null;
+  last: AutoUpdateLast | null;
+  lastScripts: AutoUpdateLast | null;
 }
 
 function errorMessage(fallback: string) {
@@ -109,7 +120,7 @@ const boardsApiEndpoints = boardsApi.injectEndpoints({
       providesTags: ['Boards'],
       transformErrorResponse: errorMessage('Не удалось загрузить настройку автообновления'),
     }),
-    saveAutoUpdate: builder.mutation<AutoUpdate, { enabled: boolean; window: string; timezone: string }>({
+    saveAutoUpdate: builder.mutation<AutoUpdate, { enabled: boolean; scripts: boolean; window: string; timezone: string }>({
       query: (body) => ({ url: 'boards/auto-update', method: 'PUT', body }),
       invalidatesTags: ['Boards'],
       transformErrorResponse: errorMessage('Не удалось сохранить автообновление'),
