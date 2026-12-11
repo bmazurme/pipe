@@ -77,7 +77,9 @@ cat > "$BIN/curl" <<'SH'
 echo "curl $*" >> "$LOG"
 case "$*" in
   *--resolve*"/health/leader"*) [ -z "${FAKE_SMOKE_FAIL:-}" ] && printf 'HTTP/2 200\r\nx-pipe-site: vm\r\n\r\n' || printf 'HTTP/2 503\r\nx-pipe-site: vm\r\n\r\n' ;;
-  *--resolve*"/health"*|*--resolve*"https://bridge.ntlstl.dev/"*) [ -z "${FAKE_SMOKE_FAIL:-}" ] && echo 200 || echo 502 ;;
+  *--resolve*"/health"*|*--resolve*"https://bridge.ntlstl.dev/"*)
+     if [ -s "${FAKE_SMOKE_FLAKY:-/nonexistent}" ] && [ "$(cat "$FAKE_SMOKE_FLAKY")" -gt 0 ]; then echo $(( $(cat "$FAKE_SMOKE_FLAKY") - 1 )) > "$FAKE_SMOKE_FLAKY"; echo 000; exit 0; fi
+     [ -z "${FAKE_SMOKE_FAIL:-}" ] && echo 200 || echo 502 ;;
   *-D*) if [ -f "$T/flipped" ] && [ -z "${FAKE_PUBLIC_STILL_PI:-}" ]; then printf 'HTTP/2 200\r\nx-pipe-site: vm\r\n\r\n'; else printf 'HTTP/2 200\r\nx-pipe-site: %s\r\n\r\n' "${FAKE_SITE-pi}"; fi ;;
 esac
 SH
@@ -185,6 +187,10 @@ FAKE_VM_NEVER=1 STDIN="$WORD" S switch; code=$?
 [ "$code" = 1 ] && grep -q 'did not answer «healthy and leader»' "$T/err" && grep -q 'red LABEL-RM' "$LOG" && ! grep -q 'FLIP-APPLY' "$LOG"; check "the VM's backend never becomes leader: the home returns, DNS untouched" $?
 FAKE_SMOKE_FAIL=1 STDIN="$WORD" S switch; code=$?
 [ "$code" = 1 ] && grep -q 'not 200\|not «200' "$T/err" && grep -q 'vm SCALE 0' "$LOG" && grep -q 'red LABEL-RM' "$LOG" && ! grep -q 'FLIP-APPLY' "$LOG"; check "the proof on the VM's own address fails: the VM is stopped, the home returns, DNS is never touched" $?
+grep -q 'again in 5 s, 115/120 s' "$T/err"; check "…after being retried for the whole PROOF_WAIT_SECONDS (120 s), not given up on the first answer" $?
+[ "$(ord 'docker service ps bridge_backend --no-trunc')" -lt "$(ord 'vm SCALE 0')" ] && grep -q 'what the VM sees right now' "$T/err"; check "…and the VM's own view (tasks, log, loopback, nginx on the VM, nginx errors) is printed BEFORE the undo stops its backend" $?
+echo 3 > "$T/flaky"; FAKE_SMOKE_FLAKY="$T/flaky" STDIN="$WORD" S switch; code=$?
+[ "$code" = 0 ] && grep -q 'FLIP-APPLY' "$LOG" && grep -q 'again in 5 s, 10/90 s\|again in 5 s' "$T/err" "$T/out"; check "a proof that fails three times and then passes (slow first requests after the start) goes on to DNS" $?
 
 # ---- after DNS: no automatic way back
 FAKE_FLIP_APPLY_FAIL=1 STDIN="$WORD" S switch; code=$?

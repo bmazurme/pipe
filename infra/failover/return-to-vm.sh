@@ -56,6 +56,7 @@ MAX_LAG_BYTES="${MAX_LAG_BYTES:-1048576}"
 LAG_WAIT_SECONDS="${LAG_WAIT_SECONDS:-120}"
 PUBLIC_WAIT_SECONDS="${PUBLIC_WAIT_SECONDS:-900}"
 LEADER_WAIT_SECONDS="${LEADER_WAIT_SECONDS:-180}"
+PROOF_WAIT_SECONDS="${PROOF_WAIT_SECONDS:-120}"   # the proof on the VM's address is retried this long: the first requests after a start can be slow or refused
 UPLOADS_SYNC="${UPLOADS_SYNC:-$CLOUD_DIR/uploads-sync.sh}"
 LANDING_SYNC="${LANDING_SYNC:-$CLOUD_DIR/landing-sync.sh}"
 CLOUD_PG="${CLOUD_PG:-$CLOUD_DIR/cloud-pg.sh}"
@@ -229,6 +230,7 @@ on_failure() {
   trap - ERR
   say; say "!! the switch stopped at step $STAGE (exit $rc)." >&2
   connect_all || true   # a dropped shared connection must not also cost us the way back
+  [ "$STAGE" != 4 ] || vm_diagnostics
   if [ "$STAGE" -ge 5 ]; then
     say "!! The leader record may already name the VM. There is NO automatic way back: check $PUBLIC_URL, the VM's backend and red's." >&2
     say "ЧТО СДЕЛАТЬ: 1) curl -sI $PUBLIC_URL — кто отвечает (X-Pipe-Site); 2) если VM: дойти до конца вручную (шаг 6 в начале этого скрипта: реплика дома — infra/bridge-cloud/cloud-pg.sh replica); 3) если не получается вернуть дом — infra/failover/promote-pi.sh." >&2
@@ -247,7 +249,13 @@ on_failure() {
   exit 1
 }
 
-smoke_on_vm_address() { # from HERE, over the real certificate, against the VM's address only
+# What the VM itself sees, printed BEFORE the undo stops its backend (the first live run, 2026-12-11, failed the proof with «answers 000» and the evidence went away with the rollback):
+# the backend's tasks and log, the port 3300 from the VM's own loopback, nginx on the VM answering ITSELF over the real certificate, and nginx's last errors.
+vm_diagnostics() {
+  say "== what the VM sees right now (before the undo)" >&2
+  vm_ssh 'sudo docker service ps bridge_backend --no-trunc --format "{{.Name}} {{.CurrentState}} {{.Error}}" | head -4; sudo docker service logs --tail 12 bridge_backend 2>&1 | cut -c1-200; curl -s -m 5 -o /dev/null -w "loopback :3300 /health -> %{http_code} in %{time_total}s\n" http://127.0.0.1:3300/api/v1/health; curl -sk -m 10 -o /dev/null -w "nginx on the VM itself -> %{http_code} in %{time_total}s\n" --resolve '"$API_HOST"':443:127.0.0.1 https://'"$API_HOST"'/api/v1/health; sudo tail -n 5 /var/log/nginx/error.log | cut -c1-220' 2>&1 | sed 's/^/   | /' >&2 || true
+}
+smoke_once() { # one pass of the three proofs
   local code hdr
   code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 --resolve "$API_HOST:443:$VM_IP" "https://$API_HOST/api/v1/health" || true)"; [ "$code" = 200 ] || { say "   the API on the VM's address answers $code, not 200" >&2; return 1; }
   note "the API answers 200 on the VM's address, over the real certificate"
@@ -256,6 +264,13 @@ smoke_on_vm_address() { # from HERE, over the real certificate, against the VM's
   note "/health/leader: 200, X-Pipe-Site: vm — this site leads"
   code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 --resolve "$APP_HOST:443:$VM_IP" "https://$APP_HOST/" || true)"; [ "$code" = 200 ] || { say "   the frontend on the VM's address answers $code, not 200" >&2; return 1; }
   note "the frontend answers 200 on the VM's address"
+}
+smoke_on_vm_address() { # retried for PROOF_WAIT_SECONDS: only a proof that keeps failing is a failure
+  local waited=0
+  until smoke_once; do
+    [ "$waited" -lt "$PROOF_WAIT_SECONDS" ] || return 1
+    say "   (not yet — again in 5 s, ${waited}/${PROOF_WAIT_SECONDS} s)" >&2; nap 5; waited=$((waited + 5))
+  done
 }
 
 # ================================================================ abort
