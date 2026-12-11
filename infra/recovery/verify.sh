@@ -189,9 +189,10 @@ if [ "$reach_red" = 1 ]; then
 else row UNK "бэкап: копии на red" "red не отвечает" ""; fi
 
 # ---------------------------------------------------------------- 6. timers that must be running, per board
+# pipe-standby-check (red, the old home-replica check) is retired and switched off on purpose; pipe-vm-standby-check is the one that watches the replica now.
 timers_of() { case "$1" in
   white) echo "pipe-autodeploy pipe-backup pipe-backup-check pipe-boardagent-report pipe-boardagent-apply pipe-resource-check pipe-notify-flush pipe-scriptcheck pipe-vpn-sync pipe-swarm-heal";;
-  red) echo "pipe-backup-pull pipe-backup-mirror pipe-uploads-pull pipe-standby-check pipe-vm-standby-check pipe-boardagent-report pipe-boardagent-apply pipe-resource-check pipe-notify-flush pipe-scriptcheck pipe-vpn-sync pipe-swarm-heal";;
+  red) echo "pipe-backup-pull pipe-backup-mirror pipe-uploads-pull pipe-vm-standby-check pipe-boardagent-report pipe-boardagent-apply pipe-resource-check pipe-notify-flush pipe-scriptcheck pipe-vpn-sync pipe-swarm-heal";;
   blue) echo "pipe-primary-watch pipe-vpn-sync pipe-boardagent-report pipe-boardagent-apply pipe-resource-check pipe-scriptcheck pipe-router-agent pipe-ups-report pipe-swarm-heal";;
   green) echo "pipe-boardagent-report pipe-boardagent-apply pipe-resource-check pipe-scriptcheck pipe-swarm-heal pipe-worker-egress";;
 esac; }
