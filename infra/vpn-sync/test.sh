@@ -69,6 +69,7 @@ sync() { "$HERE/vpn-sync.sh" "$@" > "$T/out" 2>&1; }
 reset; pool "$(q "$(mk 1)"),$(q "$(mk 2)")"; echo '{}' > "$T/home/.pipe/xray-client.json"; sync; code=$?
 [ "$code" = 0 ] && grep -q 'swapped xray_client_config_old000000 → xray_client_config_' "$T/out" && grep -q 'secret-rm xray_client_config_old000000' "$FIX/updates" && grep -q 'secret-add source=xray_client_config_[0-9a-f]\{12\},target=/usr/local/etc/xray/config.json' "$FIX/updates"
 check "new links → the service is moved to a secret named after the new config, the old one removed" $?
+grep -q "docker run --rm --user $(id -u):$(id -g) -v " "$FIX/docker.log"; check "the config is tested as the user that owns the file (the Xray image's own user cannot read a mode-600 file — the bug that stopped the first live pass)" $?
 new="$(sed -n 's/.*secret-add source=\(xray_client_config_[0-9a-f]*\),.*/\1/p' "$FIX/updates")"
 python3 -c "
 import json,sys
