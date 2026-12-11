@@ -87,7 +87,9 @@ if printf 'header = "Authorization: Bearer %s"\n' "$key" | curl -fsS -m 25 -K - 
   CONFIRM_RUNS="${UNREACHABLE_RUNS:-180}" transition bridge-unreachable 0 "" "✅ vpn-sync: bridge снова отдаёт список ссылок."
 else
   echo "bridge did not answer ($(tail -c 160 "$T/curl.err" | tr '\n' ' ')) — every vpn-client keeps the config it has"
-  CONFIRM_RUNS="${UNREACHABLE_RUNS:-180}" REPEAT_SECONDS=21600 transition bridge-unreachable 1 "⚠️ vpn-sync на $(hostname): bridge не отдаёт список VPN-ссылок уже ~${UNREACHABLE_RUNS:-180} проверок подряд. vpn-client держит последний конфиг; новые ссылки со страницы VPN сюда не доходят." "✅ vpn-sync: bridge снова отдаёт список ссылок."
+  CONFIRM_RUNS="${UNREACHABLE_RUNS:-180}" REPEAT_SECONDS=21600 transition bridge-unreachable 1 "⚠️ vpn-sync на $(hostname): bridge не отдаёт список VPN-ссылок уже ~${UNREACHABLE_RUNS:-180} проверок подряд. vpn-client держит последний конфиг; новые ссылки со страницы VPN сюда не доходят.
+
+ЧТО СДЕЛАТЬ: 1) проверьте, отвечает ли bridge: curl -s https://api.bridge.ntlstl.dev/api/v1/health с любой машины; 2) если лидер сейчас переключался или bridge лежит — это ожидаемо, vpn-sync вернётся сам, когда bridge ответит; 3) иначе на этом узле: sudo journalctl -u pipe-vpn-sync -n 20" "✅ vpn-sync: bridge снова отдаёт список ссылок."
   exit 0
 fi
 
@@ -99,18 +101,24 @@ try:
     standby = [l.strip() for l in doc.get("standby", []) if isinstance(l, str) and l.strip().startswith("vless://")]
 except Exception as e:
     sys.exit("the answer is not the expected JSON: %s" % e)
-use = links or standby
-if not use:
+if not links and not standby:
     sys.exit(3)
-open(sys.argv[2], "w").write("\n".join(use) + "\n")
-print(("active" if links else "STANDBY only"), len(use))
+# the ordinary links form the pool; the page's «Резерв» connections ride behind it as a COLD standby (used only when every ordinary link is dead).
+# With no ordinary link at all, the standby links ARE the pool — a spare beats no proxy.
+lines = links + ["@standby " + l for l in standby] if links else standby
+open(sys.argv[2], "w").write("\n".join(lines) + "\n")
+print(("active" if links else "STANDBY only"), len(links) or len(standby), "+ standby", len(standby) if links else 0)
 PY
 then
-  CONFIRM_RUNS=3 transition pool-empty 1 "🔴 vpn-sync на $(hostname): на странице VPN нет ни активной, ни резервной vless-ссылки (или ответ bridge не разобрать). Конфиг vpn-client НЕ тронут — он держит прежние ссылки. Добавьте ссылку на странице VPN." "✅ vpn-sync: на странице VPN снова есть ссылки."
+  CONFIRM_RUNS=3 transition pool-empty 1 "🔴 vpn-sync на $(hostname): на странице VPN нет ни активной, ни резервной vless-ссылки (или ответ bridge не разобрать). Конфиг vpn-client НЕ тронут — он держит прежние ссылки.
+
+ЧТО СДЕЛАТЬ: откройте https://bridge.ntlstl.dev/vpn, добавьте подключение (или проверьте, что нужное активно / отмечено «Резерв») — через минуту-две сюда дойдёт само. Если на странице ссылки есть, а сообщение приходит — пришлите его в сессию Claude." "✅ vpn-sync: на странице VPN снова есть ссылки."
   exit 0
 fi
 CONFIRM_RUNS=3 transition pool-empty 0 "" "✅ vpn-sync: на странице VPN снова есть ссылки."
-n="$(grep -c . "$T/links.txt")"
+n="$(grep -vc '^@standby' "$T/links.txt")"
+nstandby="$(grep -c '^@standby' "$T/links.txt" || true)"
+extra=""; [ "${nstandby:-0}" = 0 ] || extra=" + резерв: $nstandby"
 
 if [ -n "$SEED" ]; then
   OUT="$T/seed.json" bash "$VLESS_TO_XRAY" "$T/links.txt" >/dev/null 2>"$T/build.err" || { echo "the config could not be built: $(tail -c 300 "$T/build.err")" >&2; exit 1; }
@@ -127,7 +135,9 @@ for service in $services; do
 
   if ! OUT="$out" bash "$VLESS_TO_XRAY" "$T/links.txt" >"$T/build.out" 2>"$T/build.err"; then
     echo "$stack: the config could not be built: $(tail -c 300 "$T/build.err")"
-    CONFIRM_RUNS=2 transition "build-$stack" 1 "🔴 vpn-sync на $(hostname): из ссылок со страницы VPN не собирается конфиг для $service: $(tail -c 200 "$T/build.err" | tr '\n' ' '). vpn-client держит прежний конфиг." "✅ vpn-sync: конфиг для $service снова собирается."
+    CONFIRM_RUNS=2 transition "build-$stack" 1 "🔴 vpn-sync на $(hostname): из ссылок со страницы VPN не собирается конфиг для $service: $(tail -c 200 "$T/build.err" | tr '\n' ' '). vpn-client держит прежний конфиг.
+
+ЧТО СДЕЛАТЬ: на странице https://bridge.ntlstl.dev/vpn найдите последнюю добавленную или изменённую ссылку — здесь поддерживается только vless + reality + tcp. Исправьте или удалите её, а через минуту-две конфиг соберётся сам." "✅ vpn-sync: конфиг для $service снова собирается."
     continue
   fi
   CONFIRM_RUNS=2 transition "build-$stack" 0 "" "✅ vpn-sync: конфиг для $service снова собирается."
@@ -155,14 +165,18 @@ for service in $services; do
   # --user: the Xray image runs as nobody, which cannot read a mode-600 file of ours in a mode-700 directory (found live on 2026-12-11: every config «failed» the test)
   if ! docker run --rm --user "$(id -u):$(id -g)" -v "$T:/c:ro" "$image" run -test -c "/c/$(basename "$out")" >"$T/test.out" 2>&1; then
     echo "$stack: the new config fails «xray run -test» — NOT applied: $(tail -c 300 "$T/test.out")"
-    CONFIRM_RUNS=2 transition "update-$stack" 1 "🔴 vpn-sync на $(hostname): новый конфиг для $service не проходит проверку xray (ссылка со страницы VPN битая?): $(tail -c 200 "$T/test.out" | tr '\n' ' '). Применён НЕ был, vpn-client работает на прежнем." "✅ vpn-sync: $service снова обновляется."
+    CONFIRM_RUNS=2 transition "update-$stack" 1 "🔴 vpn-sync на $(hostname): новый конфиг для $service не проходит проверку xray (ссылка со страницы VPN битая?): $(tail -c 200 "$T/test.out" | tr '\n' ' '). Применён НЕ был, vpn-client работает на прежнем.
+
+ЧТО СДЕЛАТЬ: на странице https://bridge.ntlstl.dev/vpn проверьте последнюю добавленную ссылку (параметры pbk, sid, sni; формат vless+reality+tcp) и исправьте или удалите её — повторится само раз в минуту." "✅ vpn-sync: $service снова обновляется."
     continue
   fi
 
   if [ "$DRY" = 1 ]; then echo "$stack: would swap ${current:-<none>} → $new ($n links)"; continue; fi
 
   docker secret inspect "$new" >/dev/null 2>&1 || docker secret create "$new" "$out" >/dev/null 2>&1 || docker secret inspect "$new" >/dev/null 2>&1 || {
-    CONFIRM_RUNS=2 transition "update-$stack" 1 "🔴 vpn-sync на $(hostname): не удалось создать секрет $new для $service." "✅ vpn-sync: $service снова обновляется."; continue; }
+    CONFIRM_RUNS=2 transition "update-$stack" 1 "🔴 vpn-sync на $(hostname): не удалось создать секрет $new для $service.
+
+ЧТО СДЕЛАТЬ: на этом узле sudo docker secret ls | head и sudo journalctl -u pipe-vpn-sync -n 30; vpn-client остаётся на прежнем конфиге, повтор — раз в минуту." "✅ vpn-sync: $service снова обновляется."; continue; }
   args=(--secret-add "source=$new,target=$SECRET_TARGET" --update-failure-action rollback)
   [ -z "$current" ] || args=(--secret-rm "$current" "${args[@]}")
   if docker service update "${args[@]}" "$service" >"$T/update.out" 2>&1; then
@@ -170,10 +184,14 @@ for service in $services; do
     # the same bytes, so the same secret name — a release deploy changes nothing here
     refresh_file
     CONFIRM_RUNS=2 transition "update-$stack" 0 "" "✅ vpn-sync: $service снова обновляется."
-    say "🔄 vpn-sync ($(hostname)): vpn-client стека $stack переведён на актуальные ссылки со страницы VPN ($n шт.)."
+    say "🔄 vpn-sync ($(hostname)): vpn-client стека $stack переведён на актуальные ссылки со страницы VPN ($n шт.${extra:+, ${extra# + }}).
+
+ЧТО СДЕЛАТЬ: ничего. Прокси моргнул на несколько секунд; если Telegram/GitHub с плат не отвечают — напишите в сессию Claude."
   else
     echo "$stack: the update failed: $(tail -c 300 "$T/update.out")"
-    CONFIRM_RUNS=2 transition "update-$stack" 1 "🔴 vpn-sync на $(hostname): не удалось перевести $service на новый конфиг (откат сделан): $(tail -c 200 "$T/update.out" | tr '\n' ' ')" "✅ vpn-sync: $service снова обновляется."
+    CONFIRM_RUNS=2 transition "update-$stack" 1 "🔴 vpn-sync на $(hostname): не удалось перевести $service на новый конфиг (откат сделан): $(tail -c 200 "$T/update.out" | tr '\n' ' ')
+
+ЧТО СДЕЛАТЬ: на этом узле sudo docker service ps $service --no-trunc | head -5 (почему не стартует новая задача) и sudo journalctl -u pipe-vpn-sync -n 30. vpn-client работает на прежнем конфиге; повтор — раз в минуту, действий может не потребоваться." "✅ vpn-sync: $service снова обновляется."
   fi
 done
 exit 0

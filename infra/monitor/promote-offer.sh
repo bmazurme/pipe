@@ -23,13 +23,15 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# run by a systemd service: no HOME (promote-pi.sh needs one, and so does ssh)
+HOME="${HOME:-$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6 || true)}"; HOME="${HOME:-/root}"; export HOME
 CONF="${PROMOTE_OFFER_ENV:-/etc/pipe-promote-offer.env}"
 # shellcheck disable=SC1090
 [ -r "$CONF" ] && { set -a; . "$CONF"; set +a; }
 
 OFFER_DIR="${OFFER_DIR:-${STATE_DIR:-/var/lib/pipe-monitor}/promote-offer}"
 OFFER_TTL="${OFFER_TTL:-3600}"
-REFUSED_RECHECK="${REFUSED_RECHECK:-300}"
+REFUSED_RECHECK="${REFUSED_RECHECK:-60}"
 GITHUB_EVERY="${GITHUB_EVERY:-120}"
 GITHUB_REPO="${GITHUB_REPO:-bmazurme/pipe}"
 OWNER_GITHUB="${OWNER_GITHUB:-}"
@@ -126,7 +128,9 @@ mkdir -p "$OFFER_DIR"
 
 if [ "$mode" = reset ]; then rm -f "$OFFER" "$ATTEMPTED" "$REFUSED" "$GH_LAST"; exit 0; fi
 if [ "$mode" = 0 ]; then
-  [ -f "$OFFER" ] && say "✅ VM снова отвечает — предложение переключить лидера на дом снято, ничего не менялось."
+  [ -f "$OFFER" ] && say "✅ VM снова отвечает — предложение переключить лидера на дом снято, ничего не менялось.
+
+ЧТО СДЕЛАТЬ: ничего. Отвечать PROMOTE-PI теперь не нужно (если уже ответили — переключение всё равно не начнётся: все проверки повторяются, VM жива)."
   rm -f "$OFFER" "$ATTEMPTED" "$REFUSED" "$GH_LAST"
   exit 0
 fi
@@ -140,14 +144,16 @@ if [ -f "$OFFER" ]; then
     by="$(telegram_confirmed "$since")" || by="$(github_confirmed "$since")" || by=""
     if [ -z "$by" ]; then echo "offer open since $since, no confirmation yet"; exit 0; fi
     printf '%s\n' "$by" > "$ATTEMPTED"; rm -f "$OFFER"
-    say "▶️ Переключение лидера на дом подтверждено ($by). Начинаю: все проверки заново → забор VM → секреты с white на red → promote на red → DNS. Займёт до 15 минут."
+    say "▶️ Переключение лидера на дом подтверждено ($by). Начинаю: все проверки заново → забор VM → секреты с white на red → promote на red → DNS. Займёт 3–15 минут.
+
+ЧТО СДЕЛАТЬ: ничего, дождитесь следующего сообщения («Дом стал лидером» или «остановилось»). Сайт на это время может быть недоступен."
     log="$OFFER_DIR/promote-$(date -u +%Y%m%dT%H%M%SZ).log"
     SECRETS_FROM=white PROMOTE_CONFIRMED="$WORD" PROMOTE_CONFIRMED_BY="$by" timeout "$PROMOTE_TIMEOUT" "$PROMOTE_CMD" > "$log" 2>&1 < /dev/null
     rc=$?
     if [ "$rc" = 0 ]; then
-      say "✅ Дом стал лидером: $(grep -m1 'DONE' "$log")"$'\n'"Проверьте https://api.bridge.ntlstl.dev/api/v1/health/leader (DNS доходит до резолверов за ~10 минут). Когда VM вернётся — НЕ запускайте её стек: infra/failover/failback-vm.sh."
+      say "✅ Дом стал лидером: $(grep -m1 'DONE' "$log")"$'\n\n'"ЧТО СДЕЛАТЬ:"$'\n'"1. Через ~10 минут (DNS доходит до всех резолверов) откройте https://bridge.ntlstl.dev и войдите — страница должна открыться с домашнего адреса."$'\n'"2. VM НЕ запускайте и не поднимайте на ней bridge_backend: её база устарела."$'\n'"3. Когда VM снова будет доступна — вернуть её в строй: infra/failover/failback-vm.sh (она станет резервом дома); вернуть лидерство ей: затем switch-to-vm.sh. Оба спросят у вас слово подтверждения."
     else
-      say "❌ Переключение на дом остановилось (код $rc), повторять само не буду. Последние строки:"$'\n'"$(tail -n 8 "$log")"$'\n'"Довести с Mac: AGE_IDENTITY=<ключ> infra/failover/promote-pi.sh — продолжит с места остановки. Журнал: $(hostname):$log"
+      say "❌ Переключение на дом остановилось (код $rc), повторять само не буду. Последние строки:"$'\n'"$(tail -n 8 "$log")"$'\n\n'"ЧТО СДЕЛАТЬ (сайт может быть недоступен, действуйте):"$'\n'"1. Прочитайте причину выше; полный журнал: ssh pi@$(hostname), sudo less $log"$'\n'"2. Если причину можно устранить — продолжить с места остановки (повторный запуск безопасен) на $(hostname): sudo env HOME=/root SECRETS_FROM=white PROMOTE_CONFIRMED=PROMOTE-PI /usr/local/lib/pipe-monitor/promote-pi.sh"$'\n'"3. Либо с Mac: AGE_IDENTITY=<ваш ключ age> infra/failover/promote-pi.sh (продолжит с места остановки)."$'\n'"4. Не получается — откройте сессию Claude и вставьте это сообщение."
     fi
     exit 0
   fi
@@ -158,7 +164,11 @@ fi
 if [ -f "$REFUSED" ] && [ $((now - $(cat "$REFUSED" 2>/dev/null || echo 0))) -lt "$REFUSED_RECHECK" ]; then echo "refused recently — re-checked later"; exit 0; fi
 out="$(SECRETS_FROM=white "$PROMOTE_CMD" --dry-run 2>&1 < /dev/null)"; rc=$?
 if [ "$rc" != 0 ]; then
-  [ -f "$REFUSED" ] || say "ℹ️ Переключение лидера на дом НЕ предлагаю — проверки promote-pi.sh отказали:"$'\n'"$(printf '%s\n' "$out" | grep -E 'REFUSED|^  - ' | head -8)"
+  reasons="$(printf '%s\n' "$out" | grep -E 'REFUSED|^  - |: line [0-9]+:|rror' | head -8)"
+  [ -n "$reasons" ] || reasons="$(printf '%s\n' "$out" | tail -n 3)"
+  # every refusal is in the journal (the drill: the first three were unexplained), the message goes out once per outage
+  echo "refused (promote-pi.sh exit $rc): $(printf '%s' "$reasons" | tr '\n' ' ')"
+  [ -f "$REFUSED" ] || say "ℹ️ Переключение лидера на дом НЕ предлагаю — проверки promote-pi.sh отказали:"$'\n'"$reasons"$'\n\n'"ЧТО СДЕЛАТЬ: если VM работает или вы выключили её сами — ничего. Если VM действительно мертва, а причина выше выглядит неверной или это ошибка скрипта — проверка повторяется каждую минуту; увидеть её самому: на $(hostname) sudo env HOME=/root SECRETS_FROM=white /usr/local/lib/pipe-monitor/promote-pi.sh --dry-run; не получается — откройте сессию Claude и вставьте это сообщение."
   echo "$now" > "$REFUSED"
   exit 0
 fi
@@ -172,6 +182,9 @@ if [ -n "$OWNER_GITHUB" ]; then
   [ -z "$CONFIRM_URL" ] || how="$how (удобно здесь: $CONFIRM_URL)"
 fi
 say "🟠 Предлагаю переключить лидера на дом (эпоха ${epoch:-?}): облачная VM не отвечает ни по одному пути (публичное имя, туннель, ssh). Реплика на red отстаёт на ${lag:-?} с.
-Чтобы переключить, $how. Предложение действует $((OFFER_TTL / 60)) мин; без ответа ничего не произойдёт.
-Перед действием все проверки повторятся: если VM оживёт, переключения не будет."
+
+ЧТО СДЕЛАТЬ
+• Переключить на дом: $how.
+• НЕ переключать (VM выключена вами или это плановая работа): ничего не отвечайте — предложение само погаснет через $((OFFER_TTL / 60)) мин, ничего не изменится.
+Перед действием все проверки повторятся: если VM оживёт, переключения не будет. Переключение занимает около 3 минут, DNS доходит до всех до 10 минут."
 echo "offered (epoch ${epoch:-?})"

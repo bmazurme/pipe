@@ -73,6 +73,12 @@ for node in $(docker node ls -q); do
     docker node update --label-rm bridge-primary "$node" >/dev/null
     log "took the bridge-primary label off $host"
   fi
+  # the VM led and white's node carries leader-site=vm (switch-to-vm.sh): deploy.sh refuses to start the stack next to a «leader» it believes in, so the home could never take over
+  # (found in the 2026-12-11 drill). promote-pi.sh has established that the VM is gone, and the term written above says the home leads.
+  if [ -n "$(docker node inspect "$node" --format '{{index .Spec.Labels "leader-site"}}')" ]; then
+    docker node update --label-rm leader-site "$node" >/dev/null
+    log "took the leader-site label off $host (the VM no longer leads)"
+  fi
 done
 docker node update --label-add bridge-primary=true --label-add failover=active "$ME" >/dev/null
 log "$ME is now bridge-primary, failover=active"

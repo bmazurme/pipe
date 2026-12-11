@@ -45,6 +45,8 @@ white and red** (blue is a Swarm manager, already able to run anything on them, 
 scripts are removed and the watch only tells. `--watch-primary` also puts white and red in root's `known_hosts` — before it the watch's ssh to
 red failed host-key verification and its alerts never carried the replica's lag.
 
+**What the 2026-12-11 drill changed.** The first live run found: the watch is a systemd service with no `HOME`, and `promote-pi.sh` (`set -u`) died on it — the offer never appeared by itself (both scripts now default `HOME`); `promote-pi-red.sh` left the node label `leader-site=vm` on white, which makes `deploy.sh` refuse to start the home stack (it now takes the label off before the deploy); a refused check was re-tried only every 5 minutes and its reasons were not logged (now every minute, every refusal's reasons go to the journal, the message goes out once per outage); and every message now ends with what the owner has to do («ЧТО СДЕЛАТЬ»).
+
 ## Thresholds (`resource-check.sh`, overridable by environment)
 
 From the capacity analysis (idle boards: 1–3 % CPU, 7–9 % RAM, 9–28 % disk, 47–52 °C): load15 per core > 0.6; MemAvailable < 25 %; root disk ≥ 80 %; SoC ≥ 75 °C or throttling/under-voltage *right now* (the sticky "happened since boot" bits are ignored); Swarm state ≠ active.

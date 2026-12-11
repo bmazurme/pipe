@@ -124,6 +124,28 @@ reset; pool "$(q "$(mk 1)")"; sync --dry-run; grep -q 'would swap' "$T/out" && [
 reset; rm "$AGENT_ENV"; sync; [ "$?" = 1 ] && grep -q 'no .*boardagent.env\|no /' "$T/out" || grep -q 'cannot ask bridge' "$T/out"; check "without the board agent's key it says so" $?
 printf 'BRIDGE_API_URL=https://api.example\nBRIDGE_API_KEY=brk_secretkey\n' > "$AGENT_ENV"
 
+# ---------------------------------------------------------------- the page's «Резерв» connections ride behind the pool as a COLD standby (the drill: only the active link was in the home vpn-client)
+reset; pool "$(q "$(mk 1)")" "$(q "$(mk 7)"),$(q "$(mk 8)")"; sync
+newc="$(sed -n 's/.*secret-add source=\(xray_client_config_[0-9a-f]*\),.*/\1/p' "$FIX/updates" | tail -1)"
+python3 -c "
+import json
+c=json.load(open('$FIX/secrets/$newc'))
+tags=[o.get('tag') for o in c['outbounds']]
+assert tags==['node-1','standby-1','standby-2','to-standby'], tags
+b={x['tag']:x for x in c['routing']['balancers']}
+assert b['pool']['fallbackTag']=='to-standby'
+" 2>"$T/out"; check "active + standby on the page → the config has the ordinary link balanced and the standby cold behind it (not probed, used only when every ordinary link is dead)" $?
+grep -q 'переведён на актуальные ссылки со страницы VPN (1 шт., резерв: 2)' "$FIX/sent"; check "…and the announcement says how many are ordinary and how many standby" $?
+reset; pool "" "$(q "$(mk 7)")"; sync; newc="$(sed -n 's/.*secret-add source=\(xray_client_config_[0-9a-f]*\),.*/\1/p' "$FIX/updates" | tail -1)"
+python3 -c "import json; c=json.load(open('$FIX/secrets/$newc')); assert 'to-standby' not in [o.get('tag') for o in c['outbounds']]" 2>"$T/out"; check "only standby links on the page → they ARE the pool (no empty primary with a fallback)" $?
+
+# ---------------------------------------------------------------- every message says what to do
+reset; pool ""; sync; sync; sync; grep -q 'ЧТО СДЕЛАТЬ: откройте https://bridge.ntlstl.dev/vpn' "$FIX/sent"; check "empty pool: the message says where to go and what to add" $?
+reset; pool "$(q "$(mk 1)")"; touch "$FIX/xray-test-fails"; sync; sync; grep -q 'ЧТО СДЕЛАТЬ: на странице https://bridge.ntlstl.dev/vpn проверьте' "$FIX/sent"; check "xray -test failed: the message says which link to look at" $?
+reset; pool "$(q "$(mk 1)")"; touch "$FIX/update-fails"; sync; sync; grep -q 'ЧТО СДЕЛАТЬ: на этом узле sudo docker service ps' "$FIX/sent"; check "swap failed: the message gives the commands to look with" $?
+reset; pool "$(q "$(mk 1)")"; sync; grep -q 'ЧТО СДЕЛАТЬ: ничего' "$FIX/sent"; check "a change that was made: the message says nothing is needed" $?
+reset; touch "$FIX/bridge-down"; for _ in 1 2 3 4; do UNREACHABLE_RUNS=4 sync; done; grep -q 'ЧТО СДЕЛАТЬ: 1) проверьте, отвечает ли bridge' "$FIX/sent"; check "bridge unreachable for long: the message says how to check and that it is expected during a switch" $?
+
 # ---------------------------------------------------------------- a node with no vpn-client yet: --seed
 reset; pool "$(q "$(mk 1)"),$(q "$(mk 2)")"; touch "$FIX/not-manager"; rm -f "$T/seeded.json"; sync --seed "$T/seeded.json"; code=$?
 [ "$code" = 0 ] && grep -q 'wrote .*seeded.json from the VPN page (2 links)' "$T/out" && python3 -c "import json; assert len(json.load(open('$T/seeded.json'))['outbounds'])>=2" && [ ! -f "$FIX/updates" ] && ! grep -q 'service' "$FIX/docker.log" 2>/dev/null

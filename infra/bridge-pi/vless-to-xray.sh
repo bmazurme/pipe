@@ -13,7 +13,8 @@
 # A file with SEVERAL vless:// links (one per line; blank lines and lines starting with # are skipped) makes a POOL: one outbound
 # per link (node-1 … node-N), Xray probes each exit through itself once a minute (observatory) and a leastPing balancer sends the
 # traffic to the fastest one that answers, falling back to node-1 when every probe fails — so a blocked exit is left on its own.
-# One link gives the plain single-outbound config, as before. (Telegram, GitHub and the like go through this proxy.)
+# One link gives the plain single-outbound config, as before.
+# Lines written «@standby <link>» are a COLD standby (infra/vpn-sync passes the page's «Резерв» connections that way): used only when every ordinary link is dead. (Telegram, GitHub and the like go through this proxy.)
 #
 # FINGERPRINT=firefox ./vless-to-xray.sh …   overrides the TLS fingerprint the link/JSON carries. On this network the
 # `chrome` fingerprint was throttled (about 80% of connections hung, in series) while `firefox` passed 48 of 48 — if
@@ -106,15 +107,48 @@ def outbound(host, port, uuid, q, tag=None):
         out = {'tag': tag, **out}
     return out
 
+standby_links = []
 if raw.startswith('{'):
     links = [from_json(raw)]
 else:
     lines = [l.strip() for l in raw.splitlines() if l.strip() and not l.strip().startswith('#')]
+    # «@standby <link>»: a COLD standby (the page's «Резерв» connections) — see below
+    standby_lines = [l[len('@standby'):].strip() for l in lines if l.startswith('@standby')]
+    lines = [l for l in lines if not l.startswith('@standby')]
     if not lines:
         sys.exit('empty link')
     links = [from_link(l) for l in lines]
+    standby_links = [from_link(l) for l in standby_lines]
 
-if len(links) == 1:
+if standby_links:
+    # A COLD standby, the same shape as the worker's tunnel (worker/src/vpn/vless.ts withStandby): the standby links are outbounds nothing is routed to and nothing probes while
+    # any primary link answers; when the observatory has marked EVERY primary dead, the pool balancer's fallback sends the traffic through a loopback outbound back into the
+    # routing as the virtual inbound `standby-in`, where a second balancer picks one standby link at random. The primary links are probed every 30 s so a dead pool does not fail for long.
+    cfg = {
+        'log': {'loglevel': 'warning'},
+        'inbounds': [{'tag': 'in', 'listen': '0.0.0.0', 'port': 1080, 'protocol': 'http'}],
+        'outbounds': (
+            [outbound(h, p, u, q, f'node-{i + 1}') for i, (h, p, u, q) in enumerate(links)]
+            + [outbound(h, p, u, q, f'standby-{i + 1}') for i, (h, p, u, q) in enumerate(standby_links)]
+            + [{'tag': 'to-standby', 'protocol': 'loopback', 'settings': {'inboundTag': 'standby-in'}}]
+        ),
+        'observatory': {'subjectSelector': ['node-'], 'probeUrl': 'https://www.gstatic.com/generate_204',
+                        'probeInterval': '30s', 'enableConcurrency': True},
+        'routing': {
+            'domainStrategy': 'AsIs',
+            'balancers': [
+                {'tag': 'pool', 'selector': ['node-'], 'strategy': {'type': 'leastPing'}, 'fallbackTag': 'to-standby'},
+                {'tag': 'standby', 'selector': ['standby-'], 'strategy': {'type': 'random'}},
+            ],
+            'rules': [
+                {'type': 'field', 'inboundTag': ['standby-in'], 'balancerTag': 'standby'},
+                {'type': 'field', 'inboundTag': ['in'], 'balancerTag': 'pool'},
+            ],
+        },
+    }
+    summary = (f'{len(links)} primary: ' + ', '.join(f'{h}:{p}' for h, p, _, _ in links)
+               + f'; cold standby {len(standby_links)}: ' + ', '.join(f'{h}:{p}' for h, p, _, _ in standby_links))
+elif len(links) == 1:
     host, port, uuid, q = links[0]
     cfg = {
         'log': {'loglevel': 'warning'},
