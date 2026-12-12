@@ -248,6 +248,7 @@ describe('NotifyService urgent and weekends', () => {
         isConfigured: jest.fn().mockReturnValue(true),
         send: jest.fn().mockResolvedValue(sent),
         sendWithButtons: jest.fn().mockResolvedValue(sent),
+        unreachableNow: jest.fn().mockReturnValue(false),
       };
       const fallback = { mirror: jest.fn() };
       const settings = new NotificationSettingsService(
@@ -296,5 +297,149 @@ describe('NotifyService urgent and weekends', () => {
       expect(down.fallback.mirror).not.toHaveBeenCalled();
       expect(up.fallback.mirror).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('NotifyService: Telegram unreachable (the message is kept, not lost)', () => {
+  afterEach(() => jest.useRealTimers());
+
+  function make(
+    over: { unreachable?: boolean; channels?: number; queued?: number } = {},
+  ) {
+    jest.useFakeTimers().setSystemTime(MSK_DAY);
+
+    const telegram = {
+      isConfigured: jest.fn().mockReturnValue(true),
+      send: jest.fn().mockResolvedValue(false),
+      sendWithButtons: jest.fn().mockResolvedValue(false),
+      unreachableNow: jest.fn().mockReturnValue(over.unreachable ?? true),
+    };
+    const rows: Array<{
+      id: number;
+      text: string;
+      buttons: string | null;
+      createdAt: Date;
+      kind: string;
+    }> = [];
+    let nextId = 1;
+    const outbox = {
+      save: jest.fn(
+        async (row: { text: string; buttons: string | null; kind: string }) => {
+          rows.push({ id: nextId++, createdAt: new Date(), ...row });
+        },
+      ),
+      count: jest.fn().mockResolvedValue(over.queued ?? 0),
+      find: jest.fn(async () => [...rows]),
+      delete: jest.fn(async (ids: number | number[]) => {
+        for (const id of [ids].flat())
+          rows.splice(
+            rows.findIndex((row) => row.id === id),
+            1,
+          );
+      }),
+    };
+    const fallback = {
+      mirror: jest.fn(),
+      channels: jest.fn().mockReturnValue(
+        Array.from({ length: over.channels ?? 0 }, () => ({
+          name: 'webhook',
+          target: 'ntfy',
+        })),
+      ),
+    };
+    const settings = new NotificationSettingsService(
+      { findOne: jest.fn().mockResolvedValue(null) } as never,
+      { get: () => undefined } as never,
+    );
+    const service = new NotifyService(
+      telegram as never,
+      settings as never,
+      outbox as never,
+      fallback as never,
+    );
+
+    return { service, telegram, outbox, rows, fallback };
+  }
+
+  it('keeps an ordinary notification Telegram could not be reached for, and sends it in the next flush', async () => {
+    const { service, telegram, outbox, rows } = make();
+
+    await expect(service.send('deploy finished')).resolves.toBe(true);
+    expect(outbox.save).toHaveBeenCalledWith({
+      text: 'deploy finished',
+      buttons: null,
+      kind: 'quiet',
+    });
+    expect(rows).toHaveLength(1);
+
+    // Telegram is back: the flush delivers it as the digest and empties the queue
+    telegram.send.mockResolvedValue(true);
+    await service.flush();
+    expect(telegram.send).toHaveBeenLastCalledWith(
+      expect.stringContaining('deploy finished'),
+    );
+    expect(rows).toHaveLength(0);
+  });
+
+  it('keeps it while Telegram is still down: the queue stays intact', async () => {
+    const { service, rows } = make();
+
+    await service.send('a');
+    await service.flush();
+
+    expect(rows).toHaveLength(1);
+  });
+
+  it('does not keep what Telegram REFUSED (that would never end): false, as before', async () => {
+    const { service, outbox } = make({ unreachable: false });
+
+    await expect(service.send('x')).resolves.toBe(false);
+    expect(outbox.save).not.toHaveBeenCalled();
+  });
+
+  it('keeps a message with buttons, with its buttons', async () => {
+    const { service, outbox } = make();
+    const buttons = [[{ text: 'Merge', callback_data: 'm1' }]];
+
+    await expect(service.sendWithButtons('PR ready', buttons)).resolves.toBe(
+      true,
+    );
+    expect(outbox.save).toHaveBeenCalledWith({
+      text: 'PR ready',
+      buttons: JSON.stringify(buttons),
+      kind: 'quiet',
+    });
+  });
+
+  it('an urgent notice that went out by webhook/e-mail is not queued for Telegram too; one with no other way is', async () => {
+    const withWay = make({ channels: 1 });
+    const without = make({ channels: 0 });
+
+    await expect(
+      withWay.service.send('VPN down', { urgent: true }),
+    ).resolves.toBe(false);
+    expect(withWay.fallback.mirror).toHaveBeenCalledWith('VPN down');
+    expect(withWay.outbox.save).not.toHaveBeenCalled();
+
+    await expect(
+      without.service.send('VPN down', { urgent: true }),
+    ).resolves.toBe(true);
+    expect(without.outbox.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops adding when the queue is already long (an outage of days)', async () => {
+    const { service, outbox } = make({ queued: 300 });
+
+    await expect(service.send('more')).resolves.toBe(false);
+    expect(outbox.save).not.toHaveBeenCalled();
+  });
+
+  it('the same text again while it waits is not queued twice', async () => {
+    const { service, outbox } = make();
+
+    await service.send('same');
+    await service.send('same');
+
+    expect(outbox.save).toHaveBeenCalledTimes(1);
   });
 });
