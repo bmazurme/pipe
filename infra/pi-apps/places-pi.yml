@@ -12,6 +12,8 @@
 # Images: the API is built for arm64 from the places repository (plus patches/places-minio-region.patch) and loaded onto the boards (push-images.sh), like the sites. Secrets come from ~/.pipe/places.env (deploy-places.sh).
 version: '3.8'
 
+# Placement: every service is pinned to the board that holds the database volume (node label places-data=true, put there by deploy-places.sh on the first `up`), NOT to
+# `bridge-primary`: that label moves to another board whenever the VM leads, and Swarm then restarted places-db on red with an empty volume (2026-12-11).
 services:
   places-db:
     image: postgres:16-alpine
@@ -34,7 +36,7 @@ services:
     deploy:
       replicas: 1
       placement:
-        constraints: [node.labels.bridge-primary == true]
+        constraints: [node.labels.places-data == true]
       restart_policy:
         condition: any
         delay: 5s
@@ -57,7 +59,7 @@ services:
     deploy:
       replicas: 1
       placement:
-        constraints: [node.labels.bridge-primary == true]
+        constraints: [node.labels.places-data == true]
       restart_policy:
         condition: any
         delay: 5s
@@ -110,7 +112,7 @@ services:
     deploy:
       replicas: 1
       placement:
-        constraints: [node.labels.bridge-primary == true]
+        constraints: [node.labels.places-data == true]
       update_config:
         order: start-first
         failure_action: rollback
