@@ -28,6 +28,11 @@
 #   KEEP                default 1         — how many snapshots to keep
 #   MAX_AGE_HOURS       default 26        — for --check
 #   ALERT_CMD           optional; run with the message as $1 on failure / warning
+#   HOME_DB_SERVICE     default bridge_postgres — the Swarm service of the home database. On a node that dumps (DATABASE_URL is set), when that service
+#                       is scaled to exactly 0/0 (the VM leads and the home stack is stopped ON PURPOSE) a run and --check both say «skipped» and exit 0:
+#                       there is nothing here to dump, the VM's own dump (pulled to red) is the main backup then, and an hourly «backup is N h old»
+#                       about this node would only be noise. Anything else — a missing service, 0 of 1 running, docker unreadable — is a real failure
+#                       and stays one. Empty = never skip.
 set -euo pipefail
 
 BACKUP_DIR="${BACKUP_DIR:-/srv/backups}"
@@ -46,7 +51,20 @@ alert() {
   if [ -n "${ALERT_CMD:-}" ]; then $ALERT_CMD "$1" || true; fi
 }
 
+# The home database is stopped on purpose (see HOME_DB_SERVICE above). Only a node that dumps asks, and only an explicit 0/0 counts.
+home_db_stopped() {
+  local service="${HOME_DB_SERVICE-bridge_postgres}" replicas
+  [ -n "${DATABASE_URL:-}" ] && [ -n "$service" ] && command -v docker >/dev/null 2>&1 || return 1
+  replicas="$(docker service ls --format '{{.Name}} {{.Replicas}}' 2>/dev/null | awk -v s="$service" '$1 == s { print $2 }')"
+  [ "$replicas" = "0/0" ]
+}
+
 if [ "${1:-}" = "--check" ]; then
+  if home_db_stopped; then
+    log "skipped: the home database (${HOME_DB_SERVICE-bridge_postgres}) is scaled to 0/0 — the VM leads, its own dump (pulled to red) is the main backup now"
+    exit 0
+  fi
+
   if [ ! -f "$BACKUP_DIR/last-success" ]; then
     alert "no successful backup recorded in $BACKUP_DIR
 
@@ -63,6 +81,11 @@ if [ "${1:-}" = "--check" ]; then
 fi
 
 : "${DATABASE_URL:?DATABASE_URL is required}"
+
+if home_db_stopped; then
+  log "skipped: the home database (${HOME_DB_SERVICE-bridge_postgres}) is scaled to 0/0 — the VM leads, its own dump (pulled to red) is the main backup now; last-success is left as it was"
+  exit 0
+fi
 
 umask 077
 mkdir -p "$BACKUP_DIR/snapshots"
