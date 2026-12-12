@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Runs the `places` stack (the API of places, its Postgres, the Loki stand-in) on the primary board. Run on white, from this directory:
+# Runs the `places` stack (the API of places, its Postgres, the Loki stand-in) on the board that holds its data (label places-data=true). Run on white, from this directory:
 #
 #   ./deploy-places.sh init      # creates ~/.pipe/places.env (mode 600): generates the database password and the JWT secrets, takes the Garage key from places-garage.sh
 #   ./deploy-places.sh set KEY   # stores one value, asked for silently (PLACES_YANDEX_ID and PLACES_YANDEX_SECRET — required; and, for the real move, the JWT secrets of the VM so that people stay signed in)
@@ -10,7 +10,7 @@
 #   ./deploy-places.sh down      # removes the stack (the database volume, the network and the images stay)
 #
 # The API does not start without a Yandex client id, so PLACES_YANDEX_ID / PLACES_YANDEX_SECRET are required too: the real ones (the VM's) for the real thing, any placeholder for a rehearsal.
-# `up` refuses when this board is not the primary, when a failover to another board is active, when the image is not on this board (push-images.sh), or when a required key is
+# `up` refuses when another board holds the data (label places-data), when a failover to another board is active, when the image is not on this board (push-images.sh), or when a required key is
 # missing. The file is read as data (KEY=VALUE lines), never executed: a secret may hold characters a shell would act on.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -74,8 +74,15 @@ case "${1:-}" in
   *) sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2;;
 esac
 
-label="$(docker node inspect self --format '{{index .Spec.Labels "bridge-primary"}}' 2>/dev/null || true)"
-[ "$label" = true ] || { echo "REFUSED: $ME is not the primary board (label bridge-primary=true) — the stack follows the primary" >&2; exit 1; }
+# The stack does NOT follow the primary board: the database lives in a local volume, and `bridge-primary` moves to another board whenever the VM leads (it did, 2026-12-11: places-db
+# restarted on red with an EMPTY volume while the real data stayed on white). The board that holds the data carries the label places-data=true; the first `up` ever puts it on itself.
+label="$(docker node inspect self --format '{{index .Spec.Labels "places-data"}}' 2>/dev/null || true)"
+if [ "$label" != true ]; then
+  holder="$(docker node ls -q 2>/dev/null | xargs -r docker node inspect --format '{{.Description.Hostname}} {{index .Spec.Labels "places-data"}}' 2>/dev/null | awk '$2=="true" {print $1}' | head -1 || true)"
+  [ -z "$holder" ] || { echo "REFUSED: the data of places lives on $holder (label places-data=true), not on $ME — deploy from there, or move the label on purpose (docker node update --label-rm places-data $holder, after copying the volume)" >&2; exit 1; }
+  docker node update --label-add places-data=true self >/dev/null
+  echo "labelled $ME places-data=true — the first deploy: the database volume will live here"
+fi
 other="$(docker node ls -q 2>/dev/null | xargs -r docker node inspect --format '{{.Description.Hostname}} {{index .Spec.Labels "failover"}}' 2>/dev/null | awk -v me="$ME" '$2=="active" && $1!=me {print $1}' | head -1 || true)"
 [ -z "$other" ] || { echo "REFUSED: a failover to $other is active — deploy from there (infra/failover/README.md)" >&2; exit 1; }
 

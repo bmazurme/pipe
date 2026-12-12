@@ -123,6 +123,9 @@ FAKE_REPLICAS=0/1 PATH="$T/fakebin:$PATH" "$HERE/backup.sh" --check >"$T/out" 2>
 FAKE_DOCKER_FAIL=1 PATH="$T/fakebin:$PATH" "$HERE/backup.sh" --check >"$T/out" 2>&1; [ $? -ne 0 ]; check "docker that cannot be read is not «stopped on purpose» either" $?
 HOME_DB_SERVICE= PATH="$T/fakebin:$PATH" "$HERE/backup.sh" --check >"$T/out" 2>&1; [ $? -ne 0 ]; check "HOME_DB_SERVICE empty: never skips" $?
 DATABASE_URL= PATH="$T/fakebin:$PATH" "$HERE/backup.sh" --check >"$T/out" 2>&1; [ $? -ne 0 ]; check "a node that does not dump (no DATABASE_URL — red's pull check) never skips, whatever the service says" $?
+PG_DUMP="/usr/local/lib/pipe-backup/places-pgdump.sh pg_dump" PATH="$T/fakebin:$PATH" "$HERE/backup.sh" --check >"$T/out" 2>&1; [ $? -ne 0 ] && ! grep -q 'skipped' "$T/out"; check "the places dump (PG_DUMP is places-pgdump.sh) is never skipped because bridge's database is stopped" $?
+PG_DUMP="/usr/local/lib/pipe-backup/places-pgdump.sh pg_dump" HOME_DB_SERVICE=bridge_postgres PATH="$T/fakebin:$PATH" "$HERE/backup.sh" --check >"$T/out" 2>&1; [ $? -eq 0 ] && grep -q 'skipped' "$T/out"; check "…unless its own service is named explicitly in HOME_DB_SERVICE" $?
+: > "$ALERTS"
 dump_of 5000; run; check "back at home (a normal dump, no docker): the next run works as before" $?
 : > "$ALERTS"; echo "$(date +%s)" > "$BACKUP_DIR/last-success"
 

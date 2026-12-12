@@ -54,6 +54,9 @@ alert() {
 # The home database is stopped on purpose (see HOME_DB_SERVICE above). Only a node that dumps asks, and only an explicit 0/0 counts.
 home_db_stopped() {
   local service="${HOME_DB_SERVICE-bridge_postgres}" replicas
+  # The DEFAULT service is bridge's own database. The dump of another stack (places: PG_DUMP is places-pgdump.sh) does not depend on it — it must not be skipped because bridge's
+  # Postgres is stopped (2026-12-12: that hid «places-db is not running» for a day). Such a node names its own service in HOME_DB_SERVICE, or is never skipped.
+  [ -n "${HOME_DB_SERVICE+x}" ] || case "${PG_DUMP:-}" in *places-pgdump*) return 1;; esac
   [ -n "${DATABASE_URL:-}" ] && [ -n "$service" ] && command -v docker >/dev/null 2>&1 || return 1
   replicas="$(docker service ls --format '{{.Name}} {{.Replicas}}' 2>/dev/null | awk -v s="$service" '$1 == s { print $2 }')"
   [ "$replicas" = "0/0" ]
