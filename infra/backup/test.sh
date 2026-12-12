@@ -101,6 +101,31 @@ fi
 echo $(( $(date +%s) - 30 * 3600 )) > "$BACKUP_DIR/last-success"
 "$HERE/backup.sh" --check >"$T/out" 2>&1; [ $? -ne 0 ]; check "--check fails when the last backup is older than 26 h" $?
 
+# 6b. the home database stopped ON PURPOSE (the VM leads): nothing to dump, nothing to shout about — and only that exact state
+mkdir -p "$T/fakebin"
+cat > "$T/fakebin/docker" <<'SH'
+#!/usr/bin/env bash
+[ "$1 $2" = "service ls" ] || exit 1
+[ -z "${FAKE_DOCKER_FAIL:-}" ] || exit 1
+echo "bridge_backend ${FAKE_BACKEND:-0/0}"
+[ -z "${FAKE_NO_SERVICE:-}" ] || exit 0
+echo "bridge_postgres ${FAKE_REPLICAS:-0/0}"
+echo "bridge_postgres_other 1/1"
+SH
+chmod +x "$T/fakebin/docker"
+OLD_SUCCESS="$(( $(date +%s) - 40 * 3600 ))"; echo "$OLD_SUCCESS" > "$BACKUP_DIR/last-success"; : > "$ALERTS"; before="$(latest_stamp)"
+PATH="$T/fakebin:$PATH" "$HERE/backup.sh" --check >"$T/out" 2>&1; code=$?
+[ "$code" = 0 ] && grep -q 'skipped: the home database' "$T/out" && [ ! -s "$ALERTS" ]; check "home DB scaled to 0/0: --check says skipped, exits 0, sends no alert" $?
+DUMP_FAIL=1 PATH="$T/fakebin:$PATH" "$HERE/backup.sh" >"$T/out" 2>&1; code=$?
+[ "$code" = 0 ] && grep -q 'skipped: the home database' "$T/out" && [ "$(latest_stamp)" = "$before" ] && [ "$(cat "$BACKUP_DIR/last-success")" = "$OLD_SUCCESS" ] && [ ! -s "$ALERTS" ]; check "…a run is skipped too (pg_dump is never called), latest and last-success are untouched, no alert" $?
+FAKE_REPLICAS=0/1 PATH="$T/fakebin:$PATH" "$HERE/backup.sh" --check >"$T/out" 2>&1; [ $? -ne 0 ] && grep -q 'h old' "$ALERTS"; check "0 of 1 running is a REAL failure: --check still alerts" $?
+: > "$ALERTS"; FAKE_NO_SERVICE=1 PATH="$T/fakebin:$PATH" "$HERE/backup.sh" --check >"$T/out" 2>&1; [ $? -ne 0 ]; check "a service that is not there is not «stopped on purpose»: still alerts" $?
+FAKE_DOCKER_FAIL=1 PATH="$T/fakebin:$PATH" "$HERE/backup.sh" --check >"$T/out" 2>&1; [ $? -ne 0 ]; check "docker that cannot be read is not «stopped on purpose» either" $?
+HOME_DB_SERVICE= PATH="$T/fakebin:$PATH" "$HERE/backup.sh" --check >"$T/out" 2>&1; [ $? -ne 0 ]; check "HOME_DB_SERVICE empty: never skips" $?
+DATABASE_URL= PATH="$T/fakebin:$PATH" "$HERE/backup.sh" --check >"$T/out" 2>&1; [ $? -ne 0 ]; check "a node that does not dump (no DATABASE_URL — red's pull check) never skips, whatever the service says" $?
+dump_of 5000; run; check "back at home (a normal dump, no docker): the next run works as before" $?
+: > "$ALERTS"; echo "$(date +%s)" > "$BACKUP_DIR/last-success"
+
 # 7. pull.sh (the copy on a second machine) — needs rsync
 if command -v rsync >/dev/null; then
   SRC_LATEST="$BACKUP_DIR/latest/"
