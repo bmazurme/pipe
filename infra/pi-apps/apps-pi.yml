@@ -9,6 +9,8 @@
 # Ports 3006 / 3005 are published only so the sites can be checked on the LAN before Caddy is told about them.
 version: '3.8'
 
+# Restart policy is `any`, not `on-failure`: a site must run again after ANY stop. On 2026-12-04 docker stopped the container with SIGTERM, it exited 0, `on-failure` did not
+# restart it, and demo.ntlstl.dev answered 502/timeout for nine days (Caddy: «lookup galkina: no such host») without any alert.
 services:
   galkina:
     image: ${GALKINA_IMAGE:-localhost/pipe-apps/galkina:ea97618-arm64}
@@ -36,7 +38,7 @@ services:
         failure_action: rollback
         monitor: 30s
       restart_policy:
-        condition: on-failure
+        condition: any
         delay: 5s
       resources:
         limits: { cpus: '0.25', memory: 192M }
@@ -67,7 +69,7 @@ services:
         failure_action: rollback
         monitor: 30s
       restart_policy:
-        condition: on-failure
+        condition: any
         delay: 5s
       resources:
         limits: { cpus: '0.25', memory: 64M }
