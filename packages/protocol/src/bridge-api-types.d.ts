@@ -1049,6 +1049,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/worker/jobs/{id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["WorkerController_reportReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/worker/jobs/{id}/logs": {
         parameters: {
             query?: never;
@@ -4269,6 +4285,13 @@ export interface components {
             workerId: number | null;
             targetWorkerId: number | null;
             requiredCapability: string | null;
+            /** @enum {string|null} */
+            reviewModel: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex" | null;
+            reviewMaxRounds: number | null;
+            /** @enum {string|null} */
+            reviewState: "passed" | "unresolved" | "unavailable" | null;
+            reviewRounds: number | null;
+            reviewSummary: string | null;
             contextName: string | null;
             historyCount: number | null;
             taskKey: string | null;
@@ -4310,6 +4333,10 @@ export interface components {
             /** Format: date-time */
             notBefore?: string;
             timeoutSec?: number;
+            /** @enum {string} */
+            reviewModel?: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
+            reviewProviderCredentialId?: number;
+            reviewMaxRounds?: number;
             notifyOnFinish?: boolean;
             resultPublicKey?: string;
         };
@@ -4357,6 +4384,12 @@ export interface components {
         };
         ReportQuestionsDto: {
             questions: string[];
+        };
+        ReportReviewDto: {
+            /** @enum {string} */
+            state: "passed" | "unresolved" | "unavailable";
+            rounds: number;
+            summary: string;
         };
         AppendJobLogDto: {
             chunk: string;
@@ -5037,6 +5070,7 @@ export interface components {
             /** @enum {string} */
             clarifyBeforeRun?: "off" | "costly" | "always";
             planBeforeRun?: boolean;
+            reviewModel?: string | null;
             escalateOnFailure?: boolean;
             escalationCapTaskUsd?: number;
             escalationCapDayUsd?: number;
@@ -5102,6 +5136,7 @@ export interface components {
             weekdays: number[] | null;
             onlyOnNewCommits: boolean;
             model: string;
+            reviewModel: string | null;
             /** @enum {string} */
             executor: "any" | "fusion";
             task: string;
@@ -5119,6 +5154,7 @@ export interface components {
         SaveLabScheduleDto: {
             weekdays?: number[] | null;
             onlyOnNewCommits?: boolean;
+            reviewModel?: string | null;
             contextId?: number | null;
             /** @enum {string} */
             executor?: "any" | "fusion";
@@ -5141,6 +5177,7 @@ export interface components {
             title: string;
             task: string;
             model: string;
+            reviewModel: string | null;
             routing: Record<string, never> | null;
             /** @enum {string} */
             executor: "any" | "fusion";
@@ -5167,6 +5204,7 @@ export interface components {
             updatedAt: string;
         };
         StartLabRunDto: {
+            reviewModel?: string | null;
             contextId?: number | null;
             /** @enum {string} */
             executor?: "any" | "fusion";
@@ -7099,6 +7137,29 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ReportQuestionsDto"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    WorkerController_reportReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportReviewDto"];
             };
         };
         responses: {

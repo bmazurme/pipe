@@ -277,6 +277,12 @@ const workerApiEndpoints = workerApi.injectEndpoints({
         notBefore?: string;
         /** RSA public key (PEM): the worker encrypts the result parcel with it before uploading. */
         resultPublicKey?: string;
+        /** A second model that checks the result and may send it back for rework; absent = no check. */
+        reviewModel?: WorkerJobModel;
+        /** The stored key of the reviewer's provider (gpt/deepseek/qwen/custom); absent = the account's first one. */
+        reviewProviderCredentialId?: number;
+        /** How many times the work may be redone after remarks (0–3); absent = once. */
+        reviewMaxRounds?: number;
       }
     >({
       query: (body) => ({ url: 'worker/jobs', method: 'POST', body }),

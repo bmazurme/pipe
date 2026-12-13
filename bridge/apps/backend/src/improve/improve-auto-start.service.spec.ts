@@ -89,6 +89,47 @@ describe('auto-start of pushed parcels', () => {
   });
 });
 
+describe('ImproveAutoStartService.saveReviewModel', () => {
+  it('stores the model that checks the results, and null switches it off', async () => {
+    const { service, settings } = setup();
+
+    await expect(service.saveReviewModel(3, 'deepseek')).resolves.toBe(
+      'deepseek',
+    );
+    expect(settings.save).toHaveBeenLastCalledWith({
+      userId: 3,
+      reviewModel: 'deepseek',
+    });
+
+    await expect(service.saveReviewModel(3, null)).resolves.toBeNull();
+    expect(settings.save).toHaveBeenLastCalledWith({
+      userId: 3,
+      reviewModel: null,
+    });
+  });
+
+  it('does not touch the other settings', async () => {
+    const { service, settings } = setup();
+
+    await service.saveReviewModel(3, 'qwen');
+
+    expect(Object.keys(settings.save.mock.calls[0][0]).sort()).toEqual([
+      'reviewModel',
+      'userId',
+    ]);
+  });
+
+  it.each(['auto', 'codex', 'nope'])(
+    'refuses «%s» as a reviewer',
+    async (model) => {
+      const { service, settings } = setup();
+
+      await expect(service.saveReviewModel(3, model)).rejects.toThrow();
+      expect(settings.save).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe('ImproveAutoStartService.saveSettings', () => {
   it('keeps the CI-repair switch when only the auto-start model is saved, and the other way round', async () => {
     const { service, settings } = setup();

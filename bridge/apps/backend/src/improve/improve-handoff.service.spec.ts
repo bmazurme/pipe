@@ -9,7 +9,7 @@ const passThroughRouter = {
   resolve: async ({ model }: { model: string }) => ({ model, routing: null }),
 } as never;
 
-function setup() {
+function setup(settingsRow: { reviewModel: string | null } | null = null) {
   const github = {
     repoName: jest.fn().mockReturnValue('o/r'),
     baseBranch: jest.fn().mockReturnValue('main'),
@@ -30,6 +30,7 @@ function setup() {
     storage as never,
     workers as never,
     passThroughRouter,
+    { findOneBy: jest.fn().mockResolvedValue(settingsRow) } as never,
   );
 
   return { service, github, storage, workers };
@@ -167,6 +168,76 @@ describe('ImproveHandoffService.handToWorker', () => {
       new Uint8Array(storage.createFromBuffer.mock.calls[0][1] as Buffer),
     );
     expect(Object.keys(zip)).toContain(MANIFEST_ENTRY);
+  });
+
+  describe('the check by a second model (Improve settings)', () => {
+    const hand = (
+      service: ImproveHandoffService,
+      withBaseline = true,
+    ): Promise<unknown> =>
+      service.handToWorker(
+        3,
+        'sonnet',
+        task,
+        'improve:7',
+        'improve-7.subscription.zip',
+        undefined,
+        undefined,
+        null,
+        withBaseline,
+      );
+
+    it("a run that changes the repository carries the account's review model", async () => {
+      const { service, workers } = setup({ reviewModel: 'deepseek' });
+
+      await hand(service);
+
+      expect(workers.create).toHaveBeenCalledWith(
+        3,
+        { sourceFileId: 99, model: 'sonnet', reviewModel: 'deepseek' },
+        undefined,
+        'urgent',
+      );
+    });
+
+    it('no review model in the settings: the job is made as it always was', async () => {
+      const { service, workers } = setup({ reviewModel: null });
+
+      await hand(service);
+
+      expect(workers.create.mock.calls[0][1]).not.toHaveProperty('reviewModel');
+    });
+
+    it('an analysis, which only reads the task, is not checked', async () => {
+      const { service, workers } = setup({ reviewModel: 'deepseek' });
+
+      await hand(service, false);
+
+      expect(workers.create.mock.calls[0][1]).not.toHaveProperty('reviewModel');
+    });
+
+    it('a settings read that fails never stops the run', async () => {
+      const { service, workers } = setup({ reviewModel: 'deepseek' });
+
+      (
+        service as unknown as {
+          settings: { findOneBy: jest.Mock };
+        }
+      ).settings.findOneBy.mockRejectedValue(new Error('db down'));
+
+      await hand(service);
+
+      expect(workers.create).toHaveBeenCalledTimes(1);
+      expect(workers.create.mock.calls[0][1]).not.toHaveProperty('reviewModel');
+    });
+
+    it("a job that is itself on the reviewer's model runs unchecked rather than failing", async () => {
+      const { service, workers } = setup({ reviewModel: 'sonnet' });
+
+      await hand(service);
+
+      expect(workers.create.mock.calls[0][1]).not.toHaveProperty('reviewModel');
+    });
   });
 
   it('snapshots the given branch head instead of the base branch', async () => {

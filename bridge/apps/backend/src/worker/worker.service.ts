@@ -45,12 +45,14 @@ import {
   type Urgency,
 } from './limit-planner';
 import { CreateJobDto } from './dto/create-job.dto';
+import { reviewRoundsOf, whyReviewerUnusable } from './review-model';
 import { UpdateJobStatusDto } from './dto/update-job-status.dto';
 import {
   CLAUDE_JOB_MODELS,
   Job,
   JobModel,
   JobStatus,
+  ReviewState,
 } from './entities/job.entity';
 import { FailureSummary, groupFailures } from './failure-summary';
 import {
@@ -102,6 +104,9 @@ export type JobStatusRow = Pick<
 // Also covers an organization that has disabled Claude subscription access.
 export const AUTH_FAILURE_PATTERN =
   /Failed to authenticate|\b401\b|\b403\b.*Request not allowed|has disabled Claude subscription access/i;
+
+// The reviewer's words kept on the job (Job.reviewSummary).
+export const MAX_REVIEW_SUMMARY_CHARS = 4000;
 
 // R10: how many times one parcel may be put back after a plan limit (each round waits for a reset, so this is days, not a loop).
 export const MAX_LIMIT_ROUNDS = 3;
@@ -388,6 +393,42 @@ export class WorkerService implements OnModuleInit {
       }
     }
 
+    // The second model that will check the result (worker/src/review.ts): it must be able to run, and be another model than the one doing the task.
+    if (dto.reviewModel !== undefined) {
+      const why = whyReviewerUnusable(
+        { model: dto.model, providerCredentialId: dto.providerCredentialId },
+        {
+          model: dto.reviewModel,
+          providerCredentialId: dto.reviewProviderCredentialId,
+        },
+      );
+
+      if (why !== null) {
+        throw new BadRequestException(why);
+      }
+
+      if (
+        dto.reviewProviderCredentialId !== undefined &&
+        (!isProviderModel(dto.reviewModel) ||
+          !(await this.providerCredentialsService.existsFor(
+            dto.reviewProviderCredentialId,
+            userId,
+            dto.reviewModel,
+          )))
+      ) {
+        throw new BadRequestException(
+          'Provider credential not found for the review model',
+        );
+      }
+    } else if (
+      dto.reviewProviderCredentialId !== undefined ||
+      dto.reviewMaxRounds !== undefined
+    ) {
+      throw new BadRequestException(
+        'reviewProviderCredentialId and reviewMaxRounds need a reviewModel',
+      );
+    }
+
     // Nothing is attached unless the owner chose a context; a chosen one is copied onto
     // the job (see Job.contextText) rather than referenced.
     const context =
@@ -427,6 +468,12 @@ export class WorkerService implements OnModuleInit {
       requiredCapability: dto.requiredCapability ?? null,
       timeoutSec: dto.timeoutSec ?? null,
       notifyOnFinish: dto.notifyOnFinish === true,
+      reviewModel: dto.reviewModel ?? null,
+      reviewProviderCredentialId: dto.reviewProviderCredentialId ?? null,
+      reviewMaxRounds:
+        dto.reviewModel !== undefined
+          ? reviewRoundsOf(dto.reviewMaxRounds)
+          : null,
       resultPublicKey: dto.resultPublicKey ?? null,
       notBefore,
       deferrable: urgency === 'deferrable',
@@ -663,6 +710,18 @@ export class WorkerService implements OnModuleInit {
             ? { timeoutSec: job.timeoutSec }
             : {}),
         ...(job.notifyOnFinish ? { notifyOnFinish: true } : {}),
+        // The check by a second model stays with the task when it is run again — unless the retry moved to the reviewer's own model.
+        ...(job.reviewModel !== null && job.reviewModel !== model
+          ? {
+              reviewModel: job.reviewModel,
+              ...(job.reviewProviderCredentialId !== null
+                ? { reviewProviderCredentialId: job.reviewProviderCredentialId }
+                : {}),
+              ...(job.reviewMaxRounds !== null
+                ? { reviewMaxRounds: job.reviewMaxRounds }
+                : {}),
+            }
+          : {}),
         ...(job.resultPublicKey
           ? { resultPublicKey: job.resultPublicKey }
           : {}),
@@ -1484,6 +1543,30 @@ export class WorkerService implements OnModuleInit {
   // What a run that hit its time limit had already produced. Stored unaddressed (no taskKey/direction) so
   // sync's pull-issue and reports' Subscription never take it for a real result; the status stays as it
   // is and the source parcel is kept, so the owner can still retry the job.
+  // What the worker says the check of this job ended with (worker/src/review.ts). Written once, by the worker that holds the job; a text from a
+  // model, so capped. Never changes the job's status: the check is a note on the result, not a gate bridge enforces.
+  async setReview(
+    id: number,
+    userId: number,
+    workerId: number | undefined,
+    review: { state: ReviewState; rounds: number; summary: string },
+  ): Promise<void> {
+    const job = await this.findHeld(id, userId, workerId);
+
+    if (job.reviewModel === null) {
+      throw new ConflictException('This job was not set up for a check');
+    }
+
+    await this.jobRepository.update(
+      { id, userId },
+      {
+        reviewState: review.state,
+        reviewRounds: review.rounds,
+        reviewSummary: review.summary.slice(0, MAX_REVIEW_SUMMARY_CHARS),
+      },
+    );
+  }
+
   async setPartialResult(
     id: number,
     userId: number,

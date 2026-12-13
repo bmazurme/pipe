@@ -1,7 +1,12 @@
 import { ApiProperty } from '@nestjs/swagger';
 
 import type { ClaudeRunUsage } from '../claude-limits';
-import { Job, JobModel, JobStatus } from '../entities/job.entity';
+import {
+  Job,
+  JobModel,
+  JobStatus,
+  type ReviewState,
+} from '../entities/job.entity';
 
 export class JobResponseDto {
   id: number;
@@ -17,6 +22,14 @@ export class JobResponseDto {
   targetWorkerId: number | null;
   // A capability a worker needs to take it (e.g. 'fusion'), or null.
   requiredCapability: string | null;
+  // The second model that checks the result, or null = no check (worker/src/review.ts).
+  reviewModel: JobModel | null;
+  // How many times the main model may redo the work after remarks; null when there is no check.
+  reviewMaxRounds: number | null;
+  // How the check ended once the worker reported it, or null; and what was said, for a person.
+  reviewState: ReviewState | null;
+  reviewRounds: number | null;
+  reviewSummary: string | null;
   // The attached context's name, or null — never its text (see ClaimedJobResponseDto).
   contextName: string | null;
   // How many earlier runs' outcomes were mixed in, or null when none were.
@@ -60,6 +73,11 @@ export class JobResponseDto {
       workerId: job.workerId ?? null,
       targetWorkerId: job.targetWorkerId ?? null,
       requiredCapability: job.requiredCapability ?? null,
+      reviewModel: job.reviewModel ?? null,
+      reviewMaxRounds: job.reviewMaxRounds ?? null,
+      reviewState: job.reviewState ?? null,
+      reviewRounds: job.reviewRounds ?? null,
+      reviewSummary: job.reviewSummary ?? null,
       contextName: job.contextName ?? null,
       historyCount: job.historyCount ?? null,
       taskKey: job.taskKey ?? null,

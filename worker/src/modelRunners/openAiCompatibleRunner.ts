@@ -148,6 +148,14 @@ interface ChatMessage {
 }
 
 const TOOL_NAMES = new Set<string>(TOOLS.map((tool) => tool.function.name));
+const WRITE_TOOLS = new Set(["write_file", "replace_in_file"]);
+const READ_ONLY_TOOLS = TOOLS.filter((tool) => !WRITE_TOOLS.has(tool.function.name));
+
+// How a run differs from a job that changes files. A reviewer (review.ts) only READS: it is given no write tools, a call to one made anyway (a model can print
+// one as text) is refused, and it is never reminded to «apply the change» — its answer is a verdict, not an edit.
+export interface RunBehaviour {
+  readOnly?: boolean;
+}
 
 // Some models (Qwen-coder variants on Ollama among them) print the call as text instead of returning `tool_calls`:
 // the whole reply is one JSON object `{"name": …, "arguments": {…}}`, bare, in a ``` fence or inside <tool_call> tags. Without
@@ -298,6 +306,7 @@ export async function runOpenAiCompatible(
   timeoutMs?: number,
   signal?: AbortSignal,
   retryDelayMs = TURN_RETRY_DELAY_MS,
+  behaviour: RunBehaviour = {},
 ): Promise<RunResult> {
   const timeoutError = () =>
     new Error(
@@ -337,7 +346,7 @@ export async function runOpenAiCompatible(
           body: JSON.stringify({
             model: options.model,
             messages,
-            tools: TOOLS,
+            tools: behaviour.readOnly ? READ_ONLY_TOOLS : TOOLS,
             tool_choice: "auto",
           }),
           // `dispatcher` is a Node/undici-specific fetch extension not in the
@@ -409,7 +418,7 @@ export async function runOpenAiCompatible(
 
     const toolCalls = message.tool_calls ?? [];
     if (toolCalls.length === 0) {
-      if (!wroteFile && !reminded && needsApplyReminder(message.content)) {
+      if (!behaviour.readOnly && !wroteFile && !reminded && needsApplyReminder(message.content)) {
         reminded = true;
         onOutput("(no file was written — reminding the model to apply the change)\n");
         messages.push({ role: "user", content: APPLY_REMINDER });
@@ -429,8 +438,9 @@ export async function runOpenAiCompatible(
         const args = call.function.arguments
           ? JSON.parse(call.function.arguments)
           : {};
+        if (behaviour.readOnly && WRITE_TOOLS.has(call.function.name)) throw new Error("this run is read-only: it cannot change files");
         result = executeTool(cwd, call.function.name, args);
-        if (call.function.name === "write_file" || call.function.name === "replace_in_file") wroteFile = true;
+        if (WRITE_TOOLS.has(call.function.name)) wroteFile = true;
       } catch (error) {
         result = `Error: ${(error as Error).message}`;
       }

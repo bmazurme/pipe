@@ -22,6 +22,7 @@ import {
   message,
   onAllowedWeekday,
   requireLabModel,
+  requireReviewModel,
 } from '../improve/improve-shared';
 import { isValidTimeZone } from '../telegram/notification-settings.service';
 import { NotifyService } from '../telegram/notify.service';
@@ -44,6 +45,7 @@ type ScheduleInput = Pick<
   | 'model'
   | 'task'
 > & {
+  reviewModel?: string | null;
   contextId?: number | null;
   weekdays?: number[] | null;
   executor?: LabExecutor;
@@ -105,6 +107,7 @@ export class LabSchedulesService implements OnModuleInit {
     id?: number,
   ): Promise<LabSchedule> {
     requireLabModel(input.model);
+    if (input.reviewModel) requireReviewModel(input.reviewModel);
 
     if (!isValidTimeZone(input.timezone))
       throw new BadRequestException(
@@ -124,6 +127,7 @@ export class LabSchedulesService implements OnModuleInit {
     Object.assign(schedule, {
       ...input,
       contextId: input.contextId ?? null,
+      reviewModel: input.reviewModel || null,
       executor: input.executor ?? 'any',
       onlyOnNewCommits: input.onlyOnNewCommits ?? false,
       weekdays: input.weekdays?.length
@@ -223,6 +227,7 @@ export class LabSchedulesService implements OnModuleInit {
           projectId: schedule.projectId,
           task: schedule.task,
           model: schedule.model,
+          reviewModel: schedule.reviewModel,
           contextId: schedule.contextId,
           executor: schedule.executor,
         },

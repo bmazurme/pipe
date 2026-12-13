@@ -26,6 +26,7 @@ import styles from './WorkerPage.module.css';
 import { MODEL_OPTIONS, WORKER_STATUS_POLL_INTERVAL_MS } from './constants';
 import { fiveHourResetAt } from './claudeLimits';
 import { describeAvailability, modelName, pinnableWorkers, WORKER_STATE_LABEL } from './fleet';
+import { ReviewModelSelect } from './ReviewModelSelect';
 
 const LAST_MODEL_KEY = 'worker.lastModel';
 const NO_CONTEXT = 'none';
@@ -35,6 +36,14 @@ const START_1H = '1h';
 const START_3H = '3h';
 const START_RESET = 'reset';
 const WORKER_TIMEOUT = 'worker';
+
+// How many times the work may be redone after the reviewer's remarks.
+const REVIEW_ROUNDS_OPTIONS = [
+  { value: '0', content: 'Только проверить, не переделывать' },
+  { value: '1', content: 'Переделать до 1 раза' },
+  { value: '2', content: 'Переделать до 2 раз' },
+  { value: '3', content: 'Переделать до 3 раз' },
+];
 
 // The run's time limit: the worker's own setting unless the owner gives this job more.
 const TIMEOUT_OPTIONS = [
@@ -64,6 +73,20 @@ function rememberModel(model: WorkerJobModel): void {
   } catch {
     // Not remembering the choice is fine.
   }
+}
+
+// "custom:<key id>" is how Improve and Lab name a model of the owner's own server; a Worker job says it as the model `custom`
+// plus the key.
+function reviewPayload(
+  choice: string | null,
+  maxRounds: number,
+): { reviewModel?: WorkerJobModel; reviewProviderCredentialId?: number; reviewMaxRounds?: number } {
+  if (!choice) return {};
+  const custom = /^custom:(\d+)$/.exec(choice);
+
+  return custom
+    ? { reviewModel: 'custom', reviewProviderCredentialId: Number(custom[1]), reviewMaxRounds: maxRounds }
+    : { reviewModel: choice as WorkerJobModel, reviewMaxRounds: maxRounds };
 }
 
 interface NewJobFormProps {
@@ -125,6 +148,9 @@ export function NewJobForm({ onCreated, onOpenWorkers }: NewJobFormProps) {
   const [startWhen, setStartWhen] = useState(START_NOW);
   // undefined = the worker's own job timeout (the default, nothing is sent).
   const [timeoutSec, setTimeoutSec] = useState<number | undefined>(undefined);
+  // null = no check (the default, nothing is sent): "custom:<key id>" for a model of the owner's own server, else a model's name.
+  const [reviewChoice, setReviewChoice] = useState<string | null>(null);
+  const [reviewRounds, setReviewRounds] = useState(1);
   const [includeHistory, setIncludeHistory] = useState(false);
   const [notifyOnFinish, setNotifyOnFinish] = useState(false);
   const [decryptKey, setDecryptKey] = useState('');
@@ -181,6 +207,13 @@ export function NewJobForm({ onCreated, onOpenWorkers }: NewJobFormProps) {
       setProviderCredentialId(providerKeys[0].id);
     }
   }, [isCustomModel, providerCredentialId, providerKeys]);
+
+  // The check is made by another model: the one that does the work is not offered, and a choice it now equals is dropped.
+  const executorModel = model === 'custom' ? (providerCredentialId !== undefined ? `custom:${providerCredentialId}` : null) : (model ?? null);
+
+  useEffect(() => {
+    if (reviewChoice !== null && reviewChoice === executorModel) setReviewChoice(null);
+  }, [reviewChoice, executorModel]);
 
   const resetAt = isClaudeModel
     ? fiveHourResetAt(claudeCredentialsData?.find((credential) => credential.id === claudeCredentialId)?.limits, Date.now())
@@ -260,6 +293,7 @@ export function NewJobForm({ onCreated, onOpenWorkers }: NewJobFormProps) {
         ...(notBefore ? { notBefore } : {}),
         ...(timeoutSec ? { timeoutSec } : {}),
         ...(resultPublicKey ? { resultPublicKey } : {}),
+        ...reviewPayload(reviewChoice, reviewRounds),
       }).unwrap();
       rememberModel(model);
       setSourceFileId(undefined);
@@ -267,6 +301,7 @@ export function NewJobForm({ onCreated, onOpenWorkers }: NewJobFormProps) {
       setIncludeHistory(false);
       setStartWhen(START_NOW);
       setTimeoutSec(undefined);
+      setReviewChoice(null);
       setDecryptKey('');
       onCreated(job.id);
     } catch (err) {
@@ -397,6 +432,17 @@ export function NewJobForm({ onCreated, onOpenWorkers }: NewJobFormProps) {
               options={TIMEOUT_OPTIONS}
               width="max"
             />
+            <ReviewModelSelect value={reviewChoice} onChange={setReviewChoice} executorModel={executorModel} />
+            {reviewChoice && (
+              <Select
+                label="После проверки"
+                aria-label="После проверки"
+                value={[String(reviewRounds)]}
+                onUpdate={([value]) => setReviewRounds(value ? Number(value) : 1)}
+                options={REVIEW_ROUNDS_OPTIONS}
+                width="max"
+              />
+            )}
             <Button
               view="action"
               onClick={() => void handleCreate()}

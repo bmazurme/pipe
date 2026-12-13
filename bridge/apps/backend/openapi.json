@@ -2170,6 +2170,39 @@
         ]
       }
     },
+    "/api/v1/worker/jobs/{id}/review": {
+      "post": {
+        "operationId": "WorkerController_reportReview",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportReviewDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Worker"
+        ]
+      }
+    },
     "/api/v1/worker/jobs/{id}/logs": {
       "post": {
         "operationId": "WorkerController_appendLog",
@@ -9545,6 +9578,41 @@
             "type": "string",
             "nullable": true
           },
+          "reviewModel": {
+            "nullable": true,
+            "enum": [
+              "sonnet",
+              "opus",
+              "haiku",
+              "gpt",
+              "deepseek",
+              "qwen",
+              "custom",
+              "codex"
+            ],
+            "type": "string"
+          },
+          "reviewMaxRounds": {
+            "type": "number",
+            "nullable": true
+          },
+          "reviewState": {
+            "nullable": true,
+            "enum": [
+              "passed",
+              "unresolved",
+              "unavailable"
+            ],
+            "type": "string"
+          },
+          "reviewRounds": {
+            "type": "number",
+            "nullable": true
+          },
+          "reviewSummary": {
+            "type": "string",
+            "nullable": true
+          },
           "contextName": {
             "type": "string",
             "nullable": true
@@ -9640,6 +9708,11 @@
           "workerId",
           "targetWorkerId",
           "requiredCapability",
+          "reviewModel",
+          "reviewMaxRounds",
+          "reviewState",
+          "reviewRounds",
+          "reviewSummary",
           "contextName",
           "historyCount",
           "taskKey",
@@ -9707,6 +9780,27 @@
             "type": "number",
             "minimum": 300,
             "maximum": 14400
+          },
+          "reviewModel": {
+            "type": "string",
+            "enum": [
+              "sonnet",
+              "opus",
+              "haiku",
+              "gpt",
+              "deepseek",
+              "qwen",
+              "custom",
+              "codex"
+            ]
+          },
+          "reviewProviderCredentialId": {
+            "type": "number"
+          },
+          "reviewMaxRounds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 3
           },
           "notifyOnFinish": {
             "type": "boolean"
@@ -9880,6 +9974,33 @@
         },
         "required": [
           "questions"
+        ]
+      },
+      "ReportReviewDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "unresolved",
+              "unavailable"
+            ]
+          },
+          "rounds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 20000
+          }
+        },
+        "required": [
+          "state",
+          "rounds",
+          "summary"
         ]
       },
       "AppendJobLogDto": {
@@ -12842,6 +12963,11 @@
           "planBeforeRun": {
             "type": "boolean"
           },
+          "reviewModel": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 16
+          },
           "escalateOnFailure": {
             "type": "boolean"
           },
@@ -13105,6 +13231,10 @@
           "model": {
             "type": "string"
           },
+          "reviewModel": {
+            "type": "string",
+            "nullable": true
+          },
           "executor": {
             "enum": [
               "any",
@@ -13155,6 +13285,7 @@
           "weekdays",
           "onlyOnNewCommits",
           "model",
+          "reviewModel",
           "executor",
           "task",
           "contextId",
@@ -13182,6 +13313,11 @@
           },
           "onlyOnNewCommits": {
             "type": "boolean"
+          },
+          "reviewModel": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 16
           },
           "contextId": {
             "type": "number",
@@ -13273,6 +13409,10 @@
           },
           "model": {
             "type": "string"
+          },
+          "reviewModel": {
+            "type": "string",
+            "nullable": true
           },
           "routing": {
             "type": "object",
@@ -13375,6 +13515,7 @@
           "title",
           "task",
           "model",
+          "reviewModel",
           "routing",
           "executor",
           "status",
@@ -13399,6 +13540,11 @@
       "StartLabRunDto": {
         "type": "object",
         "properties": {
+          "reviewModel": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 16
+          },
           "contextId": {
             "type": "number",
             "nullable": true,

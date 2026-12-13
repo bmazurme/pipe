@@ -38,6 +38,7 @@ describe('ImproveController', () => {
     getFilingLimits: jest.Mock;
     saveFilingLimits: jest.Mock;
     saveEscalation: jest.Mock;
+    saveReviewModel: jest.Mock;
   };
   let controller: ImproveController;
   let contexts: { findOwned: jest.Mock };
@@ -72,6 +73,9 @@ describe('ImproveController', () => {
         capTaskUsd: 5,
         capDayUsd: 20,
       }),
+      saveReviewModel: jest.fn(
+        async (_id: number, model: string | null) => model,
+      ),
     };
     // schedules live in their own service now (#287); none of the flows under test here touches them
     controller = new ImproveController(
@@ -234,12 +238,21 @@ describe('ImproveController', () => {
         autoRedoConflicts: false,
         clarifyBeforeRun: 'off',
         planBeforeRun: false,
+        reviewModel: null,
         escalateOnFailure: false,
         escalationCapTaskUsd: 5,
         escalationCapDayUsd: 20,
         escalationSpentDayUsd: 1.5,
         ...LIMITS,
       });
+    });
+
+    it('shows the model that checks the results, when one is set', async () => {
+      autoStart.getSettings.mockResolvedValue({ reviewModel: 'deepseek' });
+
+      await expect(controller.settings(user)).resolves.toEqual(
+        expect.objectContaining({ reviewModel: 'deepseek' }),
+      );
     });
 
     it('shows the escalation switch and limits that were saved', async () => {
@@ -256,6 +269,27 @@ describe('ImproveController', () => {
           escalationCapDayUsd: 9,
         }),
       );
+    });
+  });
+
+  describe('saveSettings: the check by a second model', () => {
+    it('saves the reviewer when it is sent, and switches the check off with null', async () => {
+      await expect(
+        controller.saveSettings({ reviewModel: 'deepseek' }, user),
+      ).resolves.toEqual(expect.objectContaining({ reviewModel: 'deepseek' }));
+      expect(autoStart.saveReviewModel).toHaveBeenCalledWith(7, 'deepseek');
+
+      await controller.saveSettings({ reviewModel: null }, user);
+      expect(autoStart.saveReviewModel).toHaveBeenLastCalledWith(7, null);
+    });
+
+    it('keeps what is stored when the field is not sent (the page saves one card at a time)', async () => {
+      autoStart.getSettings.mockResolvedValue({ reviewModel: 'qwen' });
+
+      await expect(
+        controller.saveSettings({ autoRepairCi: false }, user),
+      ).resolves.toEqual(expect.objectContaining({ reviewModel: 'qwen' }));
+      expect(autoStart.saveReviewModel).not.toHaveBeenCalled();
     });
   });
 
