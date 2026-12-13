@@ -46,6 +46,14 @@ export interface RemoteJob {
   requiredCapability?: string | null;
   // The run's time limit in seconds the owner chose at launch; null/absent = this worker's own jobTimeoutSec.
   timeoutSec?: number | null;
+  // The check of the result by a SECOND model (review.ts): who it is, how many times the main model may redo the work after remarks, and the reviewer's own
+  // credentials, resolved by bridge like the job's. Null/absent = no check, the job runs as it always did.
+  review?: {
+    model: RemoteJob['model'];
+    maxRounds: number;
+    claudeToken?: string | null;
+    provider?: ProviderOverride | null;
+  } | null;
   status: RemoteJobStatus;
 }
 
@@ -122,6 +130,11 @@ export class WorkerBridgeClient {
   }
 
   // The open questions a run left, for bridge's Questions page; the caller treats a failure as non-fatal.
+  // How the check of the result ended; best-effort at the caller (a missed note never fails a job).
+  async reportReview(jobId: number, review: { state: "passed" | "unresolved" | "unavailable"; rounds: number; summary: string }): Promise<void> {
+    await this.post(`/${jobId}/review`, `Reporting the review of job ${jobId}`, review);
+  }
+
   async reportQuestions(jobId: number, questions: string[]): Promise<void> {
     await this.post(
       `/${jobId}/questions`,

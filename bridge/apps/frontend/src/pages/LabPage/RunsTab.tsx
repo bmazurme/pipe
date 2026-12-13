@@ -20,6 +20,7 @@ import {
   useStartLabRunMutation,
 } from '../../store/api';
 import { EmptyState } from '../../widgets/EmptyState';
+import { ReviewModelSelect } from '../WorkerPage/ReviewModelSelect';
 import { useModelOptions } from '../WorkerPage/useModelOptions';
 import { JobDetailDialog } from '../WorkerPage/JobDetailDialog';
 import { EXECUTOR_HINT, EXECUTOR_OPTIONS, executorLabel, modelAfterExecutor, modelsFor } from './executors';
@@ -53,7 +54,7 @@ export function RunsTab() {
   const [retry, { isLoading: isRetrying }] = useRetryLabPublishMutation();
   const [refreshPrs, { isLoading: isRefreshing }] = useRefreshLabPrsMutation();
   const [refreshNote, setRefreshNote] = useState<string | null>(null);
-  const [form, setForm] = useState<{ projectId: string; task: string; model: string; contextId: string; baseBranch: string; executor: LabExecutor; followUpOf?: number; sourceIssueNumber?: number } | null>(null);
+  const [form, setForm] = useState<{ projectId: string; task: string; model: string; contextId: string; baseBranch: string; executor: LabExecutor; followUpOf?: number; sourceIssueNumber?: number; reviewModel?: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const issuesProjectId = form && !form.followUpOf && form.projectId ? Number(form.projectId) : null;
   const { data: issues, error: issuesError } = useListLabProjectIssuesQuery(issuesProjectId ?? 0, { skip: issuesProjectId === null });
@@ -90,7 +91,7 @@ export function RunsTab() {
     if (!form.baseBranch.trim()) return setError('Укажите ветку');
 
     try {
-      await start({ projectId: Number(form.projectId), task: form.task.trim(), model: form.model, contextId: form.contextId ? Number(form.contextId) : null, baseBranch: form.baseBranch.trim(), executor: form.executor, ...(form.followUpOf ? { followUpOf: form.followUpOf } : {}), ...(form.sourceIssueNumber ? { sourceIssueNumber: form.sourceIssueNumber } : {}) }).unwrap();
+      await start({ projectId: Number(form.projectId), task: form.task.trim(), model: form.model, contextId: form.contextId ? Number(form.contextId) : null, baseBranch: form.baseBranch.trim(), executor: form.executor, ...(form.followUpOf ? { followUpOf: form.followUpOf } : {}), ...(form.sourceIssueNumber ? { sourceIssueNumber: form.sourceIssueNumber } : {}), ...(form.reviewModel ? { reviewModel: form.reviewModel } : {}) }).unwrap();
       setForm(null);
       setError(null);
     } catch (err) {
@@ -198,7 +199,7 @@ export function RunsTab() {
                 size="s"
                 onClick={() => {
                   setError(null);
-                  setForm({ projectId: String(run.projectId), task: run.task, model: run.model, contextId: '', baseBranch: run.baseBranch ?? branchOf(run.projectId), executor: run.executor ?? 'any', sourceIssueNumber: run.sourceIssueNumber ?? undefined });
+                  setForm({ projectId: String(run.projectId), task: run.task, model: run.model, contextId: '', baseBranch: run.baseBranch ?? branchOf(run.projectId), executor: run.executor ?? 'any', sourceIssueNumber: run.sourceIssueNumber ?? undefined, reviewModel: run.reviewModel ?? null });
                 }}
               >
                 Запустить снова
@@ -210,7 +211,7 @@ export function RunsTab() {
                 size="s"
                 onClick={() => {
                   setError(null);
-                  setForm({ projectId: String(run.projectId), task: '', model: run.model, contextId: '', baseBranch: run.branch ?? '', executor: run.executor ?? 'any', followUpOf: run.id });
+                  setForm({ projectId: String(run.projectId), task: '', model: run.model, contextId: '', baseBranch: run.branch ?? '', executor: run.executor ?? 'any', followUpOf: run.id, reviewModel: run.reviewModel ?? null });
                 }}
               >
                 Доработать
@@ -278,6 +279,7 @@ export function RunsTab() {
               <Text variant="body-2">Задача</Text>
               <TextArea controlProps={{ 'aria-label': 'Задача' }} placeholder="Что сделать в репозитории — своими словами" minRows={4} maxRows={12} value={form.task} onUpdate={(task) => setForm({ ...form, task, sourceIssueNumber: keepsIssue(task, form.sourceIssueNumber) })} />
               <Select label="Модель" value={[form.model]} onUpdate={([model]) => setForm({ ...form, model })} options={modelsFor(modelOptions, form.executor)} width="max" />
+              <ReviewModelSelect value={form.reviewModel} onChange={(reviewModel) => setForm({ ...form, reviewModel })} executorModel={form.model} />
               <Select label="Где выполнять" value={[form.executor]} onUpdate={([executor]) => setForm({ ...form, executor: (executor as LabExecutor) ?? 'any', model: modelAfterExecutor(form.model, (executor as LabExecutor) ?? 'any') })} options={EXECUTOR_OPTIONS} width="max" />
               {form.executor === 'fusion' && (
                 <Text variant="caption-2" color="secondary">

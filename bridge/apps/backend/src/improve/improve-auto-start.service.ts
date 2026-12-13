@@ -12,7 +12,12 @@ import { ImproveSettings } from './entities/improve-settings.entity';
 import { FilingLimits, limitsFromSettings } from './improve-throttle';
 import { ADVANCE_EVERY_MS, AUTOSTART_MIN_AGE_SECONDS } from './improve.service';
 import { escalationFromSettings, type EscalationSettings } from './escalation';
-import { jobModelOf, message, requireImproveModel } from './improve-shared';
+import {
+  jobModelOf,
+  message,
+  requireImproveModel,
+  requireReviewModel,
+} from './improve-shared';
 import { LeaderOnly } from '../leader/leader-only.decorator';
 
 // Reports pushes → worker at once: the per-account Improve settings and the poller that
@@ -62,6 +67,18 @@ export class ImproveAutoStartService {
           : (existing?.autoStartSince ?? new Date())
         : null,
     });
+  }
+
+  // The model that checks the result of the runs (worker/src/review.ts); null switches the check off.
+  async saveReviewModel(
+    userId: number,
+    reviewModel: string | null,
+  ): Promise<string | null> {
+    if (reviewModel) requireReviewModel(reviewModel);
+
+    await this.settings.save({ userId, reviewModel: reviewModel || null });
+
+    return reviewModel || null;
   }
 
   // A9: only the fields given are changed (the Settings page saves one card at a time).

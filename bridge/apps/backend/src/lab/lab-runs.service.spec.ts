@@ -1025,6 +1025,56 @@ describe('LabRunsService channel facts', () => {
     );
   });
 
+  describe('the check by a second model', () => {
+    it('is handed to the job, and remembered on the run', async () => {
+      const { service, launch } = build(jest.fn(async () => ''));
+      const { run, prepared } = await service.launch(1, {
+        projectId: 7,
+        task: 'задача',
+        model: 'sonnet',
+        reviewModel: 'deepseek',
+      });
+
+      await prepared;
+
+      expect(run.reviewModel).toBe('deepseek');
+      expect(launch.mock.calls[0][1]).toMatchObject({
+        reviewModel: 'deepseek',
+      });
+    });
+
+    it('no reviewer asked: none is sent, the run is as before', async () => {
+      const { service, launch } = build(jest.fn(async () => ''));
+      const { run, prepared } = await service.launch(1, {
+        projectId: 7,
+        task: 'задача',
+        model: 'sonnet',
+      });
+
+      await prepared;
+
+      expect(run.reviewModel).toBeNull();
+      expect(launch.mock.calls[0][1]).toMatchObject({ reviewModel: null });
+    });
+
+    it.each(['auto', 'codex', 'nonsense'])(
+      'refuses «%s» as a reviewer before anything is started',
+      async (reviewModel) => {
+        const { service, launch } = build(jest.fn(async () => ''));
+
+        await expect(
+          service.launch(1, {
+            projectId: 7,
+            task: 'задача',
+            model: 'sonnet',
+            reviewModel,
+          }),
+        ).rejects.toThrow();
+        expect(launch).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   it('adds nothing when the task names no channel', async () => {
     const { service, launch } = build(jest.fn(async () => ''));
     const { prepared } = await service.launch(1, {

@@ -21,6 +21,7 @@ import {
 } from '../../store/api';
 import { EmptyState } from '../../widgets/EmptyState';
 import { SectionHeader } from '../../widgets/SectionHeader';
+import { ReviewModelSelect } from '../WorkerPage/ReviewModelSelect';
 import { useModelOptions } from '../WorkerPage/useModelOptions';
 import styles from './ImprovePage.module.css';
 import { ALL_WEEKDAYS, WEEKDAYS, WEEKEND_DAYS, WORKDAYS } from '../LabPage/weekdays';
@@ -72,6 +73,27 @@ function AutoStartCard() {
           onUpdate={([value]) => void save({ autoStartModel: value === 'off' ? null : value })}
           options={[{ value: 'off', content: 'Выключен' }, ...modelOptions]}
         />
+      </div>
+    </Card>
+  );
+}
+
+// A second model reads the result of every run that changes the repository.
+function ReviewCard() {
+  const { data } = useGetImproveSettingsQuery();
+  const [save, { isLoading }] = useSaveImproveSettingsMutation();
+
+  return (
+    <Card view="outlined" className={styles.card}>
+      <SectionHeader title="Проверка результата второй моделью" />
+      <Text color="secondary" variant="body-2">
+        Когда worker закончил задачу, которая меняет репозиторий, выбранная здесь модель читает результат (без права что-либо менять) и, если находит
+        ошибки, возвращает работу первой модели с замечаниями — один раз. Проверяет всегда другая модель: если она совпала с моделью запуска, запуск идёт без
+        проверки, и причина записана в логе. Если проверяющая модель недоступна, задача всё равно сдаётся — со статусом «проверить не удалось». Разборы
+        (анализ) не проверяются. Выключено — всё как прежде.
+      </Text>
+      <div className={styles.toolbar}>
+        <ReviewModelSelect value={data?.reviewModel ?? null} onChange={(reviewModel) => void save({ reviewModel })} width={360} disabled={isLoading || !data} />
       </div>
     </Card>
   );
@@ -421,6 +443,7 @@ export function SchedulesTab() {
 
       <AutoStartCard />
       <AutoRepairCard />
+      <ReviewCard />
 
       <ClarifyCard />
       <PlanCard />

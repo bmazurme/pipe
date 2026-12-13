@@ -223,6 +223,25 @@ describe('lab RunsTab issue prefill', () => {
     expect(started[0]).not.toHaveProperty('sourceIssueNumber');
   });
 
+  it('sends the review model only when one was chosen', async () => {
+    stubIssues();
+    const started = startedWith();
+    const user = userEvent.setup();
+    renderTab();
+
+    await pickIssue(user);
+    await user.click(screen.getByRole('button', { name: 'Запустить' }));
+    await waitFor(() => expect(started).toHaveLength(1));
+    expect(started[0]).not.toHaveProperty('reviewModel');
+
+    await pickIssue(user);
+    await user.click(await screen.findByText('Без проверки'));
+    await user.click(await screen.findByRole('option', { name: 'Claude Opus' }));
+    await user.click(screen.getByRole('button', { name: 'Запустить' }));
+    await waitFor(() => expect(started).toHaveLength(2));
+    expect(started[1]).toMatchObject({ model: 'sonnet', reviewModel: 'opus' });
+  });
+
   it('hides the issue select when following up a pull request', async () => {
     const base = globalThis.fetch as unknown as (request: Request) => Promise<Response>;
 

@@ -18,6 +18,11 @@ export class ImproveSettings {
   @Column({ type: 'varchar', length: 16, nullable: true })
   autoStartModel: string | null;
 
+  // The model that checks the result of every Improve run that changes the repository (worker/src/review.ts): after the main model, a second one reads
+  // what it did and sends it back for changes when it finds problems. null (default) = no check, the order as before.
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  reviewModel: string | null;
+
   // Parcels uploaded before this moment are never auto-started — switching the
   // feature on must not suddenly run everything already sitting in Storage.
   @Column({ type: 'timestamp', nullable: true })

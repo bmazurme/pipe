@@ -165,6 +165,80 @@ describe('WorkerController', () => {
       expect(res.json).not.toHaveBeenCalled();
     });
 
+    describe('a job to be checked by a second model', () => {
+      it("hands over the reviewer's own credentials next to the job's, and how many redos it may ask for", async () => {
+        const res = await claim({
+          ...job('gpt', null),
+          reviewModel: 'sonnet',
+          reviewMaxRounds: 2,
+        });
+
+        // only the reviewer is a Claude model: its token is looked up as for any run
+        expect(credentials.resolveForRun).toHaveBeenCalledTimes(1);
+        expect(res.json).toHaveBeenCalledWith(
+          expect.objectContaining({
+            claudeToken: null,
+            review: {
+              model: 'sonnet',
+              maxRounds: 2,
+              claudeToken: 'tok',
+              provider: null,
+            },
+          }),
+        );
+      });
+
+      it('one redo when the job does not say, none when it says 0', async () => {
+        const unset = await claim({
+          ...job('gpt', null),
+          reviewModel: 'deepseek',
+          reviewMaxRounds: null,
+        });
+        const zero = await claim({
+          ...job('gpt', null),
+          reviewModel: 'deepseek',
+          reviewMaxRounds: 0,
+        });
+
+        expect(unset.json).toHaveBeenCalledWith(
+          expect.objectContaining({
+            review: expect.objectContaining({ maxRounds: 1 }),
+          }),
+        );
+        expect(zero.json).toHaveBeenCalledWith(
+          expect.objectContaining({
+            review: expect.objectContaining({ maxRounds: 0 }),
+          }),
+        );
+      });
+
+      it('a job with no reviewer gets review: null — nothing changes for it', async () => {
+        const res = await claim({ ...job('gpt', null), reviewModel: null });
+
+        expect(res.json).toHaveBeenCalledWith(
+          expect.objectContaining({ review: null }),
+        );
+      });
+    });
+
+    it('reports how the check ended for the worker that holds the job', async () => {
+      const setReview = jest.fn().mockResolvedValue(undefined);
+
+      (workerService as Record<string, jest.Mock>).setReview = setReview;
+
+      await claimController.reportReview(
+        5,
+        { state: 'passed', rounds: 1, summary: 'fine' },
+        { id: 7, workerId: 3 },
+      );
+
+      expect(setReview).toHaveBeenCalledWith(5, 7, 3, {
+        state: 'passed',
+        rounds: 1,
+        summary: 'fine',
+      });
+    });
+
     it('gives no Claude token to a gpt/deepseek/qwen job', async () => {
       const res = await claim(job('gpt', null));
 

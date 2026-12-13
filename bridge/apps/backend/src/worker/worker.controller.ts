@@ -34,7 +34,12 @@ import {
 } from './config/result-upload.config';
 import { respondDownloadError } from '../storage/file-store/send-stored-file';
 import { AppendJobLogDto } from './dto/append-job-log.dto';
-import { ClaimedJobResponseDto } from './dto/claimed-job-response.dto';
+import {
+  ClaimedJobResponseDto,
+  type ClaimedReviewDto,
+} from './dto/claimed-job-response.dto';
+import { ReportReviewDto } from './dto/report-review.dto';
+import { reviewRoundsOf } from './review-model';
 import { ClearFinishedJobsDto } from './dto/clear-finished-jobs.dto';
 import { CancelJobDto } from './dto/cancel-job.dto';
 import { ExtendJobDto } from './dto/extend-job.dto';
@@ -206,6 +211,29 @@ export class WorkerController {
       );
     }
 
+    // The reviewer's own credentials, for a job that is to be checked by a second model. A reviewer whose key is gone just degrades to the worker's own
+    // environment (and from there to «no verdict» on the worker) — it never fails the claim.
+    let review: ClaimedReviewDto | null = null;
+
+    if (job.reviewModel !== null) {
+      const reviewer = await this.runCredentials.resolve(
+        currentUser.id,
+        currentUser.workerId,
+        job.reviewModel,
+        {
+          claudeCredentialId: null,
+          providerCredentialId: job.reviewProviderCredentialId,
+        },
+      );
+
+      review = {
+        model: job.reviewModel,
+        maxRounds: reviewRoundsOf(job.reviewMaxRounds),
+        claudeToken: reviewer.claudeToken,
+        provider: reviewer.provider,
+      };
+    }
+
     res
       .status(HttpStatus.OK)
       .json(
@@ -214,6 +242,7 @@ export class WorkerController {
           claudeToken,
           provider,
           codex,
+          review,
         ),
       );
   }
@@ -506,6 +535,23 @@ export class WorkerController {
       { id: job.id, taskKey: job.taskKey },
       currentUser.id,
       dto.questions,
+    );
+  }
+
+  // How the check of a job's result by a second model ended (the worker reports it once, when it is over).
+  @Post(':id/review')
+  @WorkerKeyAllowed()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async reportReview(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ReportReviewDto,
+    @CurrentUser() currentUser: { id: number; workerId?: number },
+  ): Promise<void> {
+    await this.workerService.setReview(
+      id,
+      currentUser.id,
+      currentUser.workerId,
+      dto,
     );
   }
 

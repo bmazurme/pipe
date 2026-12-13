@@ -96,6 +96,13 @@ export class StartLabRunDto {
   @IsString()
   model: string;
 
+  // A second model that checks the result and sends it back for changes when it finds problems (worker/src/review.ts); absent or null = no check.
+  @ApiPropertyOptional({ type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(16)
+  reviewModel?: string | null;
+
   @ApiPropertyOptional({ type: Number, nullable: true })
   @IsOptional()
   @IsInt()
@@ -177,6 +184,13 @@ export class SaveLabScheduleDto {
 
   @IsString()
   model: string;
+
+  // A second model that checks the result of every run (worker/src/review.ts); absent or null = no check.
+  @ApiPropertyOptional({ type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(16)
+  reviewModel?: string | null;
 
   // The task, as text: what the worker is asked to do in the repository on every run.
   @Transform(trim)

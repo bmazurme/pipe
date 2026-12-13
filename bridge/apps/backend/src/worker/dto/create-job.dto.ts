@@ -69,6 +69,24 @@ export class CreateJobDto {
   @Max(14400)
   timeoutSec?: number;
 
+  // Check the result with a SECOND model (not the one that does the task): after the main model finished, the same worker has the reviewer read the
+  // result; if it asks for changes the main model redoes the work, up to reviewMaxRounds times. Absent = no check, the job runs as before.
+  @IsOptional()
+  @IsEnum(JobModel)
+  reviewModel?: JobModel;
+
+  // The stored key the reviewer runs with ('custom' needs one); absent = the account's first key for its provider.
+  @IsOptional()
+  @IsInt()
+  reviewProviderCredentialId?: number;
+
+  // How many times the main model may redo the work after remarks (0 = a verdict only, no redo; 1–3); absent = 1.
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(3)
+  reviewMaxRounds?: number;
+
   // Send a Telegram message when the job ends. Off by default.
   @IsOptional()
   @IsBoolean()
