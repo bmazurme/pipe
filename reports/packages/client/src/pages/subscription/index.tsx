@@ -27,6 +27,7 @@ import {
 } from './status';
 import AnalysisDialog from './components/analysis-dialog';
 import MigrationDialog from './components/migration-dialog';
+import ManualDialog, { type ManualForm } from './components/manual-dialog';
 import BacklogPanel from './components/backlog-panel';
 import IssueStepper from './components/issue-stepper';
 
@@ -48,8 +49,6 @@ const AUTO_START_OPTIONS: { value: WorkerModelType | 'off'; content: string }[] 
   { value: 'qwen', content: 'Qwen' },
 ];
 
-const emptyManualForm = { gitlabProjectId: '', title: '', description: '' };
-
 function Subscription() {
   useDocumentTitle('Подписка');
 
@@ -65,7 +64,6 @@ function Subscription() {
   const [startAnalysis, { isLoading: isStartingAnalysis }] = useStartAnalysisMutation();
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [isManualDialogOpen, setIsManualDialogOpen] = useState(false);
-  const [manualForm, setManualForm] = useState(emptyManualForm);
   const [toRemove, setToRemove] = useState<SubscriptionIssueType | null>(null);
   const [isAnalysisDialogOpen, setIsAnalysisDialogOpen] = useState(false);
   const [isMigrationDialogOpen, setIsMigrationDialogOpen] = useState(false);
@@ -79,24 +77,15 @@ function Subscription() {
   const groups = groupByProject(visibleIssues);
   const openIssue = issues.find((issue) => `${issue.projectId}-${issue.iid}` === openKey) ?? null;
 
-  const handleCreateManual = async () => {
-    if (!manualForm.gitlabProjectId || !manualForm.title) {
-      return;
-    }
-
-    setIsManualDialogOpen(false);
-    setManualForm(emptyManualForm);
-
+  // The dialog keeps what was typed until this says it worked; a failure is shown in the dialog next to the text.
+  const handleCreateManual = async (form: ManualForm): Promise<string | null> => {
     try {
-      await createManual(manualForm).unwrap();
+      await createManual(form).unwrap();
+      setIsManualDialogOpen(false);
+
+      return null;
     } catch (error) {
-      toaster.add({
-        name: 'subscription-manual-create-error',
-        theme: 'danger',
-        title: 'Не удалось создать посылку',
-        content: describeError(error),
-        isClosable: true,
-      });
+      return describeError(error);
     }
   };
 
@@ -406,38 +395,12 @@ function Subscription() {
         </DialogBody>
       </Dialog>
 
-      <Dialog open={isManualDialogOpen} onClose={() => setIsManualDialogOpen(false)}>
-        <DialogHeader caption="Создать посылку вручную" />
-        <DialogBody>
-          <div className={style.publishForm}>
-            <Select
-              placeholder="Отслеживаемый репозиторий"
-              value={manualForm.gitlabProjectId ? [manualForm.gitlabProjectId] : []}
-              onUpdate={([gitlabProjectId]) => setManualForm((prev) => ({ ...prev, gitlabProjectId }))}
-              options={(config?.trackedProjects ?? []).map((project) => ({ value: project.gitlabProjectId, content: project.gitlabProjectId }))}
-              width="max"
-            />
-            <TextInput
-              label="Заголовок"
-              value={manualForm.title}
-              onUpdate={(title) => setManualForm((prev) => ({ ...prev, title }))}
-            />
-            <textarea
-              className={style.templateBody}
-              placeholder="Описание"
-              value={manualForm.description}
-              onChange={(event) => setManualForm((prev) => ({ ...prev, description: event.target.value }))}
-            />
-          </div>
-        </DialogBody>
-        <DialogFooter
-          onClickButtonCancel={() => setIsManualDialogOpen(false)}
-          onClickButtonApply={handleCreateManual}
-          textButtonApply="Создать"
-          textButtonCancel="Отмена"
-          propsButtonApply={{ disabled: !manualForm.gitlabProjectId || !manualForm.title }}
-        />
-      </Dialog>
+      <ManualDialog
+        open={isManualDialogOpen}
+        projects={(config?.trackedProjects ?? []).map((project) => project.gitlabProjectId)}
+        onClose={() => setIsManualDialogOpen(false)}
+        onCreate={handleCreateManual}
+      />
 
       <Dialog open={!!toRemove} onClose={() => setToRemove(null)}>
         <DialogHeader caption="Удалить запись" />
