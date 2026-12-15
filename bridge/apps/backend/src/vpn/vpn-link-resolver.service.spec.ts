@@ -167,6 +167,56 @@ describe('VpnLinkResolver: a subscription link of a worker', () => {
   });
 });
 
+describe('VpnLinkResolver: a subscription link, stale-while-revalidate', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('serves a stale link at once while the provider hangs', async () => {
+    const { resolver, subscriptions } = build();
+
+    await resolver.resolveSubscription('https://p.example/sub/a');
+    subscriptions.resolve.mockReturnValue(new Promise(() => undefined));
+    jest.spyOn(Date, 'now').mockReturnValue(Date.now() + LINK_TTL_MS + 1);
+
+    await expect(
+      resolver.resolveSubscriptionMany('https://p.example/sub/a'),
+    ).resolves.toEqual(['vless://sub']);
+    expect(subscriptions.resolve).toHaveBeenCalledTimes(2);
+  });
+
+  it('remembers a never-resolved failure for a TTL', async () => {
+    const { resolver, subscriptions } = build();
+    subscriptions.resolve.mockRejectedValue(new Error('down'));
+    const start = Date.now();
+    const now = jest.spyOn(Date, 'now').mockReturnValue(start);
+
+    await expect(
+      resolver.resolveSubscription('https://p.example/sub/n'),
+    ).rejects.toThrow('down');
+    now.mockReturnValue(start + LINK_TTL_MS - 1);
+    await expect(
+      resolver.resolveSubscription('https://p.example/sub/n'),
+    ).rejects.toThrow('down');
+    expect(subscriptions.resolve).toHaveBeenCalledTimes(1);
+
+    now.mockReturnValue(start + LINK_TTL_MS);
+    await expect(
+      resolver.resolveSubscription('https://p.example/sub/n'),
+    ).rejects.toThrow('down');
+    expect(subscriptions.resolve).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares one download between concurrent first calls', async () => {
+    const { resolver, subscriptions } = build();
+
+    await Promise.all([
+      resolver.resolveSubscription('https://p.example/sub/c'),
+      resolver.resolveSubscription('https://p.example/sub/c'),
+    ]);
+
+    expect(subscriptions.resolve).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('VpnLinkResolver: the pool', () => {
   afterEach(() => jest.restoreAllMocks());
 

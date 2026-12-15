@@ -24,6 +24,11 @@ export class VpnLinkResolver {
   private readonly skippedWarnedAt = new Map<number, number>();
   private readonly cache = new Map<number, CachedLinks>();
   private readonly subscriptionCache = new Map<string, CachedLinks>();
+  private readonly subscriptionFailedAt = new Map<
+    string,
+    { at: number; error: unknown }
+  >();
+  private readonly subscriptionInFlight = new Map<string, Promise<string[]>>();
   private readonly failedAt = new Map<number, { at: number; error: unknown }>();
   private readonly inFlight = new Map<number, Promise<string[]>>();
 
@@ -113,31 +118,51 @@ export class VpnLinkResolver {
 
     if (cached && Date.now() - cached.at < LINK_TTL_MS) return cached.links;
 
-    try {
-      const { links } = await this.subscriptions.resolve(url, 'подписка');
-      const pool = links.slice(0, MAX_POOL_LINKS);
+    // Same stale-while-revalidate, failure backoff and shared download as a panel's links, keyed by URL.
+    const failed = this.subscriptionFailedAt.get(url);
+    const backingOff = !!failed && Date.now() - failed.at < LINK_TTL_MS;
 
-      this.subscriptionCache.set(url, { links: pool, at: Date.now() });
+    if (cached) {
+      if (!backingOff) this.refreshSubscription(url).catch(() => undefined);
 
-      return pool;
-    } catch (error) {
-      if (cached) {
-        // Stale on purpose; try again after a TTL rather than on every settings fetch.
-        this.subscriptionCache.set(url, {
-          links: cached.links,
-          at: Date.now(),
-        });
-
-        return cached.links;
-      }
-
-      throw error;
+      return cached.links;
     }
+
+    if (failed && backingOff) throw failed.error;
+
+    return this.refreshSubscription(url);
   }
 
   // Whether a link can be used at all, asked fresh — what saving a worker's VPN field checks.
   async checkSubscription(url: string): Promise<void> {
     await this.subscriptions.resolve(url, 'подписка');
+  }
+
+  private refreshSubscription(url: string): Promise<string[]> {
+    const running = this.subscriptionInFlight.get(url);
+
+    if (running) return running;
+
+    const request = this.subscriptions
+      .resolve(url, 'подписка')
+      .then(({ links }) => {
+        const pool = links.slice(0, MAX_POOL_LINKS);
+
+        this.subscriptionCache.set(url, { links: pool, at: Date.now() });
+        this.subscriptionFailedAt.delete(url);
+
+        return pool;
+      })
+      .catch((error: unknown) => {
+        this.subscriptionFailedAt.set(url, { at: Date.now(), error });
+
+        throw error;
+      })
+      .finally(() => this.subscriptionInFlight.delete(url));
+
+    this.subscriptionInFlight.set(url, request);
+
+    return request;
   }
 
   private async refreshInBackground(id: number): Promise<string[]> {
