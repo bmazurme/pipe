@@ -11,6 +11,7 @@ import {
 import { AppLogService } from '../logs/app-log.service';
 import { Job, JobStatus } from '../worker/entities/job.entity';
 import { Worker } from '../worker/entities/worker.entity';
+import { isWorkerOnline } from '../worker/worker-online';
 import {
   detectIntent,
   type FactsIntent,
@@ -22,7 +23,6 @@ import {
 } from './system-facts';
 
 const DAY_MS = 24 * 60 * 60_000;
-const WORKER_ONLINE_WITHIN_MS = 10 * 60_000;
 const LOG_TAIL_CHARS = 6_000;
 
 export interface RecentRun {
@@ -149,19 +149,12 @@ export class ChatSystemFactsService {
       workers: {
         online: workers
           .filter(
-            (w) =>
-              w.enabled &&
-              w.lastSeenAt !== null &&
-              now.getTime() - w.lastSeenAt.getTime() < WORKER_ONLINE_WITHIN_MS,
+            (w) => w.enabled && isWorkerOnline(w.lastSeenAt, now.getTime()),
           )
           .map((w) => w.name),
         offline: workers
           .filter(
-            (w) =>
-              w.enabled &&
-              (w.lastSeenAt === null ||
-                now.getTime() - w.lastSeenAt.getTime() >=
-                  WORKER_ONLINE_WITHIN_MS),
+            (w) => w.enabled && !isWorkerOnline(w.lastSeenAt, now.getTime()),
           )
           .map((w) => w.name),
       },

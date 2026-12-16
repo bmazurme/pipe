@@ -5,6 +5,7 @@ import { Repository } from 'typeorm';
 
 import { NotifyService } from '../telegram/notify.service';
 import { Worker } from '../worker/entities/worker.entity';
+import { isWorkerOnline } from '../worker/worker-online';
 import { BoardsService } from './boards.service';
 import { assessDrift, type DriftView, driftDigest } from './drift';
 import { BoardReport } from './entities/board-report.entity';
@@ -12,8 +13,6 @@ import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const DIGEST_EVERY_MS = 24 * 60 * 60_000;
 const CHECK_EVERY_MS = 30 * 60_000;
-// A worker that has not polled for this long is off, not out of date: its version says nothing about now.
-const WORKER_ONLINE_WITHIN_MS = 10 * 60_000;
 
 @Injectable()
 export class DriftService {
@@ -53,9 +52,8 @@ export class DriftService {
         name: worker.name,
         version: worker.version,
         enabled: worker.enabled,
-        online:
-          worker.lastSeenAt !== null &&
-          now.getTime() - worker.lastSeenAt.getTime() < WORKER_ONLINE_WITHIN_MS,
+        // A worker that is not online is off, not out of date: its version says nothing about now.
+        online: isWorkerOnline(worker.lastSeenAt, now.getTime()),
       })),
       now,
     );

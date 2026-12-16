@@ -1178,7 +1178,7 @@ export class WorkerService implements OnModuleInit {
 
   // Claim-less liveness ping — a worker busy running one long job never
   // reaches claim() again, so without this it would look down after
-  // STALE_AFTER_MS (see WorkerHeartbeatService).
+  // STALE_AFTER_MS (see isWorkerOnline in worker-online.ts).
   async recordHeartbeat(userId: number, workerName: string): Promise<void> {
     await this.heartbeatService.record(userId, workerName);
   }
