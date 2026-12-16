@@ -249,6 +249,8 @@ describe('VpnLinkResolver: the pool', () => {
   });
 });
 
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
 describe('VpnLinkResolver: the cold standby', () => {
   afterEach(() => jest.restoreAllMocks());
 
@@ -287,6 +289,8 @@ describe('VpnLinkResolver: the cold standby', () => {
       linksByConnection({ 9: ['vless://same', ...many], 10: ['vless://g0'] }),
     );
 
+    await resolver.resolveStandby(['vless://same']);
+    await flush();
     const standby = await resolver.resolveStandby(['vless://same']);
 
     expect(standby).toHaveLength(6);
@@ -308,11 +312,40 @@ describe('VpnLinkResolver: the cold standby', () => {
       linksByConnection({ 9: new Error('panel down'), 10: ['vless://ok'] }),
     );
 
+    await resolver.resolveStandby();
+    await flush();
     await expect(resolver.resolveStandby()).resolves.toEqual(['vless://ok']);
     await expect(resolver.resolveStandby()).resolves.toEqual(['vless://ok']);
 
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0][0]).toContain('gru');
+  });
+
+  it('never waits on a cold standby: answers at once with the others, and picks the new links up later', async () => {
+    const { resolver, connections, vpn } = build();
+    let settle: (links: string[]) => void = () => undefined;
+
+    connections.findStandby.mockResolvedValue([
+      { id: 9, name: 'dead' },
+      { id: 10, name: 'ok' },
+    ]);
+    vpn.getConnectionLinks.mockImplementation((id: number) =>
+      id === 9
+        ? new Promise<string[]>((resolve) => (settle = resolve))
+        : Promise.resolve(['vless://ok']),
+    );
+
+    await resolver.resolveStandby();
+    await flush();
+    await expect(resolver.resolveStandby()).resolves.toEqual(['vless://ok']);
+
+    settle(['vless://late']);
+    await flush();
+
+    await expect(resolver.resolveStandby()).resolves.toEqual([
+      'vless://late',
+      'vless://ok',
+    ]);
   });
 
   it('is empty when no connection is marked standby', async () => {
