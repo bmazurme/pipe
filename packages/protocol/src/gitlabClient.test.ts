@@ -63,6 +63,127 @@ describe('gitlabFetch', () => {
       },
     );
   });
+
+  describe('retry of a read', () => {
+    const URL_ = 'https://gitlab.example.com/api/v4/user';
+    const noWait = () => {
+      const waits: number[] = [];
+
+      return { waits, sleep: async (ms: number) => void waits.push(ms) };
+    };
+    const scripted = (steps: Array<() => Response | Error>) => {
+      const calls: RequestInit[] = [];
+      globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+        calls.push(init ?? {});
+        const step = steps[Math.min(calls.length - 1, steps.length - 1)]();
+        if (step instanceof Error) throw step;
+
+        return step;
+      }) as typeof fetch;
+
+      return calls;
+    };
+
+    it('a 503 then a 200 returns the 200 after exactly 2 calls, waiting 1 s', async () => {
+      const calls = scripted([() => new Response('busy', { status: 503 }), () => new Response('ok', { status: 200 })]);
+      const { waits, sleep } = noWait();
+
+      const response = await gitlabFetch(URL_, 'tok', {}, 30_000, { sleep });
+
+      assert.equal(await response.text(), 'ok');
+      assert.equal(calls.length, 2);
+      assert.deepEqual(waits, [1000]);
+    });
+
+    it('retries on 429, 502 and 504 too', async () => {
+      for (const status of [429, 502, 504]) {
+        const calls = scripted([() => new Response('', { status }), () => new Response('ok', { status: 200 })]);
+        await gitlabFetch(URL_, 'tok', {}, 30_000, { sleep: noWait().sleep });
+        assert.equal(calls.length, 2, `status ${status}`);
+      }
+    });
+
+    it('a 429 with Retry-After: 2 waits 2 s', async () => {
+      scripted([() => new Response('slow down', { status: 429, headers: { 'Retry-After': '2' } }), () => new Response('ok', { status: 200 })]);
+      const { waits, sleep } = noWait();
+
+      await gitlabFetch(URL_, 'tok', {}, 30_000, { sleep });
+
+      assert.deepEqual(waits, [2000]);
+    });
+
+    it('caps the Retry-After wait at 10 s and ignores one that is not a number of seconds', async () => {
+      scripted([() => new Response('', { status: 429, headers: { 'Retry-After': '600' } }), () => new Response('ok')]);
+      const long = noWait();
+      await gitlabFetch(URL_, 'tok', {}, 30_000, { sleep: long.sleep });
+      assert.deepEqual(long.waits, [10_000]);
+
+      scripted([() => new Response('', { status: 503, headers: { 'Retry-After': 'Wed, 21 Oct 2026 07:28:00 GMT' } }), () => new Response('ok')]);
+      const date = noWait();
+      await gitlabFetch(URL_, 'tok', {}, 30_000, { sleep: date.sleep });
+      assert.deepEqual(date.waits, [1000]);
+    });
+
+    it('two 503s in a row throw a GitlabApiError with status 503 (one retry only)', async () => {
+      const calls = scripted([() => new Response('down', { status: 503 })]);
+
+      await assert.rejects(
+        () => gitlabFetch(URL_, 'tok', {}, 30_000, { sleep: noWait().sleep }),
+        (error: unknown) => {
+          assert.ok(error instanceof GitlabApiError);
+          assert.equal(error.status, 503);
+          return true;
+        },
+      );
+      assert.equal(calls.length, 2);
+    });
+
+    it('does not retry a 404', async () => {
+      const calls = scripted([() => new Response('nope', { status: 404 })]);
+      const { waits, sleep } = noWait();
+
+      await assert.rejects(() => gitlabFetch(URL_, 'tok', {}, 30_000, { sleep }), GitlabApiError);
+      assert.equal(calls.length, 1);
+      assert.deepEqual(waits, []);
+    });
+
+    it('does not retry a POST (a repeated write could be applied twice)', async () => {
+      const calls = scripted([() => new Response('down', { status: 503 })]);
+      const { waits, sleep } = noWait();
+
+      await assert.rejects(() => gitlabFetch(URL_, 'tok', { method: 'POST' }, 30_000, { sleep }), GitlabApiError);
+      assert.equal(calls.length, 1);
+      assert.deepEqual(waits, []);
+    });
+
+    it('retries a network error (TypeError) once and returns what the second attempt gets', async () => {
+      const calls = scripted([() => new TypeError('fetch failed'), () => new Response('ok', { status: 200 })]);
+
+      const response = await gitlabFetch(URL_, 'tok', {}, 30_000, { sleep: noWait().sleep });
+
+      assert.equal(await response.text(), 'ok');
+      assert.equal(calls.length, 2);
+    });
+
+    it('rethrows a second network error, and never retries a timeout', async () => {
+      const calls = scripted([() => new TypeError('fetch failed')]);
+      await assert.rejects(() => gitlabFetch(URL_, 'tok', {}, 30_000, { sleep: noWait().sleep }), TypeError);
+      assert.equal(calls.length, 2);
+
+      const timeout = scripted([() => new DOMException('timed out', 'TimeoutError')]);
+      await assert.rejects(() => gitlabFetch(URL_, 'tok', {}, 30_000, { sleep: noWait().sleep }), /timed out/);
+      assert.equal(timeout.length, 1);
+    });
+
+    it('gives each attempt its own timeout signal', async () => {
+      const calls = scripted([() => new Response('', { status: 503 }), () => new Response('ok')]);
+
+      await gitlabFetch(URL_, 'tok', {}, 30_000, { sleep: noWait().sleep });
+
+      assert.ok(calls[0].signal && calls[1].signal);
+      assert.notEqual(calls[0].signal, calls[1].signal);
+    });
+  });
 });
 
 describe('getIssue', () => {
