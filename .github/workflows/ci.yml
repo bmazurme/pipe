@@ -165,6 +165,7 @@ jobs:
     runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
+      - run: bash infra/ci/test.sh
       - run: bash infra/scriptcheck/test.sh
       - run: bash infra/backup/test-drill.sh
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq age && bash infra/backup/test-key-check.sh
@@ -199,6 +200,8 @@ jobs:
       - run: bash infra/bridge-cloud/test-landing.sh
       - run: bash infra/bridge-cloud/test-backup.sh
       - run: bash infra/bridge-cloud/test-refresh.sh
+      # the image test-refresh-pg.sh starts: from a mirror if Docker Hub rate-limits the runner (infra/ci/pull-postgres.sh)
+      - run: bash infra/ci/pull-postgres.sh
       - run: bash infra/bridge-cloud/test-refresh-pg.sh
       - run: bash infra/failover/test-promote.sh
       - run: bash infra/failover/test-switch.sh
@@ -263,22 +266,12 @@ jobs:
     # entirely, see IMPROVEMENTS_TECH.md 4.2) and the migration-drift check
     # below (5.4) — POSTGRES_DB is the e2e suite's own expected ntlstl-db-test
     # name directly, so no separate create-database step is needed.
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: ntlstl-db-test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - uses: actions/checkout@v7
+      # Postgres from a pool of registries (mirrors first, Docker Hub last) instead of a `services:` block, which can only pull from Docker Hub —
+      # its anonymous rate limit (429) stopped every job at once on 2026-12-16. See infra/ci/pull-postgres.sh.
+      - name: Postgres (mirror first, Docker Hub last)
+        run: bash infra/ci/start-postgres.sh
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
