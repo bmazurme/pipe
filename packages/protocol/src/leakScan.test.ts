@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { scanForLeaks, formatLeakFindings } from './leakScan.js';
+import { scanForLeaks, formatLeakFindings, maskFindingValue } from './leakScan.js';
 
 describe('scanForLeaks', () => {
   it('flags an email address', () => {
@@ -125,6 +125,40 @@ describe('formatLeakFindings', () => {
     }));
     const message = formatLeakFindings(findings, 20);
     assert.match(message, /and 5 more/);
+  });
+
+  it('does not print a token in the clear, only its first 4 characters and its length', () => {
+    const token = 'Zk8fQ2xLm9PvR3tYw7NbC5dHs1JaE4uG6iOe0XqB';
+    assert.equal(token.length, 40);
+    const findings = scanForLeaks([{ source: 'src/key.ts', content: `const key = '${token}';` }]);
+    const tokenFinding = findings.find((f) => f.kind === 'token');
+    assert.ok(tokenFinding, 'the heuristic still finds the token');
+
+    const message = formatLeakFindings(findings);
+    assert.ok(!message.includes(token), 'the full token is not in the summary');
+    assert.ok(!message.includes(token.slice(4)), 'nothing past the first 4 characters is in the summary');
+    assert.match(message, /Zk8f\*\*\* \(40 chars\)/);
+    assert.equal(tokenFinding.match, token, 'the finding itself keeps the full value for the Purge dictionary');
+  });
+
+  it('leaves email, ip and hostname findings whole and secret findings as they were found', () => {
+    const message = formatLeakFindings([
+      { source: 'a.ts', line: 1, kind: 'email', match: 'dev@example.com' },
+      { source: 'a.ts', line: 2, kind: 'ip', match: '203.0.113.7' },
+      { source: 'a.ts', line: 3, kind: 'hostname', match: 'db.internal.example' },
+      { source: 'a.ts', line: 4, kind: 'secret', match: 'api_key=v***' },
+    ]);
+    assert.match(message, /dev@example\.com/);
+    assert.match(message, /203\.0\.113\.7/);
+    assert.match(message, /db\.internal\.example/);
+    assert.match(message, /api_key=v\*\*\*/);
+  });
+});
+
+describe('maskFindingValue', () => {
+  it('masks only the token kind', () => {
+    assert.equal(maskFindingValue({ source: 'a', line: 1, kind: 'token', match: 'abcd1234efgh5678' }), 'abcd*** (16 chars)');
+    assert.equal(maskFindingValue({ source: 'a', line: 1, kind: 'email', match: 'x@y.zz' }), 'x@y.zz');
   });
 });
 
