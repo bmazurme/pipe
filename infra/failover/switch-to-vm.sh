@@ -216,7 +216,9 @@ on_failure() {
     say "== putting it back (before DNS: nothing moved)"
     [ "$STAGE" -lt 4 ] || fence_vm_again
     unlabel_and_restore_white
-    notify "🔴 Переключение на VM остановлено на шаге $STAGE, всё возвращено на дом."
+    notify "🔴 Переключение на VM остановлено на шаге $STAGE, всё возвращено на дом.
+
+ЧТО СДЕЛАТЬ: сайт работает дома. 1) прочитайте причину в окне терминала, где запускали switch-to-vm.sh; 2) когда исправите — infra/failover/switch-to-vm.sh check, затем снова без check (слово SWITCH-TO-VM); 3) не получается — вставьте вывод в сессию Claude."
     say "== back at the home: white leads again, the VM is a fenced standby."
   fi
   rmdir "$LOCK_DIR" 2>/dev/null || true
@@ -244,7 +246,9 @@ if [ "$MODE" = abort ]; then
   case "$WHITE_REPLICAS" in ''|0|*[!0-9]*) WHITE_REPLICAS=1;; esac
   fence_vm_again
   unlabel_and_restore_white
-  notify "↩️ Переключение на VM отменено вручную: дом снова лидер."
+  notify "↩️ Переключение на VM отменено вручную: дом снова лидер.
+
+ЧТО СДЕЛАТЬ: ничего."
   say "done: white leads, the VM is fenced."
   exit 0
 fi
@@ -261,7 +265,9 @@ read -r -p "Make the CLOUD VM the leader (epoch $NEW)? White stops taking writes
 [ "$answer" = SWITCH-TO-VM ] || { say "cancelled."; exit 1; }
 mkdir "$LOCK_DIR" 2>/dev/null || die "another switch holds $LOCK_DIR — if none runs, remove it"
 trap on_failure ERR
-notify "🔶 Переключение на VM началось (эпоха $NEW): дом перестаёт принимать записи."
+notify "🔶 Переключение на VM началось (эпоха $NEW): дом перестаёт принимать записи.
+
+ЧТО СДЕЛАТЬ: ничего — не закрывайте терминал, где идёт switch-to-vm.sh, и дождитесь следующего сообщения (✅ или 🔴). Сайт на несколько минут может быть недоступен."
 
 say "== 1. white is fenced for good (label first, then the backend)"
 STAGE=1
@@ -317,7 +323,9 @@ STAGE=5
 connect_all || true
 white_ssh "cd ~/pipe-dns && WAIT_SECS=600 ./flip.sh vm --epoch $NEW --apply"
 trap - ERR
-notify "✅ Лидер — облачная VM (эпоха $NEW). Дом остановлен (leader-site=vm). Проверьте бота: /status."
+notify "✅ Лидер — облачная VM (эпоха $NEW). Дом остановлен (leader-site=vm).
+
+ЧТО СДЕЛАТЬ: 1) через ~10 минут (DNS доходит до всех) откройте https://bridge.ntlstl.dev и войдите; 2) проверьте бота: /status; 3) на домашних платах приложение НЕ запускайте — они запасные."
 
 say "== the public name"
 waited=0; seen=no

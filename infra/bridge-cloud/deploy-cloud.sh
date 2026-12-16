@@ -7,6 +7,7 @@
 #   deploy-cloud.sh load-secrets    # KEY=VALUE lines on stdin (white's sign-in, Telegram, alert and GitHub values + its JWT/encryption keys, sent by switch-to-vm.sh): stored, nothing printed but the names
 #   deploy-cloud.sh check           # which keys are set (names only)
 #   deploy-cloud.sh up              # IMAGE_BACKEND and IMAGE_FRONTEND (pinned by digest) in the environment; deploys the FENCED stack
+#   deploy-cloud.sh up --as-leader  # return-to-vm.sh: the same stack, for a database whose own term already says «this VM leads» (site vm, epoch ≥ 1) — refused for any other term
 #   deploy-cloud.sh status | down
 #
 # `up` refuses unless: bridge-pg is running; both images are pinned by digest (the very ones white runs); this database's own term is epoch 0 — i.e. older than any leader record, so the
@@ -27,7 +28,7 @@ LEADER_KEYS=(JWT_SECRET REFRESH_JWT_SECRET CREDENTIALS_ENC_KEY CREDENTIALS_ENC_K
 KNOWN=(POSTGRES_PASSWORD API_HOST APP_HOST LANDING_HOST TELEGRAM_POLLING "${LEADER_KEYS[@]}")
 REQUIRED=(POSTGRES_PASSWORD JWT_SECRET REFRESH_JWT_SECRET CREDENTIALS_ENC_KEY EMAILS)
 
-usage() { sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 [ "$(id -u)" = 0 ] || [ -n "${DEPLOY_ALLOW_NONROOT:-}" ] || { echo "run as root (sudo)" >&2; exit 1; }
 has() { [ -f "$ENV_FILE" ] && grep -q "^$1=." "$ENV_FILE"; }
 put() {
@@ -102,6 +103,14 @@ for v in IMAGE_BACKEND IMAGE_FRONTEND; do
 done
 docker ps -q -f 'name=^bridge-pg$' | grep -q . || { echo "REFUSED: bridge-pg is not running on this VM" >&2; exit 1; }
 term="$(bash "$PG_SCRIPT" own-term 2>/dev/null | tail -1)"
+if [ "${2:-}" = --as-leader ]; then
+  # the leader's own term: the backend starts UNfenced, so the term must say that this very site leads (return-to-vm.sh writes it before this runs)
+  { printf '%s' "${term%%|*}" | grep -Eq '^[0-9]+$' && [ "${term%%|*}" -ge 1 ] && [ "${term##*|}" = vm ]; } || { echo "REFUSED: --as-leader needs this database's own term to be «epoch ≥ 1, site vm» (it is '$term') — the backend would start as a leader that nobody made one" >&2; exit 1; }
+  export IMAGE_BACKEND IMAGE_FRONTEND
+  docker stack deploy --compose-file "$STACK_FILE" --with-registry-auth --resolve-image always "$STACK"
+  echo "deployed as the LEADER (term $term). Check: curl -s http://127.0.0.1:3300/api/v1/health/leader (200) and /api/v1/health (200)"
+  exit 0
+fi
 [ "${term%%|*}" = 0 ] || { echo "REFUSED: this database's own term is '$term', not epoch 0 — the backend would not start fenced and could become a second leader. cloud-stack.sh sets the term; the VM becomes the leader only in Stage 8" >&2; exit 1; }
 export IMAGE_BACKEND IMAGE_FRONTEND
 docker stack deploy --compose-file "$STACK_FILE" --with-registry-auth --resolve-image always "$STACK"

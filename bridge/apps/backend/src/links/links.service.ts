@@ -81,7 +81,10 @@ export class LinksService {
     return [...found.values()];
   }
 
-  // A vantage point's latest probes. A result that differs from the stored one restarts "since when".
+  // A vantage point's latest probes, written with ONE statement: an upsert on the unique (vantage, channelKey). A result that
+  // differs from the stored one restarts "since when" (changedAt); an equal one keeps it. Not read-then-save: that was a row-by-row
+  // UPDATE/INSERT per channel in a transaction on every agent's every report, and two first reports of a new channel raced into the
+  // unique index and turned the second into a 500.
   async ingest(
     vantage: string,
     results: LinkProbeResultDto[],
@@ -89,29 +92,42 @@ export class LinksService {
   ): Promise<void> {
     if (results.length === 0) return;
 
-    const existing = new Map(
-      (await this.probes.find({ where: { vantage } })).map((row) => [
-        row.channelKey,
-        row,
-      ]),
-    );
-    const rows = results.map((entry) => {
-      const before = existing.get(entry.key);
-      const row =
-        before ?? this.probes.create({ vantage, channelKey: entry.key });
+    // ON CONFLICT cannot touch one row twice in a statement: a channel named twice in one report keeps its last entry.
+    const latest = new Map<string, LinkProbeResultDto>();
 
-      row.changedAt =
-        before && before.result === entry.result ? before.changedAt : now;
-      row.result = entry.result;
-      row.tcpMs = entry.tcpMs ?? null;
-      row.tlsMs = entry.tlsMs ?? null;
-      row.detail = entry.detail ?? null;
-      row.probedAt = now;
+    for (const entry of results) latest.set(entry.key, entry);
 
-      return row;
+    const params: unknown[] = [];
+    const tuples = [...latest.values()].map((entry) => {
+      params.push(
+        vantage,
+        entry.key,
+        entry.result,
+        entry.tcpMs ?? null,
+        entry.tlsMs ?? null,
+        entry.detail ?? null,
+        now,
+        now,
+      );
+      const first = params.length - 7;
+      const marks = Array.from({ length: 8 }, (_, i) => '$' + (first + i));
+
+      return '(' + marks.join(', ') + ')';
     });
 
-    await this.probes.save(rows);
+    await this.probes.query(
+      `INSERT INTO "link_probes" ("vantage", "channelKey", "result", "tcpMs", "tlsMs", "detail", "probedAt", "changedAt")
+       VALUES ${tuples.join(', ')}
+       ON CONFLICT ("vantage", "channelKey") DO UPDATE SET
+         "changedAt" = CASE WHEN "link_probes"."result" = EXCLUDED."result" THEN "link_probes"."changedAt" ELSE EXCLUDED."changedAt" END,
+         "result" = EXCLUDED."result",
+         "tcpMs" = EXCLUDED."tcpMs",
+         "tlsMs" = EXCLUDED."tlsMs",
+         "detail" = EXCLUDED."detail",
+         "probedAt" = EXCLUDED."probedAt",
+         "updatedAt" = now()`,
+      params,
+    );
   }
 
   // What a worker found out by making requests through its own tunnel. Filed under the worker's name (from its key, not from what it

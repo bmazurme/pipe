@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
 
+import { killProcessTree } from '@pipe/protocol/claudeCli';
+
 import { asUser, runAsVia } from './runAs.js';
 
 // Stopping job code that runs as another OS user (WORKER_RUN_AS).
@@ -52,25 +54,7 @@ export function signalJobTree(
         // fall through to the direct attempts
       }
     }
-
-    try {
-      process.kill(-child.pid, signal);
-
-      return;
-    } catch {
-      // no such group any more, or not ours to signal — fall back to the CLI itself
-    }
   }
 
-  try {
-    child.kill(signal);
-  } catch {
-    // already gone
-  }
-}
-
-// `child.kill` reports a refusal as an `error` EVENT (syscall 'kill'), not as a throw: the run must not be failed with it — the process is still there and
-// its own exit is what ends the run.
-export function isKillError(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException | undefined)?.syscall === 'kill';
+  killProcessTree(child, signal);
 }

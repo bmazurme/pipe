@@ -11,6 +11,7 @@ LOG="$T/calls.log"
 # ---- the stack file
 Y="$HERE/apps-pi.yml"
 [ "$(grep -c 'node.labels.bridge-primary == true' "$Y")" = 2 ]; check "stack: both services follow the primary board (the same label as bridge)" $?
+[ "$(grep -c 'condition: any' "$Y")" = 2 ] && ! grep -q 'condition: on-failure' "$Y"; check "stack: both services restart after ANY stop (a clean exit 0 on SIGTERM left demo down for nine days under on-failure)" $?
 grep -q 'apps-net:' "$Y" && grep -A1 'apps-net:' "$Y" | tail -1 | grep -q 'external: true'; check "stack: apps-net is external (deploy-apps.sh creates it, Caddy joins it)" $?
 [ "$(grep -c 'healthcheck:' "$Y")" = 2 ] && [ "$(grep -c 'failure_action: rollback' "$Y")" = 2 ] && [ "$(grep -c 'order: start-first' "$Y")" = 2 ]; check "stack: health checks, start-first updates and rollback on both" $?
 [ "$(grep -c 'memory:' "$Y")" = 2 ] && ! grep -qE 'privileged|network_mode: host|/var/run/docker.sock|cap_add' "$Y"; check "stack: memory limits, and none of privileged / host network / the docker socket" $?

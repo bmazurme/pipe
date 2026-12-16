@@ -1,4 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 
 import { SharedAsyncCache } from '../common/shared-async-cache';
 import { readZipball, type SnapshotFile } from '../common/zip';
@@ -7,6 +9,7 @@ import { RouterService } from '../router/router.service';
 import { StorageService } from '../storage/storage.service';
 import { WorkerService } from '../worker/worker.service';
 import { withoutDefinitionOfDone } from './definition-of-done';
+import { ImproveSettings } from './entities/improve-settings.entity';
 import { message, urgencyOf, withTransientRetry } from './improve-shared';
 import { launchIssueJob } from './issue-job';
 import {
@@ -55,7 +58,21 @@ export class ImproveHandoffService {
     private readonly storage: StorageService,
     private readonly workers: WorkerService,
     private readonly router: RouterService,
+    @Optional()
+    @InjectRepository(ImproveSettings)
+    private readonly settings?: Repository<ImproveSettings>,
   ) {}
+
+  // The account's check model (Improve settings), or null = none. Never throws: a settings read that fails must not stop a run.
+  private async reviewModelOf(userId: number): Promise<string | null> {
+    try {
+      return (await this.settings?.findOneBy({ userId }))?.reviewModel ?? null;
+    } catch (error) {
+      this.logger.warn(`Review model not read: ${message(error)}`);
+
+      return null;
+    }
+  }
 
   // Snapshot of a base-branch commit.
   snapshotAt(sha: string) {
@@ -173,6 +190,8 @@ export class ImproveHandoffService {
         model: chosen,
         contextId,
         urgency: urgencyOf(trigger),
+        // Only a run that changes the repository is checked: one that merely READS the task (an analysis) has no result worth a second opinion.
+        reviewModel: withBaseline ? await this.reviewModelOf(userId) : null,
       },
     );
 

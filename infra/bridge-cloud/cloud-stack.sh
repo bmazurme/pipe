@@ -46,7 +46,7 @@ white_ssh() { # shellcheck disable=SC2086
 
 cmd_deploy() {
   echo "== 1. files on the VM"
-  tar -C "$HERE" -c deploy-cloud.sh bridge-cloud.yml bridge-pg.sh 2>/dev/null | vm_retry_in "sudo install -d -m 755 $LIB && sudo tar -x -C $LIB 2>/dev/null; sudo chmod 755 $LIB/*.sh"
+  tar -C "$HERE" -c deploy-cloud.sh bridge-cloud.yml bridge-pg.sh 2>/dev/null | vm_retry_in "sudo install -d -m 755 $LIB && sudo tar -x --no-same-owner -C $LIB 2>/dev/null; sudo chmod 755 $LIB/*.sh"
 
   echo "== 1b. bridge-pg re-reads its pg_hba (the backend's Docker range is in it)"
   vm_retry "sudo $LIB/bridge-pg.sh init"

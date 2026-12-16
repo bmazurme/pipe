@@ -231,3 +231,50 @@ describe('BoardsAgentController restore drill', () => {
     expect(record).toHaveBeenCalledWith(7, dto);
   });
 });
+
+describe('BoardsAgentController alert', () => {
+  const make = (notify?: object) =>
+    new BoardsAgentController(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      notify as never,
+    );
+
+  it("relays a board's alert through bridge's own notifications, named after the board", async () => {
+    const send = jest.fn().mockResolvedValue(true);
+
+    await expect(
+      make({ send }).alert({ host: 'ubuntu-red', text: '  backup failed \n' }),
+    ).resolves.toEqual({ delivered: true });
+    expect(send).toHaveBeenCalledWith('📟 ubuntu-red: backup failed', {
+      urgent: false,
+    });
+  });
+
+  it('passes «urgent» on, and says when it was not delivered', async () => {
+    const send = jest.fn().mockResolvedValue(false);
+
+    await expect(
+      make({ send }).alert({
+        host: 'ubuntu-blue',
+        text: 'the leader does not answer',
+        urgent: true,
+      }),
+    ).resolves.toEqual({ delivered: false });
+    expect(send).toHaveBeenCalledWith(
+      '📟 ubuntu-blue: the leader does not answer',
+      { urgent: true },
+    );
+  });
+
+  it('answers «not delivered» when there are no notifications at all', async () => {
+    await expect(make().alert({ host: 'h', text: 'x' })).resolves.toEqual({
+      delivered: false,
+    });
+  });
+});

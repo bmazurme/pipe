@@ -793,3 +793,9 @@
     flex: 1 1 auto;
   }
 }
+
+/* The reviewer's own words: keep its line breaks. */
+.reviewSummary {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

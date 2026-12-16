@@ -11,7 +11,7 @@ LOG="$T/calls.log"; export LOG
 
 # ---- the stack file
 Y="$HERE/places-pi.yml"
-[ "$(grep -c 'node.labels.bridge-primary == true' "$Y")" = 3 ]; check "stack: all three services follow the primary board" $?
+[ "$(grep -c 'node.labels.places-data == true' "$Y")" = 3 ] && ! grep 'constraints:' "$Y" | grep -q 'bridge-primary'; check "stack: all three services are pinned to the board that holds the data (places-data), not to the moving primary" $?
 awk '/^  places-back:/{f=1} f' "$Y" | sed '/^networks:/q' | grep -q 'networks: \[internal, apps-net\]'; check "stack: only the API is on apps-net (Caddy reaches it); the database is on the internal network alone" $?
 awk '/^  places-db:/{f=1} /^  places-loki:/{f=0} f' "$Y" | grep -q 'networks: \[internal\]' && ! awk '/^  places-db:/{f=1} /^  places-loki:/{f=0} f' "$Y" | grep -q 'ports:'; check "stack: the database publishes no port" $?
 [ "$(grep -E 'published:' "$Y" | tr -d ' ')" = "published:3007" ]; check "stack: only 3007 is published (the LAN check port)" $?
@@ -60,7 +60,9 @@ DP up; [ "$?" = 1 ] && grep -q 'missing in .*PLACES_YANDEX_SECRET' "$T/err" && !
 printf 'r1\n' > "$T/s1"; STDIN="$T/s1" DP set PLACES_YANDEX_SECRET
 DP up; code=$?
 [ "$code" = 0 ] && grep -q "docker network create --driver overlay --attachable apps-net" "$LOG" && grep -q "docker stack deploy --compose-file $HERE/places-pi.yml --resolve-image never places" "$LOG"; check "up: creates the shared network and deploys" $?
-echo false > "$T/label"; DP up; [ "$?" = 1 ] && grep -q 'not the primary board' "$T/err" && ! grep -q 'stack deploy' "$LOG"; check "up: refuses on a board that is not the primary" $?
+echo false > "$T/label"; echo "red true" > "$T/failover"; DP up; [ "$?" = 1 ] && grep -q 'data of places lives on red' "$T/err" && ! grep -q 'stack deploy' "$LOG" && ! grep -q 'node update' "$LOG"; check "up: refuses on a board when another one holds the data (places-data)" $?
+echo false > "$T/label"; : > "$T/failover"; DP up; [ "$?" = 0 ] && grep -q 'docker node update --label-add places-data=true self' "$LOG" && grep -q 'stack deploy' "$LOG"; check "up: the first deploy ever labels this board places-data" $?
+echo true > "$T/label"; DP up; [ "$?" = 0 ] && ! grep -q 'node update' "$LOG" && grep -q 'stack deploy' "$LOG"; check "up: a board that already holds the data is not relabelled" $?
 echo true > "$T/label"; echo "red active" > "$T/failover"; DP up; [ "$?" = 1 ] && grep -q 'a failover to red is active' "$T/err" && ! grep -q 'stack deploy' "$LOG"; check "up: refuses while a failover to another board is active" $?
 : > "$T/failover"; rm -f "$T/have_image"; DP up; [ "$?" = 1 ] && grep -q 'is not on this board' "$T/err" && grep -q 'push-images.sh' "$T/err" && ! grep -q 'stack deploy' "$LOG"; check "up: refuses when the image is not on the board, and says how" $?
 : > "$T/have_image"; grep -v '^PLACES_JWT_SECRET=' "$ENVF" > "$T/e2"; cp "$T/e2" "$ENVF"; DP up; [ "$?" = 1 ] && grep -q 'missing in .*PLACES_JWT_SECRET' "$T/err" && ! grep -q 'stack deploy' "$LOG"; check "up: refuses when a required key is missing" $?

@@ -147,6 +147,7 @@ rm -f "$T/first_of_month"
 
 rm -f "$T/relay_up"; rm -f "$T/state/last-ok"; drill; code=$?
 [ "$code" = 1 ] && [ ! -e "$T/state/last-ok" ] && ! grep -q "docker run" "$LOG" && grep -q "the relay container pipe-yc-relay is not running" "$T/err" && grep -q "проверка не прошла" "$T/notified"; check "drill: relay not running → exit 1, no client started, last-ok NOT touched, the owner is told" $?
+grep -q 'ЧТО СДЕЛАТЬ' "$T/notified"; check "drill: …and the failure message says what to do" $?
 : > "$T/relay_up"
 
 echo 000 > "$T/codes/api.anthropic.com"; drill; code=$?
@@ -154,6 +155,7 @@ echo 000 > "$T/codes/api.anthropic.com"; drill; code=$?
 echo 404 > "$T/codes/api.anthropic.com"
 
 drill; [ $? = 0 ] && grep -q "снова проходит трафик" "$T/notified"; check "drill: the first success after a failure says it recovered" $?
+grep -q 'ЧТО СДЕЛАТЬ: ничего' "$T/notified"; check "drill: the recovery message says what to do too" $?
 
 : > "$T/client_fail"; rm -f "$T/state/last-ok"; drill; code=$?
 [ "$code" = 1 ] && grep -q "could not start the test client: boom" "$T/err" && grep -q "docker rm -f pipe-yc-relay-drill-" "$LOG" && [ ! -e "$T/state/last-ok" ]; check "drill: a client that cannot start fails the run and is still cleaned up" $?

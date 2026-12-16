@@ -829,3 +829,68 @@ describe("executeTool replace_in_file", () => {
     }
   });
 });
+
+describe("runOpenAiCompatible read-only (a reviewer)", () => {
+  let dir: string;
+  const realFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "readonly-run-"));
+    writeFileSync(join(dir, "a.ts"), "const a = 1;\n");
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const options = { baseUrl: "http://stub.invalid", apiKey: "k", model: "m" };
+
+  it("offers no write tools, and does not remind the model to apply a change", async () => {
+    const bodies: { tools: { function: { name: string } }[] }[] = [];
+
+    globalThis.fetch = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+
+      return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: '{"verdict":"ok"}' } }] }));
+    }) as typeof fetch;
+
+    const result = await runOpenAiCompatible(dir, "review", options, () => {}, undefined, 5000, undefined, undefined, { readOnly: true });
+
+    assert.equal(result.exitCode, 0);
+    assert.equal(bodies.length, 1, "one request: no «apply the change» reminder");
+    assert.deepEqual(bodies[0].tools.map((tool) => tool.function.name).sort(), ["list_files", "read_file"]);
+  });
+
+  it("refuses a write the model asks for anyway, and leaves the file alone", async () => {
+    const replies = [
+      { content: null, tool_calls: [{ id: "w", function: { name: "write_file", arguments: JSON.stringify({ path: "a.ts", content: "hacked" }) } }] },
+      { content: "done" },
+    ];
+    let calls = 0;
+
+    globalThis.fetch = (async () => new Response(JSON.stringify({ choices: [{ message: { role: "assistant", ...replies[Math.min(calls++, 1)] } }] }))) as typeof fetch;
+
+    const output: string[] = [];
+
+    await runOpenAiCompatible(dir, "review", options, (chunk) => output.push(chunk), undefined, 5000, undefined, undefined, { readOnly: true });
+
+    assert.equal(readFileSync(join(dir, "a.ts"), "utf8"), "const a = 1;\n");
+    assert.match(output.join(""), /read-only/);
+  });
+
+  it("a normal run still gets every tool and the reminder", async () => {
+    const bodies: { tools: unknown[] }[] = [];
+
+    globalThis.fetch = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+
+      return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "done" } }] }));
+    }) as typeof fetch;
+
+    await runOpenAiCompatible(dir, "task", options, () => {}, undefined, 5000);
+
+    assert.equal(bodies.length, 2, "reminded once");
+    assert.equal(bodies[0].tools.length, 4);
+  });
+});

@@ -21,6 +21,27 @@ py "assert len(c['outbounds'])==1 and 'tag' not in c['outbounds'][0] and 'routin
 py "assert c['inbounds']==[{'listen':'0.0.0.0','port':1080,'protocol':'http'}]; o=c['outbounds'][0]; assert o['settings']['vnext'][0]['address']=='203.0.113.1'; assert o['settings']['vnext'][0]['users'][0]['flow']=='xtls-rprx-vision'; assert o['streamSettings']['realitySettings']['publicKey']=='PUBKEY1'" 2>"$T/err"; check "one link: HTTP proxy on :1080, the link's own server and keys" $?
 [ "$(stat -c %a "$T/out.json" 2>/dev/null || stat -f %Lp "$T/out.json")" = 600 ]; check "the config is mode 600 (it holds the keys)" $?
 
+# ---- a cold standby («@standby» lines): the same shape as the worker's tunnel
+{ mk 1; mk 2; echo "@standby $(mk 7)"; echo "@standby $(mk 8)"; } > "$T/cold.txt"
+run "$T/cold.txt"; code=$?
+[ "$code" = 0 ] && grep -q "2 primary" "$T/stdout" && grep -q "cold standby 2" "$T/stdout"; check "standby: written, says how many primary and how many standby" $?
+py "
+tags=[o.get('tag') for o in c['outbounds']]
+assert tags==['node-1','node-2','standby-1','standby-2','to-standby'], tags
+assert c['outbounds'][-1]=={'tag':'to-standby','protocol':'loopback','settings':{'inboundTag':'standby-in'}}
+b={x['tag']:x for x in c['routing']['balancers']}
+assert b['pool']['fallbackTag']=='to-standby' and b['pool']['selector']==['node-']
+assert b['standby']['selector']==['standby-'] and b['standby']['strategy']=={'type':'random'}
+assert c['observatory']['subjectSelector']==['node-'], 'the standby is never probed (that would make it warm)'
+assert c['observatory']['probeInterval']=='30s'
+r=c['routing']['rules']
+assert {'type':'field','inboundTag':['standby-in'],'balancerTag':'standby'} in r and {'type':'field','inboundTag':['in'],'balancerTag':'pool'} in r
+assert c['inbounds'][0]['tag']=='in' and c['inbounds'][0]['port']==1080
+" 2>"$T/err"; check "standby: primary balanced (leastPing) and probed, the standby cold behind a loopback fallback — never probed, never routed to while a primary lives" $?
+{ mk 1; echo "@standby $(mk 7)"; } > "$T/cold1.txt"; run "$T/cold1.txt"; py "assert [o['tag'] for o in c['outbounds']]==['node-1','standby-1','to-standby'] and c['routing']['balancers'][0]['fallbackTag']=='to-standby'" 2>"$T/err"; check "standby: ONE primary link with a standby is still a balanced pool with the fallback (not the plain config)" $?
+{ mk 1; echo "@standby vless://u@h:1?security=tls&pbk=k&sni=s"; } > "$T/coldbad.txt"; rm -f "$T/out.json"; run "$T/coldbad.txt"; [ "$?" != 0 ] && [ ! -f "$T/out.json" ]; check "standby: a standby link that is not Reality is refused like any other" $?
+{ mk 1; mk 2; } > "$T/nocold.txt"; run "$T/nocold.txt"; py "assert 'to-standby' not in [o.get('tag') for o in c['outbounds']]" 2>"$T/err"; check "standby: no @standby lines → the pool as before" $?
+
 # ---- a pool
 { mk 1; echo; echo "# a note"; mk 2; echo "  $(mk 3)  "; } > "$T/pool.txt"
 run "$T/pool.txt"; code=$?

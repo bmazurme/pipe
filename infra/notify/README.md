@@ -6,6 +6,11 @@ text to your Telegram chat, and `install.sh` points those scripts at it.
 - **Through the VPN.** Telegram is blocked from here. The message goes out through a throwaway `curlimages/curl` container that joins
   the shared overlay network `telegram-proxy-net` (the backend and `vpn-client` live there) and uses `http://vpn-client:1080` — the
   same path the bridge backend uses for its own notifications.
+- **Two ways out (a pool).** When the VPN proxy does not carry the message, it goes **through bridge**: `POST /api/v1/boards/agent/alert`
+  with the board agent's boards-only key from `/etc/pipe-boardagent.env` (`BRIDGE_API_URL`, `BRIDGE_API_KEY`; the key travels as curl config
+  on stdin). Bridge has its own way to Telegram, its quiet hours, deduplication and outbox, and marks the message `📟 <board>:`. Either way
+  alone is enough. Found the hard way: on 2026-12-10 the home `vpn-client` still pointed at an abandoned VPN server and red had queued 646
+  messages (1352 failed sends in 3 days) that nobody saw. A board without the agent's settings file has only the direct way.
 - **Secrets.** `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` in `/etc/pipe-notify.env` (root, mode 600; on white 640 `root:pi`, because the auto-deploy
   runs as `pi` — which already holds the same token in `~/.pipe/bridge.env`), copied from `~/.pipe/bridge.env` on
   white and by an ssh pipe to red — never printed. The token reaches the container as an environment variable, not on a command line,

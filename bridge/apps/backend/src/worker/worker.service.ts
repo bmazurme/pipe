@@ -35,6 +35,7 @@ import {
 } from '../storage/entities/stored-file.entity';
 import { isWorkerCapability } from './capabilities';
 import { MAX_JOB_LOG_CHARS, jobLogTruncationMarker } from './worker.limits';
+import { CodexCredentialsService } from './codex-credentials.service';
 import { ClaudeCredentialsService } from './claude-credentials.service';
 import {
   clock,
@@ -44,12 +45,14 @@ import {
   type Urgency,
 } from './limit-planner';
 import { CreateJobDto } from './dto/create-job.dto';
+import { reviewRoundsOf, whyReviewerUnusable } from './review-model';
 import { UpdateJobStatusDto } from './dto/update-job-status.dto';
 import {
   CLAUDE_JOB_MODELS,
   Job,
   JobModel,
   JobStatus,
+  ReviewState,
 } from './entities/job.entity';
 import { FailureSummary, groupFailures } from './failure-summary';
 import {
@@ -102,6 +105,9 @@ export type JobStatusRow = Pick<
 export const AUTH_FAILURE_PATTERN =
   /Failed to authenticate|\b401\b|\b403\b.*Request not allowed|has disabled Claude subscription access/i;
 
+// The reviewer's words kept on the job (Job.reviewSummary).
+export const MAX_REVIEW_SUMMARY_CHARS = 4000;
+
 // R10: how many times one parcel may be put back after a plan limit (each round waits for a reset, so this is days, not a loop).
 export const MAX_LIMIT_ROUNDS = 3;
 
@@ -114,6 +120,9 @@ function laterOf(a: Date | null, b: Date | undefined): Date | null {
 
 export const DEFAULT_JOBS_PAGE = 200;
 export const MAX_JOBS_PAGE = 500;
+
+// A managed worker asking again within this window of its claim gets the same job back (see claim()).
+const REDELIVER_CLAIMED_WITHIN_MS = 2 * 60 * 1000;
 
 @Injectable()
 export class WorkerService implements OnModuleInit {
@@ -133,6 +142,7 @@ export class WorkerService implements OnModuleInit {
     private readonly contextUsage: ContextUsageRegistry,
     private readonly finishNotifier: JobFinishNotifier,
     @Optional() private readonly appLogs?: AppLogService,
+    @Optional() private readonly codexCredentials?: CodexCredentialsService,
   ) {
     this.jobSweep.onJobsLost = async (jobs) => {
       for (const job of jobs) {
@@ -318,6 +328,17 @@ export class WorkerService implements OnModuleInit {
       }
     }
 
+    // A Codex job runs only on one of the account's ChatGPT sign-ins: without any it would wait in the queue forever.
+    if (
+      dto.model === JobModel.Codex &&
+      this.codexCredentials &&
+      !(await this.codexCredentials.hasUsable(userId))
+    ) {
+      throw new BadRequestException(
+        'Нет рабочего входа Codex: загрузите auth.json (codex login → Sign in with ChatGPT) на странице Worker',
+      );
+    }
+
     // Any other server is chosen only by its key, so there is no "the account's first" to fall back on.
     if (
       dto.model === JobModel.Custom &&
@@ -372,6 +393,42 @@ export class WorkerService implements OnModuleInit {
       }
     }
 
+    // The second model that will check the result (worker/src/review.ts): it must be able to run, and be another model than the one doing the task.
+    if (dto.reviewModel !== undefined) {
+      const why = whyReviewerUnusable(
+        { model: dto.model, providerCredentialId: dto.providerCredentialId },
+        {
+          model: dto.reviewModel,
+          providerCredentialId: dto.reviewProviderCredentialId,
+        },
+      );
+
+      if (why !== null) {
+        throw new BadRequestException(why);
+      }
+
+      if (
+        dto.reviewProviderCredentialId !== undefined &&
+        (!isProviderModel(dto.reviewModel) ||
+          !(await this.providerCredentialsService.existsFor(
+            dto.reviewProviderCredentialId,
+            userId,
+            dto.reviewModel,
+          )))
+      ) {
+        throw new BadRequestException(
+          'Provider credential not found for the review model',
+        );
+      }
+    } else if (
+      dto.reviewProviderCredentialId !== undefined ||
+      dto.reviewMaxRounds !== undefined
+    ) {
+      throw new BadRequestException(
+        'reviewProviderCredentialId and reviewMaxRounds need a reviewModel',
+      );
+    }
+
     // Nothing is attached unless the owner chose a context; a chosen one is copied onto
     // the job (see Job.contextText) rather than referenced.
     const context =
@@ -411,6 +468,12 @@ export class WorkerService implements OnModuleInit {
       requiredCapability: dto.requiredCapability ?? null,
       timeoutSec: dto.timeoutSec ?? null,
       notifyOnFinish: dto.notifyOnFinish === true,
+      reviewModel: dto.reviewModel ?? null,
+      reviewProviderCredentialId: dto.reviewProviderCredentialId ?? null,
+      reviewMaxRounds:
+        dto.reviewModel !== undefined
+          ? reviewRoundsOf(dto.reviewMaxRounds)
+          : null,
       resultPublicKey: dto.resultPublicKey ?? null,
       notBefore,
       deferrable: urgency === 'deferrable',
@@ -647,6 +710,18 @@ export class WorkerService implements OnModuleInit {
             ? { timeoutSec: job.timeoutSec }
             : {}),
         ...(job.notifyOnFinish ? { notifyOnFinish: true } : {}),
+        // The check by a second model stays with the task when it is run again — unless the retry moved to the reviewer's own model.
+        ...(job.reviewModel !== null && job.reviewModel !== model
+          ? {
+              reviewModel: job.reviewModel,
+              ...(job.reviewProviderCredentialId !== null
+                ? { reviewProviderCredentialId: job.reviewProviderCredentialId }
+                : {}),
+              ...(job.reviewMaxRounds !== null
+                ? { reviewMaxRounds: job.reviewMaxRounds }
+                : {}),
+            }
+          : {}),
         ...(job.resultPublicKey
           ? { resultPublicKey: job.resultPublicKey }
           : {}),
@@ -1135,6 +1210,25 @@ export class WorkerService implements OnModuleInit {
       name = worker.name;
       await touchWorker(this.workerRepository, worker.id, worker.lastSeenAt);
 
+      // A job claimed moments ago and never started is most likely one whose claim response the worker lost
+      // (a slow answer past its timeout): hand it back instead of sweeping it as lost. A worker sets `running`
+      // itself as soon as it starts, so a restarted worker's `running` job is still swept below.
+      if (worker.enabled) {
+        const justClaimed = await this.jobRepository.findOne({
+          where: {
+            userId,
+            workerId: worker.id,
+            status: JobStatus.Claimed,
+            claimedAt: MoreThan(
+              new Date(Date.now() - REDELIVER_CLAIMED_WITHIN_MS),
+            ),
+          },
+          order: { claimedAt: 'DESC' },
+        });
+
+        if (justClaimed) return justClaimed;
+      }
+
       // It is asking for work, so it is idle: whatever it still "holds" is lost (the process was restarted).
       // Immediately — unlike a legacy name, a key belongs to exactly one process.
       await this.jobSweep.sweepManagedWorker(userId, worker.id);
@@ -1182,6 +1276,19 @@ export class WorkerService implements OnModuleInit {
     if (claimedId === undefined) return null;
 
     return this.jobRepository.findOneBy({ id: claimedId });
+  }
+
+  /** A job claimed a moment ago that cannot run now after all (a Codex job whose sign-in another claim took): back to the queue as it was. */
+  async returnToQueue(id: number, userId: number): Promise<void> {
+    await this.jobRepository.update(
+      { id, userId, status: JobStatus.Claimed },
+      {
+        status: JobStatus.Queued,
+        claimedAt: null,
+        workerName: null,
+        workerId: null,
+      },
+    );
   }
 
   // A worker added in the UI may only touch the jobs it holds (a personal API key keeps its account-wide reach).
@@ -1436,6 +1543,30 @@ export class WorkerService implements OnModuleInit {
   // What a run that hit its time limit had already produced. Stored unaddressed (no taskKey/direction) so
   // sync's pull-issue and reports' Subscription never take it for a real result; the status stays as it
   // is and the source parcel is kept, so the owner can still retry the job.
+  // What the worker says the check of this job ended with (worker/src/review.ts). Written once, by the worker that holds the job; a text from a
+  // model, so capped. Never changes the job's status: the check is a note on the result, not a gate bridge enforces.
+  async setReview(
+    id: number,
+    userId: number,
+    workerId: number | undefined,
+    review: { state: ReviewState; rounds: number; summary: string },
+  ): Promise<void> {
+    const job = await this.findHeld(id, userId, workerId);
+
+    if (job.reviewModel === null) {
+      throw new ConflictException('This job was not set up for a check');
+    }
+
+    await this.jobRepository.update(
+      { id, userId },
+      {
+        reviewState: review.state,
+        reviewRounds: review.rounds,
+        reviewSummary: review.summary.slice(0, MAX_REVIEW_SUMMARY_CHARS),
+      },
+    );
+  }
+
   async setPartialResult(
     id: number,
     userId: number,

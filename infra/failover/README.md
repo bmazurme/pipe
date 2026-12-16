@@ -1,5 +1,7 @@
 # infra/failover — white is gone: red takes over the whole stack
 
+> The step-by-step manual runbook — building everything from scratch, every outage scenario with commands and checks, and the lessons of the 2026-12-11 drill — is [`docs/runbook-recovery.md`](../../docs/runbook-recovery.md); `infra/recovery/verify.sh` is its one-command, read-only state check.
+
 `infra/standby` keeps a hot copy of the database on red. This is the rest: the application, the files, the secrets, the roles.
 It is a **runbook with scripts you start by hand** — deliberately not automatic (you asked for a manual confirmation, and a
 promoted replica next to a living primary is worse than an outage).
@@ -127,6 +129,25 @@ For a VM that is **alive and leading** (the state `switch-to-vm.sh` leaves); a d
 
 **Afterwards:** the VM's database is a copy as of the switch — run `infra/bridge-cloud/refresh-vm-db.sh` before the next `switch-to-vm.sh`; drop white's kept previous database after the week. Tests: `test-switch-pi.sh` (71 checks, fake ssh) and `test-way-back-pg.sh` (the data path on two real Postgres containers: dump → staged load → swap → counts → term; skipped without docker).
 
+## Returning the VM as leader after the home took over (`return-to-vm.sh`)
+```bash
+infra/failover/return-to-vm.sh check                             # every precondition and the plan; changes nothing
+infra/failover/return-to-vm.sh switch [--accept-no-leader-backup]   # asks you to type RETURN-TO-VM
+infra/failover/return-to-vm.sh abort                             # undo a half-done switch while the record still names the home
+```
+The state this starts from is what `promote-pi.sh` leaves, plus `failback-vm.sh`: the home leads **from red** (the promoted `bridgevm_standby`, epoch N / site pi, the stack on red, `bridge-primary` + `failover=active` on red's node), and the VM's `bridge-pg` is a **streaming replica** of it with its backend at 0. `switch-to-vm.sh` does not fit here — it starts from «white leads, the VM is a fenced standby with its own term 0/vm» (its `check` refuses with «the VM's database has its own term …»). So there is no dump and no staged copy: the replica is **promoted** once it has everything. Same order as the other switches — the old leader stops before the new one may write, no traffic moves until the new leader has been seen working on its own address, DNS last:
+0. the helper scripts go to the VM and it **pulls the home's exact images** (the data carries their migrations — the VM's own image may be older);
+1. red's node gets `leader-site=vm` (deploy.sh/autodeploy then refuse to start a stack there; blue's primary-watch reads the label from the node that holds `bridge-primary`, i.e. red), **then** the home's backend is scaled to 0 — the window starts;
+2. the replica must have replayed everything (lag 0) and **every table must hold the same number of rows** on red and the VM; uploads (`uploads-sync.sh to-vm`) and the landing (`landing-sync.sh to-vm`, warning only) follow;
+3. the home's keys → `deploy-cloud.sh load-secrets` (through the workstation, never printed), `TELEGRAM_POLLING=true`; **then** `bridge-pg.sh promote` (pg_promote; the role `bridge` gets this stack's password back — the data carries the home's; the replication role and slot `standby_red_vm`), the VM's term `N+1 / vm`, and the stack with the home's images (`deploy-cloud.sh up --as-leader`, which accepts only a term «epoch ≥ 1, site vm»); health 200 / leader 200 on its own port;
+4. from the workstation, over the real certificate, `--resolve`d to the VM's address, API and frontend answer 200 — before DNS;
+5. DNS on white: `flip.sh vm --epoch N+1 --apply` — **the point of return is before this step**;
+6. the home becomes the VM's replica again: red's promoted database is stopped, its volume is **copied aside** (`vmstandby_pgdata_home_<time>`, kept) and rebuilt as a standby of the VM (`cloud-pg.sh replica`) — what `promote-pi.sh` expects to find; the backup chain follows the VM.
+
+**A failure before step 5 undoes itself:** the VM's backend stops first, then the label comes off red and its backend returns. If it failed after the VM's replica was promoted, the VM's database is a primary now, no longer a replica — run `failback-vm.sh` again (it keeps the old database aside). After the record is written there is no automatic way back (`promote-pi.sh`). Red's old database is stopped **before** the rebuild on purpose: a stale primary left running on red is what `promote-pi.sh` would «continue» with; with the service gone it refuses until the replica streams again.
+
+**What you do first (ЧТО СДЕЛАТЬ):** 1) `infra/failover/failback-vm.sh` and type FAILBACK-VM — the VM becomes the home's replica; 2) `return-to-vm.sh check` until it says «every precondition holds»; 3) `return-to-vm.sh switch` and type RETURN-TO-VM; 4) afterwards open the site, send `/status` to the bot, and drop the kept volume `vmstandby_pgdata_home_*` on red after a week. Tests: `test-return.sh` (77 checks, fake ssh/curl) and, for the two helpers it needs, `infra/bridge-cloud/test.sh` (`bridge-pg.sh promote`, `deploy-cloud.sh up --as-leader`). **Never run for real** — `check` against the live hosts is the first step.
+
 ## Rehearsal checklist (needs a window of about an hour; white switched off)
 
 Before (white up, evening or weekend, nobody mid-task):
@@ -169,7 +190,7 @@ AGE_IDENTITY=~/Documents/pipe-backup-key.txt infra/failover/promote-pi.sh --dry-
 AGE_IDENTITY=~/Documents/pipe-backup-key.txt infra/failover/promote-pi.sh             # asks you to type PROMOTE-PI
 infra/failover/failback-vm.sh --dry-run ; infra/failover/failback-vm.sh               # asks you to type FAILBACK-VM
 ```
-**`promote-pi.sh`** (from your workstation, with the age key — stage A of the plan: nothing automatic):
+**`promote-pi.sh`** (from your workstation, with the age key — stage A of the plan; stage B below runs the same script from blue):
 1. **Refuses while the VM answers on EITHER of two independent paths**: the public name (`X-Pipe-Site: vm` on the leader endpoint), and the private one (a WireGuard handshake in the last `WG_STALE_SECONDS`, or ssh). `I_KNOW_VM_IS_ALIVE=yes` is the only way past, for a planned switch you prepared by switching the VM's stack off.
 2. **Refuses when the replica of the VM's database is older than 15 minutes** (the plan's RPO) unless `ACCEPT_RPO_LOSS=yes`; shows how old it is and the WAL receiver's state.
 3. The new term is **the highest epoch seen anywhere + 1** (the replica's own `site_leader` and the leader record at both name servers).
@@ -177,9 +198,15 @@ infra/failover/failback-vm.sh --dry-run ; infra/failover/failback-vm.sh         
    put the uploaded files in the volume (white's copy if it is empty, then the VM's copy merged in, add-only), move the primary role to red (`bridge-primary`, `failover=active`), deploy the stack against the promoted service, join it to `bridge_internal`, and require **`/health/leader` 200** — not only a healthy database → **DNS last**: `flip.sh pi --epoch N+1 --apply` on white (the leader record first, then the addresses, waiting for both name servers) → a Telegram message.
 5. Anything that fails stops there and says where: a backend that still answers 503 is a failure, not a success.
 
+`promote-pi-red.sh` also takes the node label `leader-site=vm` off (set by `switch-to-vm.sh` on white's node): without it `deploy.sh` refuses to start the home stack next to a «leader» it still believes in — found in the 2026-12-11 drill, where the label had to be removed by hand.
+
+**Stage B** (no workstation): `infra/monitor/promote-offer.sh` on blue offers this switch in Telegram when the VM is gone and runs it after your `PROMOTE-PI` (in Telegram or as a GitHub comment) — see `infra/monitor/README.md`, «Stage B». For that `promote-pi.sh` has two settings: `SECRETS_FROM=white` (white's own `~/.pipe/bridge.env` is piped to red instead of red's encrypted copy being decrypted with your key — no age key, and red needs no `.age` file) and `PROMOTE_CONFIRMED=PROMOTE-PI` (the word was given beforehand; `PROMOTE_CONFIRMED_BY` says where). Everything else — every check, the order, DNS last — is the same. A host with no login to the VM (blue) still asks the VM's ssh server for its host key (`ssh-keyscan`): an sshd that answers is a living VM and the switch is refused.
+
 **`failback-vm.sh`** (the VM is back): it never starts the VM's stack and **never deletes the VM's old database** (the container is stopped and renamed, the volume stays: it holds what the VM wrote after the home's last message). It checks that the home really leads (red out of recovery, the term says `pi`, the leader record names `pi` with that epoch), the VM answers and runs **no** bridge backend, takes a lock
-(one switch at a time), lets the replication role stream from the VM's tunnel address only, creates the slot `standby_vm`, publishes the promoted database **only on the tunnel address** (`10.77.0.2:5435`, a small forwarder, no restart of the leader's database), and has the VM take a base backup into a **new** volume and start `bridge-pg` as a **standby** (`bridge-pg.sh standby-from`). The home keeps leading.
+(one switch at a time), creates the slot `standby_vm`, publishes the promoted database **only on the tunnel address** (`10.77.0.2:5435`, a small forwarder, no restart of the leader's database), and has the VM take a base backup into a **new** volume and start `bridge-pg` as a **standby** (`bridge-pg.sh standby-from`). The home keeps leading.
 **Not written yet:** the way back to the VM as the **leader** — a planned switch, the reverse of Stage 8 (deliberately a separate typed step), to be written with Stage 8 and rehearsed in a game day.
 
-**Known gaps** (to close before Stage 8): the home stack and the VM must use the same secrets (the VM gets them at Stage 8 — until then the placeholder encryption key there decrypts nothing); the files — D8's check is done (both drivers use the same key, so a copy is a copy: `infra/bridge-cloud/README.md` → «The uploaded files»), and `promote-pi-red.sh` now merges red's copy of the VM's volume into the home volume — or, white being on S3, into the bucket — before it starts the stack; what the VM took after its last daily copy (≤ 1 day) is lost, and the line says how old the copy is; the plan's third independent observer and the Telegram confirmation of stage B are not built.
+*2026-12-11, first live run:* the base backup was refused with «no pg_hba.conf entry for replication connection from host 10.0.2.116» — the connection reaches Postgres **through the forwarder**, so Postgres sees the forwarder's address on `bridge_internal`, not the VM's tunnel address. The script now lets the replication role in from `bridge_internal`'s subnet (a marked line, replaced on every run, reloaded without restart) — the subnet and not the forwarder's own address, so the stream survives the forwarder being recreated (it got `.116`, then `.122`); the role still needs its password, and the forwarder is still published on the tunnel address only.
+
+**Known gaps** (to close before Stage 8): the home stack and the VM must use the same secrets (the VM gets them at Stage 8 — until then the placeholder encryption key there decrypts nothing); the files — D8's check is done (both drivers use the same key, so a copy is a copy: `infra/bridge-cloud/README.md` → «The uploaded files»), and `promote-pi-red.sh` now merges red's copy of the VM's volume into the home volume — or, white being on S3, into the bucket — before it starts the stack; what the VM took after its last daily copy (≤ 1 day) is lost, and the line says how old the copy is; the plan's third independent observer is not built (stage B confirms with a human instead — `infra/monitor/README.md`).
 

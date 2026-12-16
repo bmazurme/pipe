@@ -209,3 +209,90 @@ describe('processChatTurn with a hanging claude CLI', () => {
     }
   });
 });
+
+describe('processChatTurn on Codex', () => {
+  it('fails a Codex turn that came without a sign-in, and has nothing to release', async () => {
+    const workDir = mkdtempSync(path.join(tmpdir(), 'pipe-worker-chat-codex-'));
+    const failed: [number, string][] = [];
+    const client = {
+      fail: async (messageId: number, message: string) => void failed.push([messageId, message]),
+      releaseCodex: async () => assert.fail('nothing to release'),
+    } as unknown as ChatBridgeClient;
+
+    await processChatTurn(client, { messageId: 4, chatId: 1, model: 'codex', history: [{ role: 'user', content: 'hi' }] }, fakeConfig(workDir));
+
+    assert.equal(failed.length, 1);
+    assert.match(failed[0][1], /Нет входа Codex/);
+    rmSync(workDir, { recursive: true, force: true });
+  });
+
+  it('hands the sign-in back once when the turn fails before Codex ran (the CLI is not installed here)', async () => {
+    const workDir = mkdtempSync(path.join(tmpdir(), 'pipe-worker-chat-codex2-'));
+    const released: unknown[][] = [];
+    const failed: [number, string][] = [];
+    const originalPath = process.env.PATH;
+    process.env.PATH = '/nonexistent';
+    try {
+      const client = {
+        fail: async (messageId: number, message: string) => void failed.push([messageId, message]),
+        releaseCodex: async (...args: unknown[]) => void released.push(args),
+        reportProgress: async () => {},
+      } as unknown as ChatBridgeClient;
+      const lease = { credentialId: 2, leaseToken: 't', authJson: '{"tokens":{"access_token":"a","refresh_token":"r"}}' };
+
+      await processChatTurn(client, { messageId: 5, chatId: 1, model: 'codex', codex: lease, history: [{ role: 'user', content: 'hi' }] }, fakeConfig(workDir));
+
+      assert.equal(released.length, 1);
+      assert.equal(failed.length, 1);
+      assert.match(failed[0][1], /codex/);
+    } finally {
+      process.env.PATH = originalPath;
+      rmSync(workDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('processChatTurn pinned to the fusion capability', () => {
+  it('refuses a non-Claude model up front, without touching Fusion or the model at all', async () => {
+    const workDir = mkdtempSync(path.join(tmpdir(), 'pipe-worker-chat-fusion-'));
+    const failed: [number, string][] = [];
+    const client = {
+      fail: async (messageId: number, message: string) => void failed.push([messageId, message]),
+    } as unknown as ChatBridgeClient;
+
+    await processChatTurn(
+      client,
+      { messageId: 6, chatId: 1, model: 'gpt', requiredCapability: 'fusion', history: [{ role: 'user', content: 'hi' }] },
+      fakeConfig(workDir),
+    );
+
+    assert.equal(failed.length, 1);
+    assert.match(failed[0][1], /Fusion 360.*Claude/);
+    rmSync(workDir, { recursive: true, force: true });
+  });
+
+  it('goes through the Fusion path (not an ordinary Claude turn) for a Claude model: fails with a Fusion-specific reason when the add-in is not configured here', async () => {
+    const workDir = mkdtempSync(path.join(tmpdir(), 'pipe-worker-chat-fusion2-'));
+    const failed: [number, string][] = [];
+    const client = {
+      fail: async (messageId: number, message: string) => void failed.push([messageId, message]),
+    } as unknown as ChatBridgeClient;
+    const originalFusionConfig = process.env.PIPE_FUSION_CONFIG;
+    process.env.PIPE_FUSION_CONFIG = path.join(workDir, 'no-such-file.json');
+
+    try {
+      await processChatTurn(
+        client,
+        { messageId: 7, chatId: 1, model: 'sonnet', requiredCapability: 'fusion', history: [{ role: 'user', content: 'hi' }] },
+        fakeConfig(workDir),
+      );
+
+      assert.equal(failed.length, 1);
+      assert.match(failed[0][1], /pipe add-in/);
+    } finally {
+      if (originalFusionConfig === undefined) delete process.env.PIPE_FUSION_CONFIG;
+      else process.env.PIPE_FUSION_CONFIG = originalFusionConfig;
+      rmSync(workDir, { recursive: true, force: true });
+    }
+  });
+});

@@ -1,5 +1,6 @@
-import { IsEnum, IsInt, IsOptional } from 'class-validator';
+import { IsEnum, IsIn, IsInt, IsOptional } from 'class-validator';
 
+import { WORKER_CAPABILITIES } from '../../worker/capabilities';
 import { ChatModel } from '../entities/chat.entity';
 
 export class CreateChatDto {
@@ -15,4 +16,9 @@ export class CreateChatDto {
   @IsOptional()
   @IsInt()
   contextId?: number;
+
+  // A worker capability this chat needs (today only 'fusion': a live conversation through Fusion 360's MCP tools).
+  @IsOptional()
+  @IsIn(WORKER_CAPABILITIES)
+  requiredCapability?: string;
 }

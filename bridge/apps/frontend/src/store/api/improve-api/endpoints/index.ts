@@ -25,6 +25,8 @@ export type ImproveRunStatus =
 
 export interface ImproveSettings {
   autoStartModel: string | null;
+  /** A second model that checks the result of every run that changes the repository; null = no check. */
+  reviewModel: string | null;
   /** Fix a red CI on the PRs Improve opened (a worker on the PR's branch, twice at most). */
   autoRepairCi: boolean;
   /** Close an Improve PR that conflicts with the base and do its issue again on the current base (once per issue). */

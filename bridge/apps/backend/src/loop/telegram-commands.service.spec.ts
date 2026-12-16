@@ -1,3 +1,7 @@
+import {
+  TelegramCallbackRegistry,
+  TelegramCommandRegistry,
+} from './telegram-callbacks';
 import { TelegramCommandsService } from './telegram-commands.service';
 
 function setup() {
@@ -458,5 +462,135 @@ describe('TelegramCommandsService with the second factor on', () => {
     await service.handle(cb(`rr:go:${asked()}`));
 
     expect(router.requestFromTelegram).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('TelegramCommandsService commands of other modules', () => {
+  function withRegistry() {
+    const registry = new TelegramCommandRegistry();
+    const loop = { statusText: jest.fn().mockResolvedValue('STATUS') };
+    const telegram = {
+      chatId: () => '42',
+      send: jest.fn().mockResolvedValue(true),
+      answerCallback: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = new TelegramCommandsService(
+      loop as never,
+      telegram as never,
+      {} as never,
+      {} as never,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      registry,
+    );
+
+    return { service, telegram, registry };
+  }
+
+  it('hands a registered command, with its arguments, to its module and sends the answer', async () => {
+    const { service, telegram, registry } = withRegistry();
+
+    registry.register('/habr_stop', async (args) => `stopped ${args}`);
+    await service.handle(msg('/habr_stop@ntlstl_bot  Крипто*  слово'));
+
+    expect(telegram.send).toHaveBeenCalledWith('stopped Крипто* слово');
+  });
+
+  it('stays silent for a command nobody owns, and does not answer a stranger', async () => {
+    const { service, telegram, registry } = withRegistry();
+
+    registry.register('/habr', async () => 'HABR');
+    await service.handle(msg('/nothing'));
+    await service.handle(msg('/habr', 7));
+
+    expect(telegram.send).not.toHaveBeenCalled();
+  });
+
+  it('lists the registered commands under /help', async () => {
+    const { service, telegram, registry } = withRegistry();
+
+    registry.register('/habr', async () => '');
+    registry.register('/habr_now', async () => '');
+    await service.handle(msg('/help'));
+
+    expect(telegram.send).toHaveBeenCalledWith(
+      expect.stringContaining('Ещё: /habr /habr_now'),
+    );
+  });
+});
+
+describe('TelegramCommandsService: the Habr digest buttons', () => {
+  function withHabr() {
+    const telegram = {
+      chatId: () => '42',
+      send: jest.fn().mockResolvedValue(true),
+      answerCallback: jest.fn().mockResolvedValue(undefined),
+    };
+    const callbacks = new TelegramCallbackRegistry();
+    const habr = jest.fn(async (rest: string) => `учёл ${rest}`);
+
+    callbacks.register('habr', habr);
+    callbacks.register('plan', async () => 'PLAN');
+
+    const service = new TelegramCommandsService(
+      {} as never,
+      telegram as never,
+      { merge: jest.fn() } as never,
+      {} as never,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      callbacks,
+    );
+
+    return { service, telegram, habr };
+  }
+  const press = (data: string, chat: number, from?: number) => ({
+    callback_query: {
+      id: 'q1',
+      data,
+      from: from === undefined ? undefined : { id: from },
+      message: { chat: { id: chat } },
+    },
+  });
+
+  it('takes a vote from the digest group when the owner pressed it, and answers with a toast, not a message', async () => {
+    const { service, telegram, habr } = withHabr();
+
+    await service.handle(press('habr:up:123456', -100500, 42));
+
+    expect(habr).toHaveBeenCalledWith('up:123456');
+    expect(telegram.answerCallback).toHaveBeenCalledWith(
+      'q1',
+      'учёл up:123456',
+    );
+    expect(telegram.send).not.toHaveBeenCalled();
+  });
+
+  it('takes it from the owner chat too, still as a toast', async () => {
+    const { service, telegram, habr } = withHabr();
+
+    await service.handle(press('habr:down:7777', 42));
+
+    expect(habr).toHaveBeenCalledWith('down:7777');
+    expect(telegram.send).not.toHaveBeenCalled();
+  });
+
+  it('ignores a vote from someone else in the group, and every other button from outside the owner chat', async () => {
+    const { service, telegram, habr } = withHabr();
+
+    await service.handle(press('habr:up:123456', -100500, 99));
+    await service.handle(press('habr:up:123456', -100500));
+    await service.handle(press('plan:ok:1', -100500, 42));
+
+    expect(habr).not.toHaveBeenCalled();
+    expect(telegram.answerCallback).not.toHaveBeenCalled();
+    expect(telegram.send).not.toHaveBeenCalled();
   });
 });

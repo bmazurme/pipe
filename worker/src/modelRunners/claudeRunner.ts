@@ -1,9 +1,11 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 
+import { buildAllowedEnv, DEFAULT_KILL_GRACE_MS, SpawnDeadlineError, spawnWithDeadline } from '@pipe/protocol/claudeCli';
+
 import { CancelledError } from '../cancelled.js';
-import { isKillError, signalJobTree } from '../jobSignal.js';
+import { signalJobTree } from '../jobSignal.js';
 import { applyRunnerIdentity, asUser } from '../runAs.js';
 import { ClaudeStreamParser, type ClaudeReport, type StreamDelta } from './claudeUsage.js';
 
@@ -26,7 +28,6 @@ export class ClaudeRunError extends Error {
 }
 
 const MAX_OUTPUT_CHARS = 1024 * 1024;
-const DEFAULT_KILL_GRACE_MS = 5000;
 
 // Variables worker's own secrets live in — never handed to the CLI, which runs
 // an unrestricted shell against untrusted task content.
@@ -40,11 +41,7 @@ export function buildClaudeEnv(
   proxyUrl?: string,
   claudeToken?: string | null,
 ): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(base)) {
-    if (value === undefined || DENIED_ENV.test(key) || !ALLOWED_ENV.test(key)) continue;
-    env[key] = value;
-  }
+  const env = buildAllowedEnv(base, { allow: ALLOWED_ENV, deny: DENIED_ENV });
   // The CLI is a closed-source binary — worker can only hope it honors the
   // standard proxy env vars. Set whichever flavor it reads; unused are harmless.
   if (proxyUrl) Object.assign(env, { HTTP_PROXY: proxyUrl, HTTPS_PROXY: proxyUrl, ALL_PROXY: proxyUrl });
@@ -119,7 +116,7 @@ export interface RunDeadline {
   extendTo: (totalMs: number) => void;
 }
 
-export function runClaude(
+export async function runClaude(
   cwd: string,
   prompt: string,
   claudeModel: string,
@@ -136,121 +133,79 @@ export function runClaude(
   // Lets the caller move the time limit while the CLI runs (the owner's "+30 мин").
   deadline?: RunDeadline,
 ): Promise<RunResult> {
-  return new Promise((resolve, reject) => {
-    // Already asked to stop before there was anything to stop.
-    if (signal?.aborted) {
-      reject(new CancelledError());
-      return;
-    }
+  // Already asked to stop before there was anything to stop.
+  if (signal?.aborted) throw new CancelledError();
 
-    // stream-json (which needs --verbose) is what carries the plan-limit and cost events; the reply text is
-    // read back out of it, so callers still see the same text as with the plain format. The partial-message chunks
-    // only feed `onDelta`; they never reach the job log.
-    // The prompt goes on stdin, not argv: one argv element over 128 KiB makes spawn fail with E2BIG, and the issue text is not capped.
-    const args = ['-p', '--dangerously-skip-permissions', '--model', claudeModel, '--output-format', 'stream-json', '--verbose', '--include-partial-messages', ...extraArgs];
-    // The CLI is a closed-source binary — worker can't control its HTTP
-    // client directly, only hope it honors the standard proxy env vars (most
-    // tools built on common HTTP libraries do). Set whichever flavor it
-    // reads; unused ones are harmless.
-    const env = buildClaudeEnv(process.env, proxyUrl, claudeToken);
-    // The worker's own HOME/USER are not the other user's (sudo sets them for the target user; setpriv does not, see runAs.ts).
-    const runAsUser = process.env.WORKER_RUN_AS?.trim();
+  // stream-json (which needs --verbose) is what carries the plan-limit and cost events; the reply text is
+  // read back out of it, so callers still see the same text as with the plain format. The partial-message chunks
+  // only feed `onDelta`; they never reach the job log.
+  // The prompt goes on stdin, not argv: one argv element over 128 KiB makes spawn fail with E2BIG, and the issue text is not capped.
+  const args = ['-p', '--dangerously-skip-permissions', '--model', claudeModel, '--output-format', 'stream-json', '--verbose', '--include-partial-messages', ...extraArgs];
+  // The CLI is a closed-source binary — worker can't control its HTTP
+  // client directly, only hope it honors the standard proxy env vars (most
+  // tools built on common HTTP libraries do). Set whichever flavor it
+  // reads; unused ones are harmless.
+  const env = buildClaudeEnv(process.env, proxyUrl, claudeToken);
+  // The worker's own HOME/USER are not the other user's (sudo sets them for the target user; setpriv does not, see runAs.ts).
+  const runAsUser = process.env.WORKER_RUN_AS?.trim();
 
-    if (runAsUser) applyRunnerIdentity(env, runAsUser);
-    const cmd = claudeCommand(args);
-    const child = spawn(cmd.command, cmd.args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], env, detached: process.platform !== 'win32' });
-    // A CLI that exits before reading everything closes the pipe (EPIPE); the exit code reports that, not this.
-    child.stdin?.on('error', () => {});
-    child.stdin?.end(prompt);
+  if (runAsUser) applyRunnerIdentity(env, runAsUser);
 
-    let output = '';
-    const collect = (text: string) => {
-      output += text;
-      // Keep only the tail — a runaway CLI must not grow this without bound.
-      if (output.length > MAX_OUTPUT_CHARS) output = output.slice(-MAX_OUTPUT_CHARS);
-      onOutput(text);
-    };
-    const stream = new ClaudeStreamParser(collect, onDelta);
-    child.stdout?.on('data', (chunk: Buffer) => stream.push(chunk.toString('utf-8')));
-    // stderr carries the real failure cause (auth, rate limit, bad model), so
-    // it goes into the result's tail too, not just the streamed log.
-    child.stderr?.on('data', (chunk: Buffer) => collect(chunk.toString('utf-8')));
+  const cmd = claudeCommand(args);
+  let output = '';
+  const collect = (text: string) => {
+    output += text;
+    // Keep only the tail — a runaway CLI must not grow this without bound.
+    if (output.length > MAX_OUTPUT_CHARS) output = output.slice(-MAX_OUTPUT_CHARS);
+    onOutput(text);
+  };
+  const stream = new ClaudeStreamParser(collect, onDelta);
+  const reportOf = () => {
+    stream.end();
 
+    return stream.report.limits || stream.report.usage ? stream.report : undefined;
+  };
+
+  try {
     // The CLI leads its own process group, so the tool subprocesses it started die with it. With WORKER_RUN_AS the worker may not be allowed to signal
-    // it itself (the container image): jobSignal.ts sends the signal as the runner user then.
-    const killTree = (sig: NodeJS.Signals) => signalJobTree(child, sig, runAsUser || undefined);
+    // it itself (the container image): jobSignal.ts sends the signal as the runner user then. Output is worked from the callbacks, not kept twice:
+    // stderr carries the real failure cause (auth, rate limit, bad model), so it goes into the result's tail too, not just the streamed log.
+    const { code } = await spawnWithDeadline(cmd.command, cmd.args, {
+      cwd,
+      env,
+      stdin: prompt,
+      timeoutMs,
+      killGraceMs,
+      signal,
+      deadline,
+      label: 'claude',
+      maxOutputChars: 0,
+      onStdout: (text) => stream.push(text),
+      onStderr: collect,
+      killTree: (child, sig) => signalJobTree(child, sig, runAsUser || undefined),
+    });
+    const report = reportOf();
 
-    let timedOut = false;
-    let killTimer: NodeJS.Timeout | undefined;
-    let timeoutTimer: NodeJS.Timeout | undefined;
-    let limitMs = timeoutMs && timeoutMs > 0 ? timeoutMs : 0;
-    const startedAt = Date.now();
-    const armDeadline = () => {
-      clearTimeout(timeoutTimer);
-      if (limitMs <= 0) return;
-      timeoutTimer = setTimeout(() => {
-        timedOut = true;
-        killTree('SIGTERM');
-        killTimer = setTimeout(() => killTree('SIGKILL'), killGraceMs);
-      }, Math.max(0, limitMs - (Date.now() - startedAt)));
+    return {
+      exitCode: code ?? 1,
+      // The CLI's own final reply is the cleanest text; the collected stream is the fallback.
+      output: stream.finalText !== null && code === 0 ? stream.finalText : output,
+      ...(report ? { report } : {}),
     };
-    armDeadline();
-    if (deadline) {
-      deadline.extendTo = (totalMs: number) => {
-        // Only ever later, and only while the limit has not fired yet.
-        if (limitMs <= 0 || timedOut || totalMs <= limitMs) return;
-        limitMs = totalMs;
-        armDeadline();
-      };
+  } catch (error) {
+    if (error instanceof SpawnDeadlineError) {
+      const report = reportOf();
+
+      // The owner's stop request is "cancelled", not "timed out".
+      if (error.kind === 'aborted') throw new CancelledError(report);
+
+      throw new ClaudeRunError(error.message, report);
     }
-    // The owner's stop request: same SIGTERM → SIGKILL ladder as the deadline, but
-    // the outcome is "cancelled", not "timed out".
-    let cancelled = false;
-    const onAbort = () => {
-      if (cancelled) return;
-      cancelled = true;
-      killTree('SIGTERM');
-      clearTimeout(killTimer);
-      killTimer = setTimeout(() => killTree('SIGKILL'), killGraceMs);
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-    const clearTimers = () => {
-      clearTimeout(timeoutTimer);
-      clearTimeout(killTimer);
-      signal?.removeEventListener('abort', onAbort);
-    };
 
-    child.on('error', (error) => {
-      // A refused signal is not the run's failure (see isKillError): the CLI is still running and its exit ends the run.
-      if (isKillError(error)) return;
-      clearTimers();
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        reject(new Error('"claude" binary not found on PATH — install Claude Code on this server first.'));
-        return;
-      }
-      reject(error);
-    });
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new Error('"claude" binary not found on PATH — install Claude Code on this server first.');
+    }
 
-    child.on('close', (code) => {
-      clearTimers();
-      // A grandchild that ignored SIGTERM must not outlive the CLI.
-      if (timedOut || cancelled) killTree('SIGKILL');
-      stream.end();
-      const report = stream.report.limits || stream.report.usage ? stream.report : undefined;
-      if (cancelled) {
-        reject(new CancelledError(report));
-        return;
-      }
-      if (timedOut) {
-        reject(new ClaudeRunError(`claude timed out after ${Math.round(limitMs / 1000)}s and was killed`, report));
-        return;
-      }
-      resolve({
-        exitCode: code ?? 1,
-        // The CLI's own final reply is the cleanest text; the collected stream is the fallback.
-        output: stream.finalText !== null && code === 0 ? stream.finalText : output,
-        ...(report ? { report } : {}),
-      });
-    });
-  });
+    throw error;
+  }
 }

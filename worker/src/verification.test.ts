@@ -49,8 +49,14 @@ function fakeSpawn(plan: Array<{ code?: number; output?: string; hang?: boolean;
 
     child.stdout = new EventEmitter();
     child.stderr = new EventEmitter();
+    let closed = false;
+
+    // A real child closes once, however often it is signalled afterwards.
     child.kill = () => {
-      if (step.hang) setImmediate(() => child.emit('close', null));
+      if (step.hang && !closed) {
+        closed = true;
+        setImmediate(() => child.emit('close', null));
+      }
     };
 
     setImmediate(() => {
@@ -156,12 +162,17 @@ describe('verifyJob', () => {
     const spawn = (() => {
       const child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter; pid?: number; kill: (signal?: string) => boolean };
 
+      let closed = false;
+
       child.stdout = new EventEmitter();
       child.stderr = new EventEmitter();
       child.kill = () => {
         // what Node does when the target belongs to another uid: an `error` EVENT, not a throw
         setImmediate(() => child.emit('error', Object.assign(new Error('kill EPERM'), { code: 'EPERM', syscall: 'kill' })));
-        setTimeout(() => child.emit('close', null), 30);
+        if (!closed) {
+          closed = true;
+          setTimeout(() => child.emit('close', null), 30);
+        }
 
         return false;
       };

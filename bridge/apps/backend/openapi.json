@@ -2170,6 +2170,39 @@
         ]
       }
     },
+    "/api/v1/worker/jobs/{id}/review": {
+      "post": {
+        "operationId": "WorkerController_reportReview",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportReviewDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Worker"
+        ]
+      }
+    },
     "/api/v1/worker/jobs/{id}/logs": {
       "post": {
         "operationId": "WorkerController_appendLog",
@@ -2367,6 +2400,153 @@
         },
         "tags": [
           "ClaudeCredentials"
+        ]
+      }
+    },
+    "/api/v1/worker/codex-credentials": {
+      "get": {
+        "operationId": "CodexCredentialsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CodexCredentialResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "CodexCredentials"
+        ]
+      },
+      "post": {
+        "operationId": "CodexCredentialsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCodexCredentialDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodexCredentialResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "CodexCredentials"
+        ]
+      }
+    },
+    "/api/v1/worker/codex-credentials/{id}": {
+      "put": {
+        "operationId": "CodexCredentialsController_replace",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceCodexCredentialDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodexCredentialResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "CodexCredentials"
+        ]
+      },
+      "delete": {
+        "operationId": "CodexCredentialsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "CodexCredentials"
+        ]
+      }
+    },
+    "/api/v1/worker/codex-credentials/{id}/release": {
+      "post": {
+        "operationId": "CodexCredentialsController_release",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseCodexLeaseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "CodexCredentials"
         ]
       }
     },
@@ -2958,6 +3138,27 @@
         ]
       }
     },
+    "/api/v1/boards/agent/vpn-pool": {
+      "get": {
+        "operationId": "VpnAgentController_pool",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VpnPoolResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "VpnAgent"
+        ]
+      }
+    },
     "/api/v1/vpn/connections": {
       "get": {
         "operationId": "VpnConnectionsController_list",
@@ -3320,6 +3521,30 @@
         },
         "tags": [
           "VpnProfile"
+        ]
+      }
+    },
+    "/api/v1/boards/agent/alert": {
+      "post": {
+        "operationId": "BoardsAgentController_alert",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BoardAlertDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "BoardsAgent"
         ]
       }
     },
@@ -8844,7 +9069,8 @@
               "gpt",
               "deepseek",
               "qwen",
-              "custom"
+              "custom",
+              "codex"
             ],
             "type": "string"
           },
@@ -8891,7 +9117,8 @@
               "gpt",
               "deepseek",
               "qwen",
-              "custom"
+              "custom",
+              "codex"
             ]
           },
           "providerCredentialId": {
@@ -8899,6 +9126,12 @@
           },
           "contextId": {
             "type": "number"
+          },
+          "requiredCapability": {
+            "type": "string",
+            "enum": [
+              "fusion"
+            ]
           }
         },
         "required": [
@@ -8921,7 +9154,8 @@
               "gpt",
               "deepseek",
               "qwen",
-              "custom"
+              "custom",
+              "codex"
             ]
           },
           "providerCredentialId": {
@@ -9315,7 +9549,8 @@
               "gpt",
               "deepseek",
               "qwen",
-              "custom"
+              "custom",
+              "codex"
             ],
             "type": "string"
           },
@@ -9340,6 +9575,41 @@
             "nullable": true
           },
           "requiredCapability": {
+            "type": "string",
+            "nullable": true
+          },
+          "reviewModel": {
+            "nullable": true,
+            "enum": [
+              "sonnet",
+              "opus",
+              "haiku",
+              "gpt",
+              "deepseek",
+              "qwen",
+              "custom",
+              "codex"
+            ],
+            "type": "string"
+          },
+          "reviewMaxRounds": {
+            "type": "number",
+            "nullable": true
+          },
+          "reviewState": {
+            "nullable": true,
+            "enum": [
+              "passed",
+              "unresolved",
+              "unavailable"
+            ],
+            "type": "string"
+          },
+          "reviewRounds": {
+            "type": "number",
+            "nullable": true
+          },
+          "reviewSummary": {
             "type": "string",
             "nullable": true
           },
@@ -9438,6 +9708,11 @@
           "workerId",
           "targetWorkerId",
           "requiredCapability",
+          "reviewModel",
+          "reviewMaxRounds",
+          "reviewState",
+          "reviewRounds",
+          "reviewSummary",
           "contextName",
           "historyCount",
           "taskKey",
@@ -9472,7 +9747,8 @@
               "gpt",
               "deepseek",
               "qwen",
-              "custom"
+              "custom",
+              "codex"
             ]
           },
           "claudeCredentialId": {
@@ -9504,6 +9780,27 @@
             "type": "number",
             "minimum": 300,
             "maximum": 14400
+          },
+          "reviewModel": {
+            "type": "string",
+            "enum": [
+              "sonnet",
+              "opus",
+              "haiku",
+              "gpt",
+              "deepseek",
+              "qwen",
+              "custom",
+              "codex"
+            ]
+          },
+          "reviewProviderCredentialId": {
+            "type": "number"
+          },
+          "reviewMaxRounds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 3
           },
           "notifyOnFinish": {
             "type": "boolean"
@@ -9610,7 +9907,8 @@
               "gpt",
               "deepseek",
               "qwen",
-              "custom"
+              "custom",
+              "codex"
             ]
           },
           "claudeCredentialId": {
@@ -9676,6 +9974,33 @@
         },
         "required": [
           "questions"
+        ]
+      },
+      "ReportReviewDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "unresolved",
+              "unavailable"
+            ]
+          },
+          "rounds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 20000
+          }
+        },
+        "required": [
+          "state",
+          "rounds",
+          "summary"
         ]
       },
       "AppendJobLogDto": {
@@ -9772,6 +10097,113 @@
         },
         "required": [
           "token"
+        ]
+      },
+      "CodexCredentialResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "accountEmail": {
+            "type": "string",
+            "nullable": true
+          },
+          "plan": {
+            "type": "string",
+            "nullable": true
+          },
+          "leaseUntil": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "leaseHolder": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastUsedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "authFailedAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "authFailedReason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "createdAt",
+          "accountEmail",
+          "plan",
+          "leaseUntil",
+          "leaseHolder",
+          "lastUsedAt",
+          "authFailedAt",
+          "authFailedReason"
+        ]
+      },
+      "CreateCodexCredentialDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "authJson": {
+            "type": "string",
+            "maxLength": 65536
+          }
+        },
+        "required": [
+          "name",
+          "authJson"
+        ]
+      },
+      "ReplaceCodexCredentialDto": {
+        "type": "object",
+        "properties": {
+          "authJson": {
+            "type": "string",
+            "maxLength": 65536
+          }
+        },
+        "required": [
+          "authJson"
+        ]
+      },
+      "ReleaseCodexLeaseDto": {
+        "type": "object",
+        "properties": {
+          "leaseToken": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "authJson": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "failure": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "leaseToken"
         ]
       },
       "ProviderCredentialResponseDto": {
@@ -10022,7 +10454,8 @@
                 "gpt",
                 "deepseek",
                 "qwen",
-                "custom"
+                "custom",
+                "codex"
               ]
             }
           },
@@ -10197,7 +10630,8 @@
                 "gpt",
                 "deepseek",
                 "qwen",
-                "custom"
+                "custom",
+                "codex"
               ]
             }
           },
@@ -10348,7 +10782,8 @@
                 "gpt",
                 "deepseek",
                 "qwen",
-                "custom"
+                "custom",
+                "codex"
               ]
             }
           },
@@ -10453,7 +10888,8 @@
                 "gpt",
                 "deepseek",
                 "qwen",
-                "custom"
+                "custom",
+                "codex"
               ]
             }
           },
@@ -10682,6 +11118,29 @@
           "confirm"
         ]
       },
+      "VpnPoolResponseDto": {
+        "type": "object",
+        "properties": {
+          "links": {
+            "description": "vless:// links of the active connection (a subscription is already expanded), at most MAX_POOL_LINKS",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "standby": {
+            "description": "links of the connections marked «Резерв» that are not already in `links` — a client uses them only when `links` is empty",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "links",
+          "standby"
+        ]
+      },
       "VpnConnectionResponseDto": {
         "type": "object",
         "properties": {
@@ -10889,6 +11348,26 @@
         },
         "required": [
           "label"
+        ]
+      },
+      "BoardAlertDto": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 4000,
+            "pattern": "\\S"
+          },
+          "urgent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "host",
+          "text"
         ]
       },
       "BoardMetricsDto": {
@@ -11813,6 +12292,9 @@
           "enabled": {
             "type": "boolean"
           },
+          "scripts": {
+            "type": "boolean"
+          },
           "window": {
             "type": "string",
             "maxLength": 16
@@ -12481,6 +12963,11 @@
           "planBeforeRun": {
             "type": "boolean"
           },
+          "reviewModel": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 16
+          },
           "escalateOnFailure": {
             "type": "boolean"
           },
@@ -12744,6 +13231,10 @@
           "model": {
             "type": "string"
           },
+          "reviewModel": {
+            "type": "string",
+            "nullable": true
+          },
           "executor": {
             "enum": [
               "any",
@@ -12794,6 +13285,7 @@
           "weekdays",
           "onlyOnNewCommits",
           "model",
+          "reviewModel",
           "executor",
           "task",
           "contextId",
@@ -12821,6 +13313,11 @@
           },
           "onlyOnNewCommits": {
             "type": "boolean"
+          },
+          "reviewModel": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 16
           },
           "contextId": {
             "type": "number",
@@ -12912,6 +13409,10 @@
           },
           "model": {
             "type": "string"
+          },
+          "reviewModel": {
+            "type": "string",
+            "nullable": true
           },
           "routing": {
             "type": "object",
@@ -13014,6 +13515,7 @@
           "title",
           "task",
           "model",
+          "reviewModel",
           "routing",
           "executor",
           "status",
@@ -13038,6 +13540,11 @@
       "StartLabRunDto": {
         "type": "object",
         "properties": {
+          "reviewModel": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 16
+          },
           "contextId": {
             "type": "number",
             "nullable": true,

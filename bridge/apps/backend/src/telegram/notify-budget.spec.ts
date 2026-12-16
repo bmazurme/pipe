@@ -11,6 +11,7 @@ function setup(now = DAY) {
     isConfigured: jest.fn().mockReturnValue(true),
     send: jest.fn().mockResolvedValue(true),
     sendWithButtons: jest.fn().mockResolvedValue(true),
+    unreachableNow: jest.fn().mockReturnValue(false),
   };
   const rows: Array<{
     id: number;

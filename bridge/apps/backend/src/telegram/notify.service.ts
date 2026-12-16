@@ -15,6 +15,9 @@ import { LeaderOnly } from '../leader/leader-only.decorator';
 const FLUSH_EVERY_MS = 60_000;
 // A message held back from a burst waits at least this long, so the ones that follow join the same group message.
 const BURST_HOLD_MS = 45_000;
+// A message Telegram could not take because it was unreachable waits in the outbox for the next flush; past this many waiting, new ones are not added
+// (an outage of days must not grow the table without end — the urgent ones have the webhook and e-mail).
+const RETRY_QUEUE_MAX = 300;
 
 export interface NotifyOptions {
   // Delivered even while it is quiet (if the owner allows it): something broke that cannot wait for the morning digest.
@@ -79,6 +82,12 @@ export class NotifyService {
 
     const sent = this.deliver(await this.telegram.send(text), text, options);
 
+    if (!sent && (await this.retryLater(text, null, options))) {
+      this.gate.remember(text, now);
+
+      return true;
+    }
+
     if (sent) {
       this.gate.remember(text, now);
       if (!urgent) this.gate.recordSent(now);
@@ -120,6 +129,8 @@ export class NotifyService {
       options,
     );
 
+    if (!sent && (await this.retryLater(text, buttons, options))) return true;
+
     if (sent) {
       if (options.urgent !== true) this.gate.recordSent(Date.now());
       this.track(
@@ -128,6 +139,33 @@ export class NotifyService {
     }
 
     return sent;
+  }
+
+  // Telegram could not be REACHED (not: it refused) — a dropped link, the tunnel not up yet in the first seconds after a start or a switch of the leader, a
+  // proxy that answered 5xx. The message is not lost: it goes to the outbox the quiet hours use, and the flush that runs every minute delivers it as soon as
+  // Telegram answers (in the digest «Пока вы не получали уведомления», with the time it was meant for). An urgent notice that already went out by the other
+  // way (a webhook, e-mail) is not repeated into Telegram hours later.
+  private async retryLater(
+    text: string,
+    buttons: InlineButton[][] | null,
+    options: NotifyOptions,
+  ): Promise<boolean> {
+    if (!this.telegram.unreachableNow()) return false;
+    if (options.urgent && (this.fallback?.channels().length ?? 0) > 0) {
+      return false;
+    }
+
+    try {
+      if ((await this.outbox.count()) >= RETRY_QUEUE_MAX) return false;
+    } catch {
+      return false;
+    }
+
+    this.logger.warn(
+      'Telegram is unreachable — the notification is kept and will be sent when it answers',
+    );
+
+    return this.enqueue(text, buttons);
   }
 
   @Interval(FLUSH_EVERY_MS)

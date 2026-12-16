@@ -52,6 +52,8 @@ export interface LabSchedule {
   /** What the worker is asked to do on every run, as free text. */
   task: string;
   contextId: number | null;
+  /** A second model that checks every run's result (same notation as `model`); null = no check. */
+  reviewModel: string | null;
   lastRunAt: string | null;
   lastResult: string | null;
 }
@@ -93,6 +95,8 @@ export interface LabRun {
   issueUrl: string | null;
   // The issue the run was started from («Из issue»); its pull request closes it.
   sourceIssueNumber: number | null;
+  /** The model that checks the result, if one was chosen for this run. */
+  reviewModel?: string | null;
   note: string | null;
   error: string | null;
   createdAt: string;
@@ -112,6 +116,8 @@ export interface StartLabRunInput {
   followUpOf?: number;
   // The issue the task was taken from: the pull request says «Closes #N».
   sourceIssueNumber?: number;
+  // A second model that checks the result (same notation as `model`); absent = no check.
+  reviewModel?: string | null;
 }
 
 // What "Проверить PR" found out about the open pull requests it asked GitHub about.

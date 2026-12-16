@@ -43,6 +43,12 @@ ENV NODE_ENV=production
 # says when this stops being enough.
 RUN apk upgrade --no-cache
 
+# The runtime runs `node apps/backend/dist/main` and nothing else (migrations run inside the process, `migrationsRun: true`), so npm has no job here,
+# and its own bundled tar (usr/local/lib/node_modules/npm/node_modules/tar) is what Trivy keeps flagging, with fixes npm cannot take yet (see
+# .trivyignore). No npm, no finding, a smaller image.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
+ && ! command -v npm
+
 COPY --from=deps /app/package.json ./package.json
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /app/apps/backend/package.json ./apps/backend/package.json

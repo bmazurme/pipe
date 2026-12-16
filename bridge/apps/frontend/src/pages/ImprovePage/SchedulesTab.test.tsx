@@ -45,6 +45,7 @@ let calls: string[];
 let listFails: boolean;
 let deleteFails: boolean;
 let saveFails: boolean;
+let reviewModel: string | null;
 let releaseRun: () => void;
 
 const json = (body: unknown, status = 200) =>
@@ -63,6 +64,7 @@ function renderTab() {
 beforeEach(() => {
   calls = [];
   sent = [];
+  reviewModel = null;
   schedules = [makeSchedule(1, 'Первое'), makeSchedule(2, 'Второе')];
   listFails = false;
   deleteFails = false;
@@ -87,6 +89,7 @@ beforeEach(() => {
       if (path === 'improve/settings') {
         return json({
           autoStartModel: null,
+          reviewModel: reviewModel,
           autoRepairCi: true,
           clarifyBeforeRun: 'off',
           escalateOnFailure: false,
@@ -419,5 +422,35 @@ describe('only on new commits', () => {
 
       expect(sent.filter((call) => call.method === 'PUT')).toEqual([]);
     });
+  });
+});
+
+describe('review model card', () => {
+  it('saves the chosen reviewer on its own, touching no other setting', async () => {
+    const user = userEvent.setup();
+    renderTab();
+
+    const select = (await screen.findByText('Без проверки')).closest('button') as HTMLElement;
+    await waitFor(() => expect(select).toBeEnabled());
+    await user.click(select);
+    await user.click(await screen.findByRole('option', { name: 'Claude Opus' }));
+
+    await waitFor(() => expect(sent.filter((call) => call.method === 'PUT')).toHaveLength(1));
+    expect(sent.find((call) => call.method === 'PUT')).toMatchObject({ path: 'improve/settings', body: { reviewModel: 'opus' } });
+    expect(sent.find((call) => call.method === 'PUT')?.body).not.toHaveProperty('autoStartModel');
+  });
+
+  it('shows the stored reviewer and turns the check off with null', async () => {
+    reviewModel = 'opus';
+    const user = userEvent.setup();
+    renderTab();
+
+    const select = (await screen.findAllByText('Claude Opus'))[0].closest('button') as HTMLElement;
+    await waitFor(() => expect(select).toBeEnabled());
+    await user.click(select);
+    await user.click(await screen.findByRole('option', { name: 'Без проверки' }));
+
+    await waitFor(() => expect(sent.filter((call) => call.method === 'PUT')).toHaveLength(1));
+    expect(sent.find((call) => call.method === 'PUT')?.body).toEqual({ reviewModel: null });
   });
 });

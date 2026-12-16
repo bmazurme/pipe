@@ -4,10 +4,11 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, MoreThan, Repository } from 'typeorm';
+import { In, IsNull, MoreThan, Repository } from 'typeorm';
 
 import { isImageAttachment } from './attachments';
 import { ChatAttachmentsService } from './chat-attachments.service';
@@ -15,7 +16,9 @@ import { ContextService } from '../context/context.service';
 import { MAX_CONTEXT_LENGTH } from '../context/context.limits';
 import { describeRun, FINISHED_STATUSES } from '../worker/run-history';
 import { ProviderCredentialsService } from '../worker/provider-credentials.service';
+import { WORKER_CAPABILITY_LABEL } from '../worker/capabilities';
 import { claimCustomChatSql } from '../worker/worker-eligibility';
+import { CodexCredentialsService } from '../worker/codex-credentials.service';
 import { WorkerService } from '../worker/worker.service';
 import { ClaimedTurnHistoryEntry } from './dto/claimed-turn-response.dto';
 import { CreateChatDto } from './dto/create-chat.dto';
@@ -58,6 +61,7 @@ export class ChatService {
     private readonly workerService: WorkerService,
     private readonly providerCredentials: ProviderCredentialsService,
     private readonly chatAttachments: ChatAttachmentsService,
+    @Optional() private readonly codexCredentials?: CodexCredentialsService,
   ) {}
 
   private readonly logger = new Logger(ChatService.name);
@@ -104,12 +108,53 @@ export class ChatService {
       dto.providerCredentialId,
     );
 
+    // A Codex chat runs only on one of the account's ChatGPT sign-ins: without any its turns would wait forever.
+    if (
+      dto.model === ChatModel.Codex &&
+      this.codexCredentials &&
+      !(await this.codexCredentials.hasUsable(userId))
+    ) {
+      throw new BadRequestException(
+        'Нет рабочего входа Codex: загрузите auth.json (codex login → Sign in with ChatGPT) на странице Worker',
+      );
+    }
+
+    // A chat pinned to a worker capability (today only 'fusion') is driven from the model's own shell (its MCP tools) — only Claude has one;
+    // and better a clear answer now than turns that wait forever for a worker that does not exist.
+    if (dto.requiredCapability) {
+      const label =
+        WORKER_CAPABILITY_LABEL[
+          dto.requiredCapability as keyof typeof WORKER_CAPABILITY_LABEL
+        ];
+
+      if (
+        dto.model !== ChatModel.Sonnet &&
+        dto.model !== ChatModel.Opus &&
+        dto.model !== ChatModel.Haiku
+      ) {
+        throw new BadRequestException(
+          `${label} требует модель Claude (Sonnet, Opus или Haiku) — ей нужна оболочка`,
+        );
+      }
+      if (
+        !(await this.workerService.hasEnabledWorkerWith(
+          userId,
+          dto.requiredCapability,
+        ))
+      ) {
+        throw new BadRequestException(
+          `Нет включённого worker с ${label} — добавьте его на странице Worker`,
+        );
+      }
+    }
+
     return this.chatRepository.save({
       userId,
       model: dto.model,
       providerCredentialId,
       title: null,
       purpose,
+      requiredCapability: dto.requiredCapability ?? null,
       ...(context
         ? { contextName: context.name, contextText: context.content }
         : {}),
@@ -167,13 +212,15 @@ export class ChatService {
           `(chat.title ILIKE :pattern OR EXISTS (SELECT 1 FROM chat_messages m WHERE m."chatId" = chat.id AND m.content ILIKE :pattern))`,
           { pattern },
         )
+        .andWhere('chat.purpose IS NULL')
         .orderBy('chat.updatedAt', 'DESC')
         .getMany();
     }
 
     return this.chatRepository.find({
       select: [...LIST_COLUMNS],
-      where: { userId },
+      // Internal one-question chats (purpose `router`, `habr`) live a minute or two and are not the owner's conversations.
+      where: { userId, purpose: IsNull() },
       order: { updatedAt: 'DESC' },
     });
   }
@@ -370,7 +417,11 @@ export class ChatService {
   // the model and is allowed by the chat's key — the same rule as for a job (worker-eligibility.ts).
   async claim(
     userId: number,
-    worker: { id: number; version: string | null } | null = null,
+    worker: {
+      id: number;
+      version: string | null;
+      capabilities?: string[] | null;
+    } | null = null,
   ): Promise<{
     message: ChatMessage;
     chat: Chat;
@@ -446,6 +497,14 @@ export class ChatService {
     });
 
     return { message, chat, history };
+  }
+
+  /** A turn claimed a moment ago that cannot run now after all (a Codex turn whose sign-in another claim took): pending again. */
+  async returnToPending(messageId: number): Promise<void> {
+    await this.messageRepository.update(
+      { id: messageId, status: ChatMessageStatus.Running },
+      { status: ChatMessageStatus.Pending },
+    );
   }
 
   private async findOwnedMessage(

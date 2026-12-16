@@ -423,6 +423,7 @@ export class ImproveController {
       autoRedoConflicts: settings?.autoRedoConflicts ?? false,
       clarifyBeforeRun: settings?.clarifyBeforeRun ?? 'off',
       planBeforeRun: settings?.planBeforeRun ?? false,
+      reviewModel: settings?.reviewModel ?? null,
       ...(await this.escalationView(user.id, escalationFromSettings(settings))),
       ...(await this.autoStart.getFilingLimits(user.id)),
     };
@@ -445,6 +446,11 @@ export class ImproveController {
       dto.clarifyBeforeRun,
       dto.planBeforeRun,
     );
+    // The check by a second model: a missing field keeps what is stored, null (or an empty string) switches it off.
+    const reviewModel =
+      dto.reviewModel === undefined
+        ? (current?.reviewModel ?? null)
+        : await this.autoStart.saveReviewModel(user.id, dto.reviewModel);
     const escalation = await this.autoStart.saveEscalation(user.id, {
       enabled: dto.escalateOnFailure,
       capTaskUsd: dto.escalationCapTaskUsd,
@@ -462,6 +468,7 @@ export class ImproveController {
       autoRedoConflicts: saved.autoRedoConflicts,
       clarifyBeforeRun: saved.clarifyBeforeRun,
       planBeforeRun: saved.planBeforeRun,
+      reviewModel,
       ...(await this.escalationView(user.id, escalation)),
       ...limits,
     };

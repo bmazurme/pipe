@@ -41,10 +41,10 @@ Rollback: `deploy-apps.sh down` (the network and the images stay). Nothing outsi
 
 ## The backend of places (`core.ntlstl.dev`): stack `places`
 `places-pi.yml`: **`places-back`** (the NestJS API, the image built for arm64 from `ntlstl.place` @ `33b1114` **plus a one-line patch**, below), **`places-db`** (a Postgres 16 of its own, volume `places_pgdata`, no published port),
-**`places-loki`** (a 5 MB nginx that answers 204; see below). All three follow the primary board. The API is on `apps-net` for Caddy and on the stack's own network for the database; port 3007 is published for the LAN check only.
+**`places-loki`** (a 5 MB nginx that answers 204; see below). All three are pinned to the board that holds the data (node label `places-data=true`, put on the board by the first `deploy-places.sh up`) — NOT to `bridge-primary`, which moves to another board while the VM leads and once restarted the database on red with an empty volume (2026-12-11). The API is on `apps-net` for Caddy and on the stack's own network for the database; port 3007 is published for the LAN check only.
 
 **Where the data lives, and why**
-- **Database** — local volume on the primary, **not replicated**: after a failover to red it comes up empty until restored (the owner's decision for notes/places: backups and a manual restore) — see «Backup of the database» below.
+- **Database** — local volume on the board with the `places-data` label (white), **not replicated**: after a failover to red it comes up empty until restored (the owner's decision for notes/places: backups and a manual restore) — see «Backup of the database» below.
 - **Files** (covers, slides, avatars) — in the **Garage** cluster (replicated ×3 over the boards, reached by the floating address `192.168.50.10:3900`), not in a MinIO of its own: the community MinIO images are no longer published
   (Docker Hub: «repository does not exist», quay: 401), and Garage is already here. `places-garage.sh` (on white, idempotent, run once) creates the buckets `places-main/-tmp/-covers/-slides/-avatars` and the key `places-key`, whose **local aliases** are the
   five short names the app hard-codes (`main`, `tmp`, …) — so only that key sees them, and the cluster's namespace is not polluted. The key is written to `/etc/garage/keys/places.env` (root, 600) and never printed. **Run on white 2026-12-03.**

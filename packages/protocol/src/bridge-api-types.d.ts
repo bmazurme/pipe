@@ -1049,6 +1049,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/worker/jobs/{id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["WorkerController_reportReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/worker/jobs/{id}/logs": {
         parameters: {
             query?: never;
@@ -1127,6 +1143,54 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["ClaudeCredentialsController_replaceToken"];
+        trace?: never;
+    };
+    "/api/v1/worker/codex-credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CodexCredentialsController_list"];
+        put?: never;
+        post: operations["CodexCredentialsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/worker/codex-credentials/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["CodexCredentialsController_replace"];
+        post?: never;
+        delete: operations["CodexCredentialsController_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/worker/codex-credentials/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CodexCredentialsController_release"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/worker/provider-credentials": {
@@ -1417,6 +1481,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/boards/agent/vpn-pool": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VpnAgentController_pool"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vpn/connections": {
         parameters: {
             query?: never;
@@ -1555,6 +1635,22 @@ export interface paths {
         get: operations["VpnProfileController_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/boards/agent/alert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["BoardsAgentController_alert"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4057,7 +4153,7 @@ export interface components {
         ChatResponseDto: {
             id: number;
             /** @enum {string} */
-            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom";
+            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             providerCredentialId: number | null;
             title: string | null;
             contextName: string | null;
@@ -4068,14 +4164,16 @@ export interface components {
         };
         CreateChatDto: {
             /** @enum {string} */
-            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom";
+            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             providerCredentialId?: number;
             contextId?: number;
+            /** @enum {string} */
+            requiredCapability?: "fusion";
         };
         UpdateChatDto: {
             title?: string;
             /** @enum {string} */
-            model?: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom";
+            model?: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             providerCredentialId?: number;
         };
         AttachRunResultDto: {
@@ -4180,13 +4278,20 @@ export interface components {
             sourceFileId: number | null;
             resultFileId: number | null;
             /** @enum {string} */
-            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom";
+            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             claudeCredentialId: number | null;
             usedClaudeCredentialName: string | null;
             providerCredentialId: number | null;
             workerId: number | null;
             targetWorkerId: number | null;
             requiredCapability: string | null;
+            /** @enum {string|null} */
+            reviewModel: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex" | null;
+            reviewMaxRounds: number | null;
+            /** @enum {string|null} */
+            reviewState: "passed" | "unresolved" | "unavailable" | null;
+            reviewRounds: number | null;
+            reviewSummary: string | null;
             contextName: string | null;
             historyCount: number | null;
             taskKey: string | null;
@@ -4217,7 +4322,7 @@ export interface components {
         CreateJobDto: {
             sourceFileId: number;
             /** @enum {string} */
-            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom";
+            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             claudeCredentialId?: number;
             providerCredentialId?: number;
             targetWorkerId?: number;
@@ -4228,6 +4333,10 @@ export interface components {
             /** Format: date-time */
             notBefore?: string;
             timeoutSec?: number;
+            /** @enum {string} */
+            reviewModel?: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
+            reviewProviderCredentialId?: number;
+            reviewMaxRounds?: number;
             notifyOnFinish?: boolean;
             resultPublicKey?: string;
         };
@@ -4259,7 +4368,7 @@ export interface components {
             /** Format: date-time */
             notBefore?: string;
             /** @enum {string} */
-            model?: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom";
+            model?: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             claudeCredentialId?: number;
             providerCredentialId?: number;
             contextId?: number;
@@ -4275,6 +4384,12 @@ export interface components {
         };
         ReportQuestionsDto: {
             questions: string[];
+        };
+        ReportReviewDto: {
+            /** @enum {string} */
+            state: "passed" | "unresolved" | "unavailable";
+            rounds: number;
+            summary: string;
         };
         AppendJobLogDto: {
             chunk: string;
@@ -4302,6 +4417,34 @@ export interface components {
         };
         UpdateClaudeCredentialDto: {
             token: string;
+        };
+        CodexCredentialResponseDto: {
+            id: number;
+            name: string;
+            /** Format: date-time */
+            createdAt: string;
+            accountEmail: string | null;
+            plan: string | null;
+            /** Format: date-time */
+            leaseUntil: string | null;
+            leaseHolder: string | null;
+            /** Format: date-time */
+            lastUsedAt: string | null;
+            /** Format: date-time */
+            authFailedAt: string | null;
+            authFailedReason: string | null;
+        };
+        CreateCodexCredentialDto: {
+            name: string;
+            authJson: string;
+        };
+        ReplaceCodexCredentialDto: {
+            authJson: string;
+        };
+        ReleaseCodexLeaseDto: {
+            leaseToken: string;
+            authJson?: string;
+            failure?: string;
         };
         ProviderCredentialResponseDto: {
             id: number;
@@ -4359,7 +4502,7 @@ export interface components {
             workers: components["schemas"]["WorkerHeartbeatStatusDto"][];
         };
         WorkerResponseDto: {
-            models: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom")[] | null;
+            models: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex")[] | null;
             /** @enum {string} */
             vpnSource: "active" | "link" | "connection" | "none";
             capabilities: "fusion"[];
@@ -4398,7 +4541,7 @@ export interface components {
             createdAt: string | null;
         };
         CreateWorkerDto: {
-            models?: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom")[] | null;
+            models?: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex")[] | null;
             claudeCredentialId?: number | null;
             vpnLink?: string | null;
             /** @enum {string} */
@@ -4430,7 +4573,7 @@ export interface components {
             key: string;
         };
         WorkerConfigResponseDto: {
-            models: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom")[] | null;
+            models: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex")[] | null;
             capabilities: "fusion"[];
             id: number;
             name: string;
@@ -4450,7 +4593,7 @@ export interface components {
             };
         };
         UpdateWorkerDto: {
-            models?: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom")[] | null;
+            models?: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex")[] | null;
             claudeCredentialId?: number | null;
             vpnLink?: string | null;
             /** @enum {string} */
@@ -4505,6 +4648,12 @@ export interface components {
             sshUser: string;
             sshPassword: string;
             confirm: boolean;
+        };
+        VpnPoolResponseDto: {
+            /** @description vless:// links of the active connection (a subscription is already expanded), at most MAX_POOL_LINKS */
+            links: string[];
+            /** @description links of the connections marked «Резерв» that are not already in `links` — a client uses them only when `links` is empty */
+            standby: string[];
         };
         VpnConnectionResponseDto: {
             id: number;
@@ -4563,6 +4712,11 @@ export interface components {
         };
         UpdateVpnProfileDto: {
             label: string;
+        };
+        BoardAlertDto: {
+            host: string;
+            text: string;
+            urgent?: boolean;
         };
         BoardMetricsDto: {
             host: string;
@@ -4761,6 +4915,7 @@ export interface components {
         };
         SaveAutoUpdateDto: {
             enabled: boolean;
+            scripts?: boolean;
             window: string;
             timezone: string;
         };
@@ -4915,6 +5070,7 @@ export interface components {
             /** @enum {string} */
             clarifyBeforeRun?: "off" | "costly" | "always";
             planBeforeRun?: boolean;
+            reviewModel?: string | null;
             escalateOnFailure?: boolean;
             escalationCapTaskUsd?: number;
             escalationCapDayUsd?: number;
@@ -4980,6 +5136,7 @@ export interface components {
             weekdays: number[] | null;
             onlyOnNewCommits: boolean;
             model: string;
+            reviewModel: string | null;
             /** @enum {string} */
             executor: "any" | "fusion";
             task: string;
@@ -4997,6 +5154,7 @@ export interface components {
         SaveLabScheduleDto: {
             weekdays?: number[] | null;
             onlyOnNewCommits?: boolean;
+            reviewModel?: string | null;
             contextId?: number | null;
             /** @enum {string} */
             executor?: "any" | "fusion";
@@ -5019,6 +5177,7 @@ export interface components {
             title: string;
             task: string;
             model: string;
+            reviewModel: string | null;
             routing: Record<string, never> | null;
             /** @enum {string} */
             executor: "any" | "fusion";
@@ -5045,6 +5204,7 @@ export interface components {
             updatedAt: string;
         };
         StartLabRunDto: {
+            reviewModel?: string | null;
             contextId?: number | null;
             /** @enum {string} */
             executor?: "any" | "fusion";
@@ -6988,6 +7148,29 @@ export interface operations {
             };
         };
     };
+    WorkerController_reportReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportReviewDto"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     WorkerController_appendLog: {
         parameters: {
             query?: never;
@@ -7134,6 +7317,115 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ClaudeCredentialResponseDto"];
                 };
+            };
+        };
+    };
+    CodexCredentialsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodexCredentialResponseDto"][];
+                };
+            };
+        };
+    };
+    CodexCredentialsController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCodexCredentialDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodexCredentialResponseDto"];
+                };
+            };
+        };
+    };
+    CodexCredentialsController_replace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceCodexCredentialDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodexCredentialResponseDto"];
+                };
+            };
+        };
+    };
+    CodexCredentialsController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CodexCredentialsController_release: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseCodexLeaseDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -7593,6 +7885,25 @@ export interface operations {
             };
         };
     };
+    VpnAgentController_pool: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VpnPoolResponseDto"];
+                };
+            };
+        };
+    };
     VpnConnectionsController_list: {
         parameters: {
             query?: never;
@@ -7863,6 +8174,27 @@ export interface operations {
                 content: {
                     "application/json": string;
                 };
+            };
+        };
+    };
+    BoardsAgentController_alert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardAlertDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

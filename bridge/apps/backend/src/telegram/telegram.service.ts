@@ -80,6 +80,12 @@ export class TelegramService {
     this.lastError = reason;
   }
 
+  // Whether the last call(s) could not reach Telegram at all (a network error, a 5xx from the proxy) and none has been answered since. Telegram saying «no»
+  // (a bad chat, a rejected text) is an answer, not this: retrying that never ends.
+  unreachableNow(): boolean {
+    return this.failingSince !== null;
+  }
+
   // `down` once the calls have been failing for `downAfterMs` without a single answer in between.
   health(
     now = Date.now(),

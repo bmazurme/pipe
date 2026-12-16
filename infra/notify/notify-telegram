@@ -14,9 +14,14 @@
 # message: it is sent at once instead. An URGENT message ignores the quiet hours (a leader that stopped answering at 3 a.m. is not
 # something to learn about at 8) and does not carry the held digest along — that one still waits for the morning.
 #
-# Telegram is blocked from here, so the message goes out through the VPN proxy of the worker stack: a throwaway curl
-# container joins the shared overlay network `telegram-proxy-net` (backend and vpn-client live there) and uses
-# http://vpn-client:1080. Settings in /etc/pipe-notify.env (mode 600, root): TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID.
+# Two ways out, tried in this order (a pool: one failing is not the end of the message):
+#   1. direct — Telegram is blocked from here, so through the VPN proxy of the worker stack: a throwaway curl container joins the
+#      shared overlay network `telegram-proxy-net` (vpn-client lives there) and uses http://vpn-client:1080. Settings in
+#      /etc/pipe-notify.env (mode 600, root): TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID;
+#   2. through bridge — POST /api/v1/boards/agent/alert with the board agent's own boards-only key (/etc/pipe-boardagent.env:
+#      BRIDGE_API_URL, BRIDGE_API_KEY): bridge has its own way to Telegram, its quiet hours, deduplication and outbox. This is what
+#      carries the message when the home VPN link is down (it was, for weeks, unnoticed: 2026-12-10).
+#   Either one alone is enough; a board with neither set up says so on stderr.
 #
 # It never fails the caller: a message that cannot be sent is logged to stderr and the exit status is 0 — an alert path
 # must not break the thing it reports on. The token travels as an environment variable, not on a command line.
@@ -27,18 +32,26 @@ NETWORK="${NOTIFY_NETWORK:-telegram-proxy-net}"
 PROXY="${NOTIFY_PROXY:-http://vpn-client:1080}"
 IMAGE="${NOTIFY_CURL_IMAGE:-curlimages/curl:8.10.1}"
 QUEUE_DIR="${NOTIFY_QUEUE_DIR:-/var/lib/pipe-notify}"
+RELAY_ENV="${NOTIFY_RELAY_ENV:-/etc/pipe-boardagent.env}"
 flush_only=0
 urgent=0; [ "${NOTIFY_URGENT:-0}" = 1 ] && urgent=1
 if [ "${1:-}" = "--urgent" ]; then urgent=1; shift; fi
 if [ "${1:-}" = "--flush" ]; then flush_only=1; text=""; else text="${1:-}"; fi
 
 [ "$flush_only" = 1 ] || [ -n "$text" ] || { echo "usage: notify-telegram [--urgent] \"text\" | --flush" >&2; exit 0; }
-[ -r "$ENV_FILE" ] || { echo "notify-telegram: cannot read $ENV_FILE" >&2; exit 0; }
-set -a
-# shellcheck disable=SC1090
-. "$ENV_FILE"
-set +a
-[ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ] || { echo "notify-telegram: token or chat id missing in $ENV_FILE" >&2; exit 0; }
+# The direct way needs these; without them only the bridge way is left (and without that too, nothing — said on stderr).
+direct_ready=0
+if [ -r "$ENV_FILE" ]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "$ENV_FILE"
+  set +a
+  if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then direct_ready=1; else echo "notify-telegram: token or chat id missing in $ENV_FILE" >&2; fi
+else
+  echo "notify-telegram: cannot read $ENV_FILE" >&2
+fi
+relay_ready=0; [ -r "$RELAY_ENV" ] && relay_ready=1
+[ "$direct_ready" = 1 ] || [ "$relay_ready" = 1 ] || exit 0
 
 QUIET="${NOTIFY_QUIET_HOURS:-23:00-08:00}"
 QUIET_TZ="${NOTIFY_TZ:-Europe/Moscow}"
@@ -52,8 +65,32 @@ in_quiet_hours() {
   if [ "$start" -le "$end" ]; then [ "$now" -ge "$start" ] && [ "$now" -lt "$end" ]; else [ "$now" -ge "$start" ] || [ "$now" -lt "$end" ]; fi
 }
 
-# Sends $1; succeeds only when Telegram says ok.
+# Sends $1 by the first way that works; succeeds only when Telegram (or bridge, which then owns it) says so.
 send() {
+  direct "$1" && return 0
+  relay "$1" && return 0
+  return 1
+}
+
+# Through bridge, with the board agent's key (sent on stdin as a curl config, never on the command line). $urgent is passed on.
+relay() {
+  [ "$relay_ready" = 1 ] || return 1
+  local url key body out host
+  url="$(set -a; . "$RELAY_ENV" >/dev/null 2>&1; printf '%s' "${BRIDGE_API_URL:-}")"
+  key="$(set -a; . "$RELAY_ENV" >/dev/null 2>&1; printf '%s' "${BRIDGE_API_KEY:-}")"
+  [ -n "$url" ] && [ -n "$key" ] || { echo "notify-telegram: $RELAY_ENV has no BRIDGE_API_URL / BRIDGE_API_KEY — no way through bridge" >&2; return 1; }
+  host="$(hostname -s 2>/dev/null || hostname)"
+  body="$(NOTIFY_TEXT="${1:0:4000}" NOTIFY_HOST="$host" NOTIFY_URGENT_FLAG="$urgent" python3 -c 'import json, os; print(json.dumps({"host": os.environ["NOTIFY_HOST"], "text": os.environ["NOTIFY_TEXT"], "urgent": os.environ["NOTIFY_URGENT_FLAG"] == "1"}))')" || return 1
+  out="$(printf 'header = "Authorization: Bearer %s"\n' "$key" | curl -sS -m 20 -K - -H 'Content-Type: application/json' --data-binary "$body" "${url%/}/api/v1/boards/agent/alert" 2>&1)" || true
+  case "$out" in
+    *'"delivered":true'*) return 0 ;;
+    *) echo "notify-telegram: not delivered through bridge: $(printf '%s' "$out" | tail -c 200)" >&2; return 1 ;;
+  esac
+}
+
+# Through the home VPN proxy.
+direct() {
+  [ "$direct_ready" = 1 ] || return 1
   # Telegram caps a message at 4096 characters.
   NOTIFY_TEXT="${1:0:4000}"
   export NOTIFY_TEXT

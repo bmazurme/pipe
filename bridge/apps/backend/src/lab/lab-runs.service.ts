@@ -16,6 +16,7 @@ import {
   preparingStaleMs,
   isClaudeModelName,
   requireLabModel,
+  requireReviewModel,
 } from '../improve/improve-shared';
 import { readZipball } from '../common/zip';
 import { launchIssueJob } from '../improve/issue-job';
@@ -82,6 +83,8 @@ export type LabStartInput = {
   projectId: number;
   task: string;
   model: string;
+  // The model that checks the result (worker/src/review.ts); null/absent = no check.
+  reviewModel?: string | null;
   contextId?: number | null;
   // A branch other than the project's own, for this run only.
   baseBranch?: string;
@@ -187,6 +190,7 @@ export class LabRunsService {
     scheduleId: number | null = null,
   ): Promise<{ run: LabRun; prepared: Promise<LabRun> }> {
     requireLabModel(input.model);
+    if (input.reviewModel) requireReviewModel(input.reviewModel);
 
     const project = await this.projects.findOwned(input.projectId, userId);
 
@@ -278,6 +282,7 @@ export class LabRunsService {
         title,
         task: input.task,
         model: input.model,
+        reviewModel: input.reviewModel || null,
         status: LabRunStatus.Preparing,
         executor,
         jobId: null,
@@ -343,6 +348,7 @@ export class LabRunsService {
           contextId: input.contextId,
           requiredCapability: requiredCapabilityOf(run.executor) ?? undefined,
           urgency: run.trigger === 'schedule' ? 'deferrable' : 'urgent',
+          reviewModel: run.reviewModel,
         },
       );
 

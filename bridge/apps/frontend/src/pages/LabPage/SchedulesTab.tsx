@@ -18,6 +18,7 @@ import {
   useSaveLabScheduleMutation,
 } from '../../store/api';
 import { EmptyState } from '../../widgets/EmptyState';
+import { ReviewModelSelect } from '../WorkerPage/ReviewModelSelect';
 import { useModelOptions } from '../WorkerPage/useModelOptions';
 import { EXECUTOR_HINT, EXECUTOR_OPTIONS, executorLabel, modelAfterExecutor, modelsFor } from './executors';
 import styles from '../ImprovePage/ImprovePage.module.css';
@@ -44,9 +45,10 @@ interface Form {
   executor: LabExecutor;
   task: string;
   contextId: string;
+  reviewModel: string | null;
 }
 
-const DEFAULT_FORM: Form = { projectId: '', name: 'Ночной запуск', enabled: true, time: '02:00', timezone: 'Europe/Moscow', weekdays: ALL_WEEKDAYS, onlyOnNewCommits: false, model: 'sonnet', executor: 'any', task: '', contextId: '' };
+const DEFAULT_FORM: Form = { projectId: '', name: 'Ночной запуск', enabled: true, time: '02:00', timezone: 'Europe/Moscow', weekdays: ALL_WEEKDAYS, onlyOnNewCommits: false, model: 'sonnet', executor: 'any', task: '', contextId: '', reviewModel: null };
 
 export function SchedulesTab() {
   const { options: modelOptions, label: modelLabel } = useModelOptions(true);
@@ -77,6 +79,7 @@ export function SchedulesTab() {
     executor: schedule.executor ?? 'any',
     task: schedule.task,
     contextId: schedule.contextId === null ? '' : String(schedule.contextId),
+    reviewModel: schedule.reviewModel ?? null,
   });
 
   const open = (schedule?: LabSchedule) => {
@@ -106,6 +109,7 @@ export function SchedulesTab() {
       executor: form.executor,
       task: form.task.trim(),
       contextId: form.contextId ? Number(form.contextId) : null,
+      reviewModel: form.reviewModel,
     };
   };
 
@@ -302,6 +306,7 @@ export function SchedulesTab() {
                 ))}
               </div>
               <Select label="Модель" value={[editing.form.model]} onUpdate={([model]) => update({ model })} options={modelsFor(modelOptions, editing.form.executor)} width="max" />
+              <ReviewModelSelect value={editing.form.reviewModel} onChange={(reviewModel) => update({ reviewModel })} executorModel={editing.form.model} />
               <Select label="Где выполнять" value={[editing.form.executor]} onUpdate={([executor]) => update({ executor: (executor as LabExecutor) ?? 'any', model: modelAfterExecutor(editing.form.model, (executor as LabExecutor) ?? 'any') })} options={EXECUTOR_OPTIONS} width="max" />
               {editing.form.executor === 'fusion' && (
                 <Text variant="caption-2" color="secondary">

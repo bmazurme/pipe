@@ -8,10 +8,13 @@
 #   bridge-pg.sh counts [--deep]  # exact row count per table, «table|n» (--deep: «table|md5 of all rows») — to compare with the source
 #   bridge-pg.sh standby-from <host> <port> <slot>   # failback: this VM's database becomes a STANDBY of the primary at host:port (the home, after it took the lead): the old, diverged data is kept aside,
 #                              # a new volume gets a base backup (pg_basebackup -R, the slot), and a new container `bridge-pg` starts as the standby. Refuses unless the old container is stopped by it.
+#   bridge-pg.sh promote      # return-to-vm.sh: this STANDBY (the home's replica, after failback-vm.sh) becomes the primary: pg_promote, then the role `bridge` gets THIS stack's password back (the data is the home's copy:
+#                              # its role carries the home stack's password, set by promote-pi-red.sh), then the replication role and the slot (a base backup does not carry a slot). Refuses a database that is not a standby
 #   bridge-pg.sh own-term [set <site> <epoch>]   # this database's own term in `site_leader` (what the bridge backend compares with the leader record); `set` changes it
 #   bridge-pg.sh refresh-load  # pg_restore of a fresh dump (stdin) into a SEPARATE database «ntlstl-db_new»; the live database is not touched, a failed or truncated dump leaves nothing behind
 #   bridge-pg.sh refresh-swap  # ends the sessions of the live database, renames it to «ntlstl-db_prev_<time>» and «ntlstl-db_new» to the live name — with rollback if the second rename fails —,
 #                              # puts the live database's OWN TERM (site_leader) into the new one, and drops every older «_prev_» copy (one previous copy is kept). The caller stops the backend first
+#   bridge-pg.sh recreate      # the same data, the container rebuilt with the current settings (a standby's floor included, see run_container); the volume is never touched
 #   bridge-pg.sh status        # container, replication, slot, size
 #
 # Why it is a separate container and not the VM's old `postgres` (D1): physical replication copies a WHOLE cluster, and that old Postgres is 13.2, shared with notes and places, and
@@ -40,8 +43,8 @@ SLOT="${SLOT:-standby_red_vm}"
 PG_USER=bridge
 PG_DB=ntlstl-db
 
-usage() { sed -n '3,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-case "$CMD" in init|replication|load|counts|status|own-term|standby-from|refresh-load|refresh-swap) ;; *) usage;; esac
+usage() { sed -n '3,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+case "$CMD" in init|replication|load|counts|status|own-term|standby-from|refresh-load|refresh-swap|promote|recreate) ;; *) usage;; esac
 [ "$(id -u)" = 0 ] || [ -n "${PG_ALLOW_NONROOT:-}" ] || { echo "run as root (sudo)" >&2; exit 1; }
 
 running() { [ -n "$(docker ps -q -f "name=^${NAME}\$")" ]; }
@@ -55,13 +58,28 @@ qdb_() { local db="$1"; shift; docker exec -i -e PGOPTIONS='-c client_min_messag
 NEWDB="${PG_DB}_new"
 envval() { sed -n "s/^$1=//p" "$ENV_FILE" | head -1; }
 
+# A hot standby may not run with LOWER max_connections / max_worker_processes / max_wal_senders / max_prepared_transactions / max_locks_per_transaction than its primary had when the backup was taken:
+# Postgres stops with «recovery aborted because of insufficient parameter settings» (the failback of 2026-12-11 hit it: 60 here, 100 on the home, the container restarted forever and never streamed).
+# The primary's values are in the data directory's own control file; this prints a `-c name=value` for every one that is higher than ours (our own: 60 / 8 / 5 / 0 / 64). Nothing printed = nothing to raise.
+standby_floor() { # volume
+  docker run --rm --user postgres -v "$1":/var/lib/postgresql/data "$IMAGE" pg_controldata /var/lib/postgresql/data 2>/dev/null </dev/null | awk -F: '
+    /^max_connections setting/ {n="max_connections"; d=60}
+    /^max_worker_processes setting/ {n="max_worker_processes"; d=8}
+    /^max_wal_senders setting/ {n="max_wal_senders"; d=5}
+    /^max_prepared_xacts setting/ {n="max_prepared_transactions"; d=0}
+    /^max_locks_per_xact setting/ {n="max_locks_per_transaction"; d=64}
+    n != "" { v=$2; gsub(/[^0-9]/, "", v); if (v + 0 > d) print "-c " n "=" v; n="" }' || true
+}
+
 run_container() { # volume
+  local floor; floor="$(standby_floor "$1")"
+  # shellcheck disable=SC2086
   docker run -d --name "$NAME" --restart unless-stopped --network host --memory "$MEMORY" \
     --env-file "$ENV_FILE" -v "$1":/var/lib/postgresql/data -v "$CONF_DIR/pg_hba.conf":/etc/pg/pg_hba.conf:ro \
     --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
     "$IMAGE" postgres -c "port=$PORT" -c "listen_addresses=127.0.0.1,$WG_ADDR" -c hba_file=/etc/pg/pg_hba.conf \
     -c wal_level=replica -c max_wal_senders=5 -c max_replication_slots=5 -c max_slot_wal_keep_size=2GB \
-    -c shared_buffers=96MB -c effective_cache_size=256MB -c max_connections=60 >/dev/null
+    -c shared_buffers=96MB -c effective_cache_size=256MB -c max_connections=60 $floor >/dev/null
 }
 
 case "$CMD" in
@@ -146,6 +164,13 @@ SQL
     VOLUME="$newvol"; run_container "$VOLUME"
     echo "$NAME started as a STANDBY of $host:$port on $newvol (volume name kept in $CONF_DIR/volume)"
     ;;
+  recreate)
+    exists || { echo "no container $NAME — init first" >&2; exit 1; }
+    docker stop "$NAME" >/dev/null 2>&1 || true
+    docker rm "$NAME" >/dev/null
+    run_container "$VOLUME"
+    echo "$NAME recreated on $VOLUME (the data is untouched; raised to the primary's values: $(standby_floor "$VOLUME" | tr '\n' ' ')${NONE:-})"
+    ;;
   refresh-load)
     running || { echo "$NAME is not running — init first" >&2; exit 1; }
     live_tables="$(q_ -c "select count(*) from information_schema.tables where table_schema='public'")"
@@ -197,6 +222,19 @@ SQL
       qdb_ postgres -c "drop database \"$old\" with (force)" >/dev/null && echo "dropped the older copy $old"
     done
     echo "swapped: the new database is live (term $term kept); the previous one is kept as $prev"
+    ;;
+  promote)
+    running || { echo "$NAME is not running" >&2; exit 1; }
+    [ "$(q_ -c 'select pg_is_in_recovery()')" = t ] || { echo "REFUSED: $NAME is not a standby (it is already a primary) — nothing to promote" >&2; exit 1; }
+    # read BEFORE promoting: a promotion cannot be undone, so everything that can be refused is refused first
+    pw="$(envval POSTGRES_PASSWORD)"; [ -n "$pw" ] || { echo "REFUSED: no POSTGRES_PASSWORD in $ENV_FILE — the backend of this VM could not log in after the promotion" >&2; exit 1; }
+    q_ -c 'select pg_promote(wait => true, wait_seconds => 60)' >/dev/null
+    [ "$(q_ -c 'select pg_is_in_recovery()')" = f ] || { echo "the promotion did not finish" >&2; exit 1; }
+    # the password goes in on stdin, never on a command line
+    printf "ALTER ROLE %s WITH PASSWORD '%s';\n" "$PG_USER" "$pw" | psql_ >/dev/null
+    # the replication role (its password is this VM's own) and the slot red's new replica will use: a standby has none, and a base backup does not copy one
+    bash "$0" replication >/dev/null
+    echo "promoted: $NAME is the primary (role $PG_USER has this stack's password, replication slot $SLOT ready)"
     ;;
   own-term)
     running || { echo "$NAME is not running" >&2; exit 1; }

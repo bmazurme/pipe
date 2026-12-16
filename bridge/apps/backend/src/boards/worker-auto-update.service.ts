@@ -25,13 +25,23 @@ const CHECK_EVERY_MS = 5 * 60_000;
 const FRESH_REPORT_MS = 3 * 60 * 60_000;
 
 export interface AutoUpdateView {
+  /** Workers: whether bridge updates the worker containers by itself. */
   enabled: boolean;
+  /** Scripts: whether bridge updates the boards' scripts by itself (same window). */
+  scripts: boolean;
   window: string;
   timezone: string;
   /** Whether it is the window now (so the owner sees why nothing happens). */
   inWindowNow: boolean;
   /** The newest automatic decision and how it ended, if any. */
   last: {
+    host: string;
+    status: string;
+    at: string | null;
+    result: string | null;
+  } | null;
+  /** The newest automatic scripts decision. */
+  lastScripts: {
     host: string;
     status: string;
     at: string | null;
@@ -64,27 +74,37 @@ export class WorkerAutoUpdateService {
       where: { userId, kind: 'worker', via: 'auto' },
       order: { id: 'DESC' },
     });
+    const lastScripts = await this.updates.findOne({
+      where: { userId, kind: 'scripts', via: 'auto' },
+      order: { id: 'DESC' },
+    });
+    const brief = (update: ScriptUpdate) => ({
+      host: update.host,
+      status: update.status,
+      at: (update.finishedAt ?? update.createdAt).toISOString(),
+      result: update.result,
+    });
 
     return {
       enabled: row?.enabled ?? false,
+      scripts: row?.scripts ?? false,
       window,
       timezone,
       inWindowNow: inWindow(window, timezone, now),
-      last: last
-        ? {
-            host: last.host,
-            status: last.status,
-            at: (last.finishedAt ?? last.createdAt).toISOString(),
-            result: last.result,
-          }
-        : null,
+      last: last ? brief(last) : null,
+      lastScripts: lastScripts ? brief(lastScripts) : null,
     };
   }
 
   // Returns the problem when the settings cannot be saved, null when saved.
   async save(
     userId: number,
-    input: { enabled: boolean; window: string; timezone: string },
+    input: {
+      enabled: boolean;
+      scripts?: boolean;
+      window: string;
+      timezone: string;
+    },
   ): Promise<string | null> {
     const problem = validateWindow(input.window);
 
@@ -100,6 +120,8 @@ export class WorkerAutoUpdateService {
       {
         userId,
         enabled: input.enabled,
+        // Left out = the stored value stays (an upsert writes only the columns it is given; a new row gets the default, off).
+        ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
         window: input.window.trim().toLowerCase(),
         timezone: input.timezone,
       },

@@ -63,7 +63,7 @@ echo "docker \$*" >> "$LOG"
 case "\$1" in
   volume) [ "\$2" = inspect ] && [ -f "$T/vol" ] && exit 0; [ "\$2" = inspect ] && exit 1; [ "\$2" = create ] && : > "$T/vol" ;;
   ps) if printf '%s ' "\$@" | grep -q -- '-a'; then [ -f "$T/ctr" ] && echo cid; else [ -f "$T/ctr_run" ] && echo cid; fi ;;
-  run) : > "$T/ctr"; : > "$T/ctr_run"; echo cid ;;
+  run) case "\$*" in *pg_controldata*) cat "$T/controldata" 2>/dev/null; exit 0;; esac; : > "$T/ctr"; : > "$T/ctr_run"; echo cid ;;
   start) : > "$T/ctr_run" ;;
   inspect) echo running ;;
   exec)
@@ -208,7 +208,7 @@ case "\$1" in
   stop) rm -f "$T/sb_run" ;;
   rename) : ;;
   volume) [ "\$2" = inspect ] && exit 1 ;;
-  run) case "\$*" in *pg_basebackup*) : > "$T/sb_basebackup" ;; esac; : > "$T/sb_ctr"; : > "$T/sb_run"; echo cid ;;
+  run) case "\$*" in *pg_controldata*) cat "$T/controldata" 2>/dev/null; exit 0;; *pg_basebackup*) : > "$T/sb_basebackup" ;; esac; : > "$T/sb_ctr"; : > "$T/sb_run"; echo cid ;;
 esac
 exit 0
 SH
@@ -220,8 +220,50 @@ grep -q 'pg_basebackup -h 10.77.0.2 -p 5435 -U replicator -D /var/lib/postgresql
 nv="$(cat "$T/etc/pipe-bridge-pg/volume")"; case "$nv" in bridge_pg_[0-9]*Z) true;; *) false;; esac && grep -q "docker volume create $nv" "$LOG" && grep -q -- "-v $nv:/var/lib/postgresql/data" <(grep 'docker run -d --name bridge-pg' "$LOG"); check "standby-from: a NEW volume is filled and used by the new container; its name is kept for later init runs" $?
 [ "$(ord 'pg_basebackup')" -lt "$(ord 'docker run -d --name bridge-pg')" ]; check "standby-from: the new container starts only after the base backup (never on an empty volume)" $?
 : > "$LOG"; rm -f "$T/sb_ctr" "$T/sb_run"; P init; grep -q -- "-v $nv:/var/lib/postgresql/data" "$LOG"; check "init after a failback uses the NEW volume (the old one is not mounted again by accident)" $?
+# a standby may not run with lower settings than its primary had (Postgres: «recovery aborted because of insufficient parameter settings» — the failback of 2026-12-11 restarted forever on max_connections 60 < 100)
+printf 'max_connections setting:                      100\nmax_worker_processes setting:                 8\nmax_wal_senders setting:                      10\nmax_prepared_xacts setting:                   0\nmax_locks_per_xact setting:                   64\n' > "$T/controldata"
+: > "$LOG"; : > "$T/sb_ctr"; : > "$T/sb_run"; P standby-from 10.77.0.2 5435 standby_vm
+R="$(grep 'docker run -d --name bridge-pg' "$LOG")"
+printf '%s' "$R" | grep -q -- '-c max_connections=60 -c max_connections=100' && printf '%s' "$R" | grep -q -- '-c max_wal_senders=10' && ! printf '%s' "$R" | grep -q -- '-c max_worker_processes' && ! printf '%s' "$R" | grep -q -- '-c max_locks_per_transaction'; check "standby-from: the new container takes the primary's higher settings from the backup's control file (max_connections 100, max_wal_senders 10), and only those that are higher" $?
+[ "$(ord 'pg_controldata')" -gt "$(ord 'pg_basebackup')" ] && [ "$(ord 'pg_controldata')" -lt "$(ord 'docker run -d --name bridge-pg')" ]; check "standby-from: …read AFTER the base backup and BEFORE the container starts" $?
+# the volume name carries the second, and the standby-from above made its own: re-read it, or a second boundary between the two makes this check flaky
+nv="$(cat "$T/etc/pipe-bridge-pg/volume")"
+: > "$LOG"; : > "$T/sb_ctr"; : > "$T/sb_run"; P recreate; code=$?
+R="$(grep 'docker run -d --name bridge-pg' "$LOG")"
+[ "$code" = 0 ] && grep -q 'docker stop bridge-pg' "$LOG" && grep -q 'docker rm bridge-pg' "$LOG" && ! grep -qE 'volume rm|rm -rf' "$LOG" && printf '%s' "$R" | grep -q -- "-v $nv:/var/lib/postgresql/data" && printf '%s' "$R" | grep -q -- '-c max_connections=100'; check "recreate: the container is rebuilt on the SAME volume with the raised settings; no volume is touched (the way out of a restart loop)" $?
+rm -f "$T/controldata"; : > "$LOG"; : > "$T/sb_ctr"; : > "$T/sb_run"; P recreate; R="$(grep 'docker run -d --name bridge-pg' "$LOG")"
+[ "$?" = 0 ] && ! printf '%s' "$R" | grep -q -- '-c max_connections=100' && printf '%s' "$R" | grep -q -- '-c max_connections=60'; check "recreate: a data directory without higher settings gets none (nothing invented)" $?
+rm -f "$T/sb_ctr" "$T/sb_run"; P recreate; [ "$?" = 1 ] && grep -q 'no container' "$T/err"; check "recreate: no container → refused" $?
 P standby-from 'bad host!' 5435 slot; [ "$?" = 2 ]; check "standby-from: a malformed host is refused" $?
 P standby-from 10.77.0.2 5435 'x; drop'; [ "$?" = 2 ]; check "standby-from: a malformed slot name is refused" $?
+
+# ---- promote (return-to-vm.sh): the home's replica on the VM becomes the primary; the role gets THIS stack's password back; the replication role and slot are made
+cat > "$BIN/docker" <<SH
+#!/usr/bin/env bash
+echo "docker \$*" >> "$LOG"
+case "\$1" in
+  ps) printf 'cid\n' ;;
+  exec) shift; [ "\$1" = -i ] && shift; shift
+    case "\$1" in psql)
+      stdin=""; [ -t 0 ] || stdin="\$(cat)"; printf '%s\n' "\$*" >> "$T/pr_args"; [ -z "\$stdin" ] || printf '%s\n' "\$stdin" >> "$T/pr_stdin"
+      case "\$*" in
+        *pg_promote*) [ -n "\${FAKE_STUCK:-}" ] || : > "$T/pr_promoted" ;;
+        *pg_is_in_recovery*) if [ -f "$T/pr_promoted" ] || [ -n "\${FAKE_PRIMARY:-}" ]; then echo f; else echo t; fi ;;
+      esac ;;
+    esac ;;
+esac
+exit 0
+SH
+chmod +x "$BIN/docker"
+pr_reset() { rm -f "$T/pr_promoted" "$T/pr_args" "$T/pr_stdin"; : > "$LOG"; printf 'POSTGRES_PASSWORD=pgpw-of-this-vm\nREPLICATION_PASSWORD=replpw999\n' > "$T/etc/pipe-bridge-pg.env"; chmod 600 "$T/etc/pipe-bridge-pg.env"; }
+pr_reset; P promote; code=$?
+[ "$code" = 0 ] && grep -q '^promoted:' "$T/out" && grep -q 'pg_promote(wait => true' "$T/pr_args"; check "promote: a standby is promoted (pg_promote, waited for) and says so" $?
+grep -q "ALTER ROLE bridge WITH PASSWORD 'pgpw-of-this-vm'" "$T/pr_stdin" && ! grep -q 'pgpw-of-this-vm' "$LOG" "$T/pr_args"; check "promote: the role bridge gets THIS stack's password back (the data carries the home's) — on stdin, never in a command line" $?
+grep -q 'CREATE ROLE replicator\|ALTER ROLE replicator' "$T/pr_stdin" && grep -q "pg_create_physical_replication_slot('standby_red_vm')" "$T/pr_args" && ! grep -q 'replpw999' "$LOG" "$T/pr_args"; check "promote: the replication role and the slot red's new replica will use are made (a base backup carries no slot)" $?
+[ "$(grep -n 'pg_promote' "$T/pr_args" | head -1 | cut -d: -f1)" -lt "$(grep -n 'pg_create_physical_replication_slot' "$T/pr_args" | head -1 | cut -d: -f1)" ]; check "promote: the slot is made after the promotion (a standby cannot make one)" $?
+pr_reset; FAKE_PRIMARY=1 P promote; [ "$?" = 1 ] && grep -q 'not a standby' "$T/err" && ! grep -q 'pg_promote' "$T/pr_args" 2>/dev/null; check "promote: a database that is already a primary is refused, nothing is run" $?
+pr_reset; printf 'REPLICATION_PASSWORD=replpw999\n' > "$T/etc/pipe-bridge-pg.env"; P promote; [ "$?" = 1 ] && grep -q 'no POSTGRES_PASSWORD' "$T/err" && ! grep -q 'pg_promote' "$T/pr_args" 2>/dev/null; check "promote: no password for the backend's login → refused BEFORE the (irreversible) promotion" $?
+pr_reset; FAKE_STUCK=1 P promote; [ "$?" = 1 ] && grep -q 'did not finish' "$T/err" && ! grep -q 'ALTER ROLE' "$T/pr_stdin" 2>/dev/null; check "promote: a promotion that does not finish is an error and goes no further" $?
 
 # ---- deploy-cloud.sh (fake docker; bridge-pg.sh is replaced by a stub that prints the term)
 export DEPLOY_ALLOW_NONROOT=1
@@ -249,6 +291,13 @@ IMAGE_BACKEND='ghcr.io/o/b:stable' IMAGE_FRONTEND="$IMG_F" DC up; [ "$?" = 1 ] &
 echo "3|vm" > "$TERM_FILE"; IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND="$IMG_F" DC up; [ "$?" = 1 ] && grep -q "own term is '3|vm', not epoch 0" "$T/err" && ! grep -q 'stack deploy' "$LOG"; check "deploy-cloud up: a database whose term is not epoch 0 is refused (the backend would not start fenced)" $?
 echo "0|vm" > "$TERM_FILE"; FAKE_NO_PG=1 IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND="$IMG_F" DC up; [ "$?" = 1 ] && grep -q 'bridge-pg is not running' "$T/err"; check "deploy-cloud up: no bridge-pg: refused" $?
 IMAGE_FRONTEND="$IMG_F" DC up; [ "$?" = 1 ] && grep -q 'IMAGE_BACKEND is not set' "$T/err"; check "deploy-cloud up: no image given: refused, says who supplies them" $?
+echo "5|vm" > "$TERM_FILE"; IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND="$IMG_F" DC up --as-leader; code=$?
+[ "$code" = 0 ] && grep -q "docker stack deploy --compose-file $HERE/bridge-cloud.yml --with-registry-auth --resolve-image always bridge" "$LOG" && grep -q 'deployed as the LEADER (term 5|vm)' "$T/out"; check "deploy-cloud up --as-leader: a database whose term says «the VM leads» (5/vm) is deployed, with the digest-pinned images" $?
+echo "0|vm" > "$TERM_FILE"; IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND="$IMG_F" DC up --as-leader; [ "$?" = 1 ] && grep -q 'needs this database.s own term to be' "$T/err" && ! grep -q 'stack deploy' "$LOG"; check "deploy-cloud up --as-leader: the fenced standby's term (0/vm) is refused — nobody made this VM a leader" $?
+echo "5|pi" > "$TERM_FILE"; IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND="$IMG_F" DC up --as-leader; [ "$?" = 1 ] && ! grep -q 'stack deploy' "$LOG"; check "deploy-cloud up --as-leader: a term that names the HOME is refused" $?
+echo "5|vm" > "$TERM_FILE"; IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND='ghcr.io/o/f:stable' DC up --as-leader; [ "$?" = 1 ] && grep -q 'not pinned by digest' "$T/err" && ! grep -q 'stack deploy' "$LOG"; check "deploy-cloud up --as-leader: the images must still be pinned by digest" $?
+echo "5|vm" > "$TERM_FILE"; IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND="$IMG_F" DC up; [ "$?" = 1 ] && grep -q "not epoch 0" "$T/err" && ! grep -q 'stack deploy' "$LOG"; check "deploy-cloud up (plain): a leader's term is still refused — --as-leader must be asked for" $?
+echo "0|vm" > "$TERM_FILE"
 grep -v '^EMAILS=' "$DE" > "$T/e2"; cp "$T/e2" "$DE"; IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND="$IMG_F" DC up; [ "$?" = 1 ] && grep -q 'missing in .*EMAILS' "$T/err"; check "deploy-cloud up: a missing required key is refused" $?
 printf 'POSTGRES_PASSWORD=a$b"c&d\nJWT_SECRET=j\nREFRESH_JWT_SECRET=r\nCREDENTIALS_ENC_KEY=k\nEMAILS=e@e.e\nTOUCH=x\n' > "$DE"; chmod 600 "$DE"; IMAGE_BACKEND="$IMG_B" IMAGE_FRONTEND="$IMG_F" DC up; [ "$?" = 0 ]; check "deploy-cloud up: the env file is read as data (a \$, a quote and an & in a value do nothing)" $?
 
@@ -392,6 +441,9 @@ STDIN="$T/code2" CW enroll; [ "$?" = 2 ] && ! grep -q '^ssh' "$LOG"; check "clou
 CW install; code=$?
 [ "$code" = 0 ] && grep -q 'worker-vm.sh' "$LOG" && grep -q 'systemctl daemon-reload' "$LOG" && grep -q 'enable pipe-worker-vm-fw.service' "$LOG" && grep -q 'ExecStart=/usr/local/lib/pipe-bridge-cloud/worker-vm.sh fw' "$FAKE_SSH_STDIN" 2>/dev/null || grep -q 'pipe-worker-vm-fw' "$LOG"; check "cloud-worker install: the script and a boot unit that reapplies the firewall rules" $?
 CW start; grep -q 'worker-vm.sh start' "$LOG"; check "cloud-worker start / selftest / status are one command each on the VM" $?
+CW install; grep -q 'worker-update.sh' "$LOG" && grep -q 'enable --now pipe-worker-update.timer' "$LOG"; check "cloud-worker install: worker-update.sh goes to the VM and its timer is enabled (the VM worker follows stable by itself)" $?
+CW update; grep -q 'worker-update.sh' "$LOG" && ! grep -q 'worker-update.sh status' "$LOG"; check "cloud-worker update: one update pass on the VM" $?
+CW update-status; grep -q 'worker-update.sh status' "$LOG"; check "cloud-worker update-status: asks the VM what the update timer sees" $?
 CW bogus; [ "$?" = 2 ]; check "cloud-worker: no/unknown command is usage, exit 2" $?
 
 # ---- certs.sh: what is sent where (fake ssh answering by host; the remote commands are only logged)
@@ -438,5 +490,6 @@ CI; code=$?; CE="$T/ci/etc/pipe-vm-standby.env"
 grep -q 'OnUnitActiveSec=5min' "$T/ci/units/pipe-vm-standby-check.timer" && grep -q "ExecStart=$T/ci/lib/vm-standby-check.sh" "$T/ci/units/pipe-vm-standby-check.service" && grep -q 'enable --now pipe-vm-standby-check.timer' "$LOG" && [ ! -e "$T/ci/units/pipe-standby-check.timer" ]; check "check install: every 5 minutes, its own unit names (pipe-vm-standby-check), enabled" $?
 echo "MAX_SILENT_SECONDS=60" >> "$CE"; cp "$CE" "$T/ci_before"; CI; cmp -s "$CE" "$T/ci_before" && grep -q 'left alone' "$T/out"; check "check install again: the env is never overwritten" $?
 grep -q 'CONTAINER_FILTER' "$HERE/../standby/check.sh" && grep -q 'bridgesb_postgres-standby' "$HERE/../standby/check.sh"; check "standby/check.sh: the container is selectable, and the home replica's default is unchanged" $?
+for f in cloud-worker.sh cloud-stack.sh; do grep -q 'sudo tar -x --no-same-owner -C \$LIB' "$HERE/$f" || { bad=1; }; done; [ -z "${bad:-}" ]; check "installers: files unpacked into the VM's lib dir belong to root, not to the uid of the Mac they were packed on (--no-same-owner)" $?
 
 echo; echo "passed $NPASS, failed $NFAIL"; [ "$NFAIL" -eq 0 ]

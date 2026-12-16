@@ -69,6 +69,10 @@ export class LabRun extends BaseEntity {
   @Column({ type: 'varchar', length: 16 })
   model: string;
 
+  // The model that checks the result (worker/src/review.ts), or null = no check.
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  reviewModel: string | null;
+
   // Set for an 'auto' run once the router has chosen: the model, and the reason in words (router-policy.ts `Routing`).
   @Column({ type: 'jsonb', nullable: true })
   routing: Routing | null;

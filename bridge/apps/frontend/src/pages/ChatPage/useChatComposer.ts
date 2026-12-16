@@ -26,6 +26,8 @@ interface UseChatComposerParams {
   newChatContextId: number | undefined;
   /** The stored key of the server a new 'custom' chat runs on. */
   newChatProviderCredentialId?: number;
+  /** A worker capability the new chat is pinned to (today only 'fusion': a live Fusion 360 conversation). */
+  newChatRequiredCapability?: string;
   hasPendingReply: boolean;
   lastReplyStatus: string | undefined;
   messagesLoaded: boolean;
@@ -38,6 +40,7 @@ export function useChatComposer({
   newChatModel,
   newChatContextId,
   newChatProviderCredentialId,
+  newChatRequiredCapability,
   hasPendingReply,
   lastReplyStatus,
   messagesLoaded,
@@ -64,11 +67,12 @@ export function useChatComposer({
       model: newChatModel,
       contextId: newChatContextId,
       ...(newChatModel === 'custom' && newChatProviderCredentialId !== undefined ? { providerCredentialId: newChatProviderCredentialId } : {}),
+      ...(newChatRequiredCapability ? { requiredCapability: newChatRequiredCapability } : {}),
     }).unwrap();
     setActiveChatId(chat.id);
 
     return chat.id;
-  }, [activeChatId, createChat, newChatModel, newChatContextId, newChatProviderCredentialId, setActiveChatId]);
+  }, [activeChatId, createChat, newChatModel, newChatContextId, newChatProviderCredentialId, newChatRequiredCapability, setActiveChatId]);
 
   const attachFiles = async (files: File[]) => {
     setChatError(null);

@@ -79,6 +79,7 @@ unchanged; check "…and latest is untouched" $?
 
 [ -z "$(ls -A "$BACKUP_DIR/snapshots" | grep '^\.incoming')" ]; check "no half-written snapshot is left behind" $?
 [ "$(wc -l < "$ALERTS")" -ge 6 ]; check "every failure raised an alert" $?
+[ "$(grep -c 'ЧТО СДЕЛАТЬ' "$ALERTS")" -ge 6 ]; check "…and every alert says what to do (the owner's rule of 2026-12-11)" $?
 
 # 4. a big but valid change is accepted with a warning
 : > "$ALERTS"; sleep 1; dump_of 8000; run; check "a 50% bigger dump is accepted" $?
@@ -99,6 +100,34 @@ fi
 "$HERE/backup.sh" --check >"$T/out" 2>&1; check "--check passes right after a backup" $?
 echo $(( $(date +%s) - 30 * 3600 )) > "$BACKUP_DIR/last-success"
 "$HERE/backup.sh" --check >"$T/out" 2>&1; [ $? -ne 0 ]; check "--check fails when the last backup is older than 26 h" $?
+
+# 6b. the home database stopped ON PURPOSE (the VM leads): nothing to dump, nothing to shout about — and only that exact state
+mkdir -p "$T/fakebin"
+cat > "$T/fakebin/docker" <<'SH'
+#!/usr/bin/env bash
+[ "$1 $2" = "service ls" ] || exit 1
+[ -z "${FAKE_DOCKER_FAIL:-}" ] || exit 1
+echo "bridge_backend ${FAKE_BACKEND:-0/0}"
+[ -z "${FAKE_NO_SERVICE:-}" ] || exit 0
+echo "bridge_postgres ${FAKE_REPLICAS:-0/0}"
+echo "bridge_postgres_other 1/1"
+SH
+chmod +x "$T/fakebin/docker"
+OLD_SUCCESS="$(( $(date +%s) - 40 * 3600 ))"; echo "$OLD_SUCCESS" > "$BACKUP_DIR/last-success"; : > "$ALERTS"; before="$(latest_stamp)"
+PATH="$T/fakebin:$PATH" "$HERE/backup.sh" --check >"$T/out" 2>&1; code=$?
+[ "$code" = 0 ] && grep -q 'skipped: the home database' "$T/out" && [ ! -s "$ALERTS" ]; check "home DB scaled to 0/0: --check says skipped, exits 0, sends no alert" $?
+DUMP_FAIL=1 PATH="$T/fakebin:$PATH" "$HERE/backup.sh" >"$T/out" 2>&1; code=$?
+[ "$code" = 0 ] && grep -q 'skipped: the home database' "$T/out" && [ "$(latest_stamp)" = "$before" ] && [ "$(cat "$BACKUP_DIR/last-success")" = "$OLD_SUCCESS" ] && [ ! -s "$ALERTS" ]; check "…a run is skipped too (pg_dump is never called), latest and last-success are untouched, no alert" $?
+FAKE_REPLICAS=0/1 PATH="$T/fakebin:$PATH" "$HERE/backup.sh" --check >"$T/out" 2>&1; [ $? -ne 0 ] && grep -q 'h old' "$ALERTS"; check "0 of 1 running is a REAL failure: --check still alerts" $?
+: > "$ALERTS"; FAKE_NO_SERVICE=1 PATH="$T/fakebin:$PATH" "$HERE/backup.sh" --check >"$T/out" 2>&1; [ $? -ne 0 ]; check "a service that is not there is not «stopped on purpose»: still alerts" $?
+FAKE_DOCKER_FAIL=1 PATH="$T/fakebin:$PATH" "$HERE/backup.sh" --check >"$T/out" 2>&1; [ $? -ne 0 ]; check "docker that cannot be read is not «stopped on purpose» either" $?
+HOME_DB_SERVICE= PATH="$T/fakebin:$PATH" "$HERE/backup.sh" --check >"$T/out" 2>&1; [ $? -ne 0 ]; check "HOME_DB_SERVICE empty: never skips" $?
+DATABASE_URL= PATH="$T/fakebin:$PATH" "$HERE/backup.sh" --check >"$T/out" 2>&1; [ $? -ne 0 ]; check "a node that does not dump (no DATABASE_URL — red's pull check) never skips, whatever the service says" $?
+PG_DUMP="/usr/local/lib/pipe-backup/places-pgdump.sh pg_dump" PATH="$T/fakebin:$PATH" "$HERE/backup.sh" --check >"$T/out" 2>&1; [ $? -ne 0 ] && ! grep -q 'skipped' "$T/out"; check "the places dump (PG_DUMP is places-pgdump.sh) is never skipped because bridge's database is stopped" $?
+PG_DUMP="/usr/local/lib/pipe-backup/places-pgdump.sh pg_dump" HOME_DB_SERVICE=bridge_postgres PATH="$T/fakebin:$PATH" "$HERE/backup.sh" --check >"$T/out" 2>&1; [ $? -eq 0 ] && grep -q 'skipped' "$T/out"; check "…unless its own service is named explicitly in HOME_DB_SERVICE" $?
+: > "$ALERTS"
+dump_of 5000; run; check "back at home (a normal dump, no docker): the next run works as before" $?
+: > "$ALERTS"; echo "$(date +%s)" > "$BACKUP_DIR/last-success"
 
 # 7. pull.sh (the copy on a second machine) — needs rsync
 if command -v rsync >/dev/null; then

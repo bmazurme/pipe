@@ -9,7 +9,8 @@ import type { WorkerConfig } from './config.js';
 import { buildExitFailureMessage, describeFailure, isNetworkFailure } from './failureMessage.js';
 import { prepareFusionJob } from './fusion/job.js';
 import type { ClaudeReport } from './modelRunners/claudeUsage.js';
-import { ClaudeRunError, makeRunDir, runClaude, shareRunDir, type RunDeadline } from './modelRunners/claudeRunner.js';
+import { ClaudeRunError, makeRunDir, runClaude, shareRunDir, type RunDeadline, type RunResult } from './modelRunners/claudeRunner.js';
+import { CodexRunError, runCodex, type CodexHandBack } from './modelRunners/codexRunner.js';
 import { runOpenAiCompatible } from './modelRunners/openAiCompatibleRunner.js';
 import { HEARTBEAT_INTERVAL_MS } from './heartbeat.js';
 import { changedFiles, collectResult, describeChangedFiles, writeParcelToDir } from './jobFiles.js';
@@ -22,7 +23,12 @@ import { resolveProvider } from './providers.js';
 import { requireShell } from './shell.js';
 import { extractQuestions, withQuestionsInstruction } from './taskQuestions.js';
 import { withContext } from './taskContext.js';
-import { clearVerification, verifyJob, writeVerification } from './verification.js';
+import { clearVerification, verifyJob, writeVerification, type Verification } from './verification.js';
+import { buildReviewPrompt, buildReworkPrompt, copyForReview, describeChangesForReview, mergeReports, parseVerdict, REVIEW_TIMEOUT_SEC, summariseReview, type ReviewVerdict } from './review.js';
+import { runReviewLoop } from './reviewLoop.js';
+
+// A reviewer only reads: no shell, no edits, no network tools (it also works in a throwaway copy, so this is the second fence, not the only one).
+const REVIEWER_CLAUDE_ARGS = ['--disallowedTools', 'Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch'];
 
 export const SHUTDOWN_FAILURE_MESSAGE = 'Worker was stopped (SIGTERM) before the job finished — start it again';
 
@@ -94,7 +100,17 @@ export async function processJob(
   // The job's credentials must never reach bridge's logs. A secret may be split across two chunks, so between
   // timed flushes the last (longest secret - 1) characters stay in the buffer until more text (or the end) arrives.
   let providerKey: string | undefined;
-  const secrets = () => [job.claudeToken, providerKey, config.bridgeApiKey];
+  // The reviewer's own credentials (a second model, review.ts) must stay out of bridge's logs just as the main model's do.
+  let reviewerKey: string | undefined;
+  const codexSecrets = codexTokens(job.codex?.authJson);
+  const secrets = () => [job.claudeToken, providerKey, job.review?.claudeToken, reviewerKey, config.bridgeApiKey, ...codexSecrets];
+  // A Codex job's sign-in goes back to bridge exactly once: from the run itself, or — when the job failed before the run started — at the end.
+  let codexReleased = !job.codex;
+  const releaseCodex = async (handBack: CodexHandBack): Promise<void> => {
+    if (codexReleased || !job.codex) return;
+    codexReleased = true;
+    await client.releaseCodex(job.codex, handBack);
+  };
   const redact = (text: string) => makeRedactor(secrets())(text);
 
   const flushLog = (final = false) => {
@@ -248,7 +264,10 @@ export async function processJob(
     if (job.history?.trim()) log('Attached context: outcomes of earlier runs\n');
 
     // Fail the job up front rather than let it run with no shell and open an unchecked pull request.
-    if (provider.tool === 'claude') requireShell();
+    if (provider.tool === 'claude' || provider.tool === 'codex') requireShell();
+    if (provider.tool === 'codex' && !job.codex) {
+      throw new Error('A Codex job came without a ChatGPT sign-in from bridge — upload one on the Worker page (codex login → auth.json)');
+    }
 
     // A job is a tool-calling loop; a model that cannot call functions can only chat.
     if (provider.tool === 'openai-compatible' && provider.supportsTools === false) {
@@ -259,7 +278,7 @@ export async function processJob(
     if (job.requiredCapability === 'fusion') {
       prompt = await prepareFusionJob(prompt, {
         ctlPath: fileURLToPath(new URL('./fusion/fusionctl.js', import.meta.url)),
-        providerTool: provider.tool === 'claude' ? 'claude' : 'openai',
+        providerTool: provider.tool === 'openai-compatible' ? 'openai' : 'claude',
         log,
       });
     }
@@ -268,23 +287,169 @@ export async function processJob(
 
     // A limit chosen for this job at launch wins over the worker-wide setting.
     const timeoutSec = job.timeoutSec ?? config.jobTimeoutSec;
-    if (provider.tool === 'claude') baseTimeoutSec = timeoutSec;
+    if (provider.tool === 'claude' || provider.tool === 'codex') baseTimeoutSec = timeoutSec;
     log(`Time limit: ${timeoutSec}s${job.timeoutSec != null ? ' (set for this job)' : ''}\n`);
 
     // Where the requests to the model server go (the runner decides again from the same inputs); a key that needs the VPN fails here.
     if (provider.tool === 'openai-compatible') log(`Route to ${provider.model}: ${routeFor(provider, config.proxyUrl).reason}\n`);
 
-    log(`Running ${provider.tool === 'claude' ? `claude --model ${provider.claudeModel}` : provider.model}...\n`);
+    log(`Running ${provider.tool === 'claude' ? `claude --model ${provider.claudeModel}` : provider.tool === 'codex' ? 'codex exec (ChatGPT sign-in)' : provider.model}...\n`);
 
-    const result = provider.tool === 'claude'
-      ? await runClaude(jobDir, prompt, provider.claudeModel, log, config.proxyUrl, job.claudeToken, timeoutSec * 1000, undefined, cancel.signal, undefined, [], deadline)
-      : await runOpenAiCompatible(jobDir, prompt, provider, log, config.proxyUrl, timeoutSec * 1000, cancel.signal);
+    const dir = jobDir;
+    // The main model's run, as many times as the check asks for: the same files, the same limits, only the prompt differs.
+    const execute = (taskPrompt: string): Promise<RunResult> =>
+      provider.tool === 'claude'
+        ? runClaude(dir, taskPrompt, provider.claudeModel, log, config.proxyUrl, job.claudeToken, timeoutSec * 1000, undefined, cancel.signal, undefined, [], deadline)
+        : provider.tool === 'codex'
+          ? runCodex({
+              cwd: dir,
+              prompt: taskPrompt,
+              lease: job.codex!,
+              scratchDir: config.workDir,
+              sandbox: 'danger-full-access',
+              onOutput: log,
+              proxyUrl: config.proxyUrl,
+              timeoutMs: timeoutSec * 1000,
+              signal: cancel.signal,
+              deadline,
+              release: releaseCodex,
+            })
+          : runOpenAiCompatible(dir, taskPrompt, provider, log, config.proxyUrl, timeoutSec * 1000, cancel.signal);
 
-    // Plan limits and cost, reported before the final status (a job can no longer be touched once it is done).
-    if ('report' in result && result.report) await client.reportClaudeUsage(job.id, result.report);
+    // Plan limits and cost, reported before the final status (a job can no longer be touched once it is done). A redo adds to what was already spent.
+    let spent: ClaudeReport | undefined;
+    const accept = async (run: RunResult): Promise<void> => {
+      if ('report' in run && run.report) {
+        spent = mergeReports(spent, run.report);
+        await client.reportClaudeUsage(job.id, spent!);
+      }
 
-    if (result.exitCode !== 0) {
-      throw new Error(buildExitFailureMessage(result.exitCode, result.output));
+      if (run.exitCode !== 0) {
+        throw new Error(buildExitFailureMessage(run.exitCode, run.output));
+      }
+    };
+
+    let result = await execute(prompt);
+
+    await accept(result);
+
+    // A3: the check the model was told to run, run by the worker itself, so it happens whether the model remembered or not. Best-effort: a
+    // check that cannot run says so in the result (`unverified`); it never fails a finished run.
+    const runVerification = async (): Promise<Verification | null> => {
+      clearVerification(dir);
+      if (config.verify === false || cancel.signal.aborted) return null;
+
+      try {
+        const verification = await verifyJob(dir, { runAs: config.runAs, proxyUrl: config.proxyUrl, timeoutSec: config.verifyTimeoutSec, redact, log, signal: cancel.signal });
+
+        if (verification) {
+          writeVerification(dir, verification);
+          log(`Check before the pull request: ${verification.status} — ${verification.summary} (${verification.durationSec}s)\n`);
+        }
+
+        return verification;
+      } catch (verifyError) {
+        jlog.warn({ err: verifyError }, 'could not check the result before uploading it');
+
+        return null;
+      }
+    };
+
+    const firstVerification = await runVerification();
+
+    // The check by a second model (review.ts), when the owner asked for one at launch. Never fails the job: whatever goes wrong with the reviewer ends the
+    // check as «unavailable», and that is said in the log and reported to bridge.
+    if (job.review && !cancel.signal.aborted) {
+      const reviewer = job.review;
+      let reviewProvider: ReturnType<typeof resolveProvider> | undefined;
+      let reviewProblem = '';
+
+      try {
+        reviewProvider = resolveProvider(reviewer.model, process.env, reviewer.provider);
+        if (reviewProvider.tool === 'openai-compatible') {
+          reviewerKey = reviewProvider.apiKey;
+          if (reviewProvider.supportsTools === false) reviewProblem = `${reviewProvider.model} does not call functions, so it cannot read the files`;
+        } else if (reviewProvider.tool === 'codex') reviewProblem = 'Codex cannot be the reviewer';
+        else requireShell();
+      } catch (reviewSetupError) {
+        reviewProblem = describeFailure(reviewSetupError);
+      }
+
+      const reviewerName = reviewProvider?.tool === 'openai-compatible' ? reviewProvider.model : reviewer.model;
+      log(`Review by ${reviewerName}: up to ${reviewer.maxRounds} redo${reviewer.maxRounds === 1 ? '' : 'es'} after remarks${provider.tool === 'codex' ? ' (a Codex run cannot be repeated: a verdict only)' : ''}\n`);
+
+      const reviewOnce = async (verification: Verification | null): Promise<ReviewVerdict | null> => {
+        if (reviewProblem || !reviewProvider) {
+          log(`Review: the reviewer cannot be run — ${redact(reviewProblem || 'no provider')}\n`);
+
+          return null;
+        }
+
+        let copy: string | undefined;
+
+        try {
+          const changes = describeChangesForReview(parcel, collectResult(dir, redact));
+          const reviewPrompt = buildReviewPrompt({ task: describeTask(parcel), changes, executorReply: result.output, verification });
+          // The reviewer reads a throwaway copy: whatever it writes goes with the copy, so it can say what is wrong but never change the result.
+          copy = makeRunDir(config.workDir, `review-${job.id}-`);
+          copyForReview(dir, copy);
+          shareRunDir(copy, config.runAs);
+
+          const timeoutMs = Math.min(REVIEW_TIMEOUT_SEC, timeoutSec) * 1000;
+          const run =
+            reviewProvider.tool === 'claude'
+              ? await runClaude(copy, reviewPrompt, reviewProvider.claudeModel, () => {}, config.proxyUrl, reviewer.claudeToken, timeoutMs, undefined, cancel.signal, undefined, REVIEWER_CLAUDE_ARGS)
+              : await runOpenAiCompatible(copy, reviewPrompt, reviewProvider as Exclude<typeof reviewProvider, { tool: 'claude' | 'codex' }>, () => {}, config.proxyUrl, timeoutMs, cancel.signal, undefined, { readOnly: true });
+
+          if (run.exitCode !== 0) {
+            log(`Review: the reviewer failed — ${redact(buildExitFailureMessage(run.exitCode, run.output))}\n`);
+
+            return null;
+          }
+
+          const verdict = parseVerdict(run.output);
+
+          if (!verdict) log('Review: the reviewer gave no usable verdict (no JSON object with "verdict": "ok" or "changes")\n');
+          else log(`Review: ${verdict.verdict === 'ok' ? 'ok' : `changes asked for (${verdict.issues.length})`} — ${redact(verdict.summary)}\n${verdict.issues.map((issue) => `  - ${redact(issue)}\n`).join('')}`);
+
+          return verdict;
+        } catch (reviewError) {
+          if (reviewError instanceof CancelledError) throw reviewError;
+          log(`Review: the reviewer failed — ${redact(describeFailure(reviewError))}\n`);
+
+          return null;
+        } finally {
+          if (copy) rmSync(copy, { recursive: true, force: true });
+        }
+      };
+
+      const outcome = await runReviewLoop(
+        {
+          maxRounds: reviewer.maxRounds,
+          canRework: provider.tool !== 'codex',
+          verify: runVerification,
+          review: reviewOnce,
+          rework: async (remarks, verification) => {
+            const redone = await execute(buildReworkPrompt(prompt, remarks, verification));
+
+            await accept(redone);
+            result = redone;
+          },
+          log,
+          aborted: () => cancel.signal.aborted,
+        },
+        firstVerification,
+      );
+
+      const summary = summariseReview(outcome.state, outcome.rounds, outcome.last, reviewerName, reviewProblem || undefined);
+
+      log(`Review ended: ${outcome.state}${outcome.rounds > 0 ? `, ${outcome.rounds} redo` : ''}\n`);
+
+      try {
+        await client.reportReview(job.id, { state: outcome.state, rounds: outcome.rounds, summary: redact(summary) });
+      } catch (reportError) {
+        jlog.warn({ err: reportError }, 'could not report how the review ended');
+      }
     }
 
     // Best-effort, like usage: questions are a convenience and must never fail a finished run.
@@ -295,22 +460,6 @@ export async function processJob(
         log(`Open questions reported: ${questions.length}\n`);
       } catch (questionsError) {
         jlog.warn({ err: questionsError }, 'could not report open questions');
-      }
-    }
-
-    // A3: the check the model was told to run, run by the worker itself, so it happens whether the model remembered or not. Best-effort: a
-    // check that cannot run says so in the result (`unverified`); it never fails a finished run.
-    clearVerification(jobDir);
-    if (config.verify !== false && !cancel.signal.aborted) {
-      try {
-        const verification = await verifyJob(jobDir, { runAs: config.runAs, proxyUrl: config.proxyUrl, timeoutSec: config.verifyTimeoutSec, redact, log, signal: cancel.signal });
-
-        if (verification) {
-          writeVerification(jobDir, verification);
-          log(`Check before the pull request: ${verification.status} — ${verification.summary} (${verification.durationSec}s)\n`);
-        }
-      } catch (verifyError) {
-        jlog.warn({ err: verifyError }, 'could not check the result before uploading it');
       }
     }
 
@@ -356,7 +505,7 @@ export async function processJob(
         jlog.error({ err: statusError }, 'could not confirm the stop to bridge');
       }
     } else {
-      if (error instanceof ClaudeRunError && /timed out/.test(error.message) && jobDir && downloadedParcel) {
+      if ((error instanceof ClaudeRunError || error instanceof CodexRunError) && /timed out/.test(error.message) && jobDir && downloadedParcel) {
         // Best-effort: names of what changed, and those files kept as a partial result; never fails the report.
         try {
           const base = downloadedParcel;
@@ -386,6 +535,8 @@ export async function processJob(
       }
     }
   } finally {
+    // The job ended before its Codex run did anything with the sign-in: hand it back unchanged, so it is not busy until the lease lapses.
+    await releaseCodex({ authJson: null, failure: null });
     clearInterval(flushInterval);
     clearInterval(cancelPoll);
 
@@ -414,5 +565,16 @@ export async function processJob(
         jlog.warn({ err, jobDir }, 'could not remove job dir');
       }
     }
+  }
+}
+
+// The secrets inside a Codex sign-in (its tokens), so none of them can reach bridge's job log.
+export function codexTokens(authJson: string | null | undefined): string[] {
+  if (!authJson) return [];
+  try {
+    const tokens = (JSON.parse(authJson) as { tokens?: Record<string, unknown> }).tokens ?? {};
+    return ['access_token', 'refresh_token', 'id_token'].map((key) => tokens[key]).filter((value): value is string => typeof value === 'string' && value.length >= 8);
+  } catch {
+    return [];
   }
 }
