@@ -20,22 +20,12 @@ jobs:
   pipeline:
     name: sync-shaped parcel → bridge → worker → pull
     runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: ntlstl-db-test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - uses: actions/checkout@v7
+      # Postgres from a pool of registries (mirrors first, Docker Hub last) instead of a `services:` block, which can only pull from Docker Hub —
+      # its anonymous rate limit (429) stopped every job at once on 2026-12-16. See infra/ci/pull-postgres.sh.
+      - name: Postgres (mirror first, Docker Hub last)
+        run: bash infra/ci/start-postgres.sh
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
