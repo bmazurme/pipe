@@ -195,12 +195,21 @@ export function scanForLeaks(targets: LeakScanTarget[]): LeakFinding[] {
   return targets.flatMap(scanOne);
 }
 
+// What a finding looks like in a log. A `token` is the whole high-entropy value (the Purge pages need it as the dictionary key, so `match` keeps it),
+// and printing it would write the very secret this check exists to catch a second time, in the clear, into a console, a CI log or a watch log: only its
+// first 4 characters and its length are shown. `secret` is already masked when found; email/ip/hostname stay whole — the operator needs them to decide.
+export function maskFindingValue(finding: LeakFinding): string {
+  if (finding.kind !== 'token') return finding.match;
+
+  return `${finding.match.slice(0, 4)}*** (${finding.match.length} chars)`;
+}
+
 // Ready-to-print summary shared by every consumer (sync, reports) so the
 // wording and the "this is a heuristic" caveat only live in one place.
 export function formatLeakFindings(findings: LeakFinding[], limit = 20): string {
   if (findings.length === 0) return '';
 
-  const lines = findings.slice(0, limit).map((f) => `  ${f.source}:${f.line} — possible ${f.kind}: ${f.match}`);
+  const lines = findings.slice(0, limit).map((f) => `  ${f.source}:${f.line} — possible ${f.kind}: ${maskFindingValue(f)}`);
   const more = findings.length > limit ? `\n  … and ${findings.length - limit} more` : '';
 
   return (
