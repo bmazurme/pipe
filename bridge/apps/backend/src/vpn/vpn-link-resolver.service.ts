@@ -58,27 +58,43 @@ export class VpnLinkResolver {
     const taken = new Set(primary);
     const links: string[] = [];
 
+    // Never waits on a panel: a standby with no cached links yet is refreshed behind the call and picked up by the next one.
     for (const connection of await this.connections.findStandby()) {
-      try {
-        for (const link of await this.linksOf(connection.id)) {
-          if (!taken.has(link)) {
-            taken.add(link);
-            links.push(link);
-          }
-        }
-      } catch (error) {
-        const last = this.skippedWarnedAt.get(connection.id) ?? 0;
-
-        if (Date.now() - last >= SKIPPED_WARN_EVERY_MS) {
-          this.skippedWarnedAt.set(connection.id, Date.now());
-          this.logger.warn(
-            `VPN «${connection.name}» is a standby but its links could not be read, skipped: ${error instanceof Error ? error.message : String(error)}`,
-          );
+      for (const link of this.cachedLinksOf(connection)) {
+        if (!taken.has(link)) {
+          taken.add(link);
+          links.push(link);
         }
       }
     }
 
     return links.slice(0, MAX_POOL_LINKS);
+  }
+
+  // The cached links of a standby connection (fresh or stale), or [] if none yet. A stale or missing entry starts a background
+  // refresh (shared via inFlight, not again within a TTL of the last failure); a failed one is mentioned with a throttled warning.
+  private cachedLinksOf(connection: { id: number; name: string }): string[] {
+    const { id } = connection;
+    const cached = this.cache.get(id);
+
+    if (cached && Date.now() - cached.at < LINK_TTL_MS) return cached.links;
+
+    const failed = this.failedAt.get(id);
+
+    if (!failed || Date.now() - failed.at >= LINK_TTL_MS) {
+      this.refreshInBackground(id).catch((error: unknown) => {
+        const last = this.skippedWarnedAt.get(id) ?? 0;
+
+        if (Date.now() - last >= SKIPPED_WARN_EVERY_MS) {
+          this.skippedWarnedAt.set(id, Date.now());
+          this.logger.warn(
+            `VPN «${connection.name}» is a standby but its links could not be read, skipped: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      });
+    }
+
+    return cached?.links ?? [];
   }
 
   private async linksOf(id: number): Promise<string[]> {
