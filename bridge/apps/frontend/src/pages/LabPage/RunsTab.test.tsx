@@ -244,7 +244,7 @@ describe('lab RunsTab issue prefill', () => {
 
     await pickIssue(user);
     await user.click(await screen.findByText('Без проверки'));
-    await user.click(await screen.findByRole('option', { name: 'Claude Opus' }));
+    await user.click(await screen.findByText('Claude Opus'));
     await user.click(screen.getByRole('button', { name: 'Запустить' }));
 
     await waitFor(() => expect(started).toHaveLength(1));

@@ -10,6 +10,38 @@ import { BRIDGE_VANTAGE, LinksService } from './links.service';
 const link = (host: string, port = 443, sni = 'example.com') =>
   `vless://11111111-2222-3333-4444-555555555555@${host}:${port}?type=tcp&security=reality&encryption=none&fp=firefox&sni=${sni}&sid=&pbk=PUBKEY#x`;
 
+// What the one upsert statement was asked to write: its parameters are the rows, eight to a row, in column order.
+function writtenRows(probes: { query: jest.Mock }, call = 0) {
+  const params = probes.query.mock.calls[call][1] as unknown[];
+  const rows: Array<Record<string, unknown>> = [];
+
+  for (let i = 0; i < params.length; i += 8) {
+    const [
+      vantage,
+      channelKey,
+      result,
+      tcpMs,
+      tlsMs,
+      detail,
+      probedAt,
+      changedAt,
+    ] = params.slice(i, i + 8);
+
+    rows.push({
+      vantage,
+      channelKey,
+      result,
+      tcpMs,
+      tlsMs,
+      detail,
+      probedAt,
+      changedAt,
+    });
+  }
+
+  return rows;
+}
+
 function build(
   over: {
     connections?: Array<{ id: number; name: string; isActive: boolean }>;
@@ -25,8 +57,9 @@ function build(
         : rows,
     ),
     delete: jest.fn(async () => undefined),
-    create: jest.fn((partial) => ({ ...partial })),
-    save: jest.fn(async (saved: Array<Record<string, unknown>>) => saved),
+    query: jest.fn<Promise<undefined>, [string, unknown[]]>(
+      async () => undefined,
+    ),
   };
   const connections = { findAll: jest.fn(async () => over.connections ?? []) };
   const links = {
@@ -141,79 +174,138 @@ describe('LinksService.channels', () => {
 
 describe('LinksService.ingest', () => {
   const NOW = new Date('2026-11-11T12:00:00Z');
-  const before = {
-    vantage: 'home',
-    channelKey: 'a:443',
-    result: 'ok',
-    tcpMs: 20,
-    tlsMs: 40,
-    detail: null,
-    probedAt: new Date('2026-11-11T11:59:00Z'),
-    changedAt: new Date('2026-11-11T09:00:00Z'),
-  };
 
-  it('keeps "since when" while the result stays the same, and restarts it when it changes', async () => {
-    const { service, probes } = build({
-      rows: [before, { ...before, channelKey: 'b:443', result: 'ok' }],
-    });
+  it('writes a whole report with ONE statement and never reads or saves row by row', async () => {
+    const { service, probes } = build();
 
     await service.ingest(
       'home',
       [
         { key: 'a:443', result: 'ok', tcpMs: 25, tlsMs: 50 },
         { key: 'b:443', result: 'tcp_timeout', detail: 'ETIMEDOUT' },
+        { key: 'c:443', result: 'ok' },
       ],
       NOW,
     );
 
-    const saved = probes.save.mock.calls[0][0] as Array<
-      Record<string, unknown>
-    >;
-
-    expect(saved[0]).toMatchObject({
-      result: 'ok',
-      tcpMs: 25,
-      changedAt: before.changedAt,
-      probedAt: NOW,
-    });
-    expect(saved[1]).toMatchObject({
-      result: 'tcp_timeout',
-      tcpMs: null,
-      detail: 'ETIMEDOUT',
-      changedAt: NOW,
-      probedAt: NOW,
-    });
+    expect(probes.query).toHaveBeenCalledTimes(1);
+    expect(probes.find).not.toHaveBeenCalled();
+    expect(writtenRows(probes)).toEqual([
+      {
+        vantage: 'home',
+        channelKey: 'a:443',
+        result: 'ok',
+        tcpMs: 25,
+        tlsMs: 50,
+        detail: null,
+        probedAt: NOW,
+        changedAt: NOW,
+      },
+      {
+        vantage: 'home',
+        channelKey: 'b:443',
+        result: 'tcp_timeout',
+        tcpMs: null,
+        tlsMs: null,
+        detail: 'ETIMEDOUT',
+        probedAt: NOW,
+        changedAt: NOW,
+      },
+      {
+        vantage: 'home',
+        channelKey: 'c:443',
+        result: 'ok',
+        tcpMs: null,
+        tlsMs: null,
+        detail: null,
+        probedAt: NOW,
+        changedAt: NOW,
+      },
+    ]);
   });
 
-  it('creates the row of a channel seen for the first time', async () => {
+  it('is an upsert on (vantage, channelKey) that keeps "since when" while the result is the same and restarts it when it changes', async () => {
+    const { service, probes } = build();
+
+    await service.ingest('home', [{ key: 'a:443', result: 'ok' }], NOW);
+
+    const sql = probes.query.mock.calls[0][0] as string;
+    const normalised = sql.replace(/\s+/g, ' ');
+
+    expect(normalised).toContain('INSERT INTO "link_probes"');
+    expect(normalised).toContain(
+      'ON CONFLICT ("vantage", "channelKey") DO UPDATE SET',
+    );
+    expect(normalised).toContain(
+      '"changedAt" = CASE WHEN "link_probes"."result" = EXCLUDED."result" THEN "link_probes"."changedAt" ELSE EXCLUDED."changedAt" END',
+    );
+    // the column is assigned before "result", so the CASE compares with the stored result, not the new one
+    expect(normalised.indexOf('"changedAt" = CASE')).toBeLessThan(
+      normalised.indexOf('"result" = EXCLUDED."result",'),
+    );
+    // only values go in as parameters, never into the text
+    expect(sql).not.toContain('a:443');
+    expect(sql).not.toContain('home');
+  });
+
+  it('numbers its parameters row by row, eight to a row', async () => {
     const { service, probes } = build();
 
     await service.ingest(
       'home',
-      [{ key: 'c:443', result: 'ok', tcpMs: 10, tlsMs: 20 }],
+      [
+        { key: 'a:443', result: 'ok' },
+        { key: 'b:443', result: 'ok' },
+      ],
       NOW,
     );
 
-    expect(probes.create).toHaveBeenCalledWith({
-      vantage: 'home',
-      channelKey: 'c:443',
-    });
-    expect(
-      (probes.save.mock.calls[0][0] as Array<Record<string, unknown>>)[0],
-    ).toMatchObject({ vantage: 'home', channelKey: 'c:443', changedAt: NOW });
+    const sql = probes.query.mock.calls[0][0] as string;
+
+    expect(sql).toContain(
+      '($1, $2, $3, $4, $5, $6, $7, $8), ($9, $10, $11, $12, $13, $14, $15, $16)',
+    );
+    expect((probes.query.mock.calls[0][1] as unknown[]).length).toBe(16);
   });
 
-  it('only looks at the vantage point that reported, and does nothing for an empty report', async () => {
-    const { service, probes } = build({
-      rows: [before, { ...before, vantage: 'cloud' }],
-    });
+  it('keeps the last entry of a channel named twice in one report (one statement cannot change a row twice)', async () => {
+    const { service, probes } = build();
 
-    await service.ingest('home', [{ key: 'a:443', result: 'ok' }], NOW);
+    await service.ingest(
+      'home',
+      [
+        { key: 'a:443', result: 'ok' },
+        { key: 'b:443', result: 'ok' },
+        { key: 'a:443', result: 'tcp_timeout', detail: 'late' },
+      ],
+      NOW,
+    );
+
+    expect(probes.query).toHaveBeenCalledTimes(1);
+    expect(
+      writtenRows(probes).map((row) => [row.channelKey, row.result]),
+    ).toEqual([
+      ['a:443', 'tcp_timeout'],
+      ['b:443', 'ok'],
+    ]);
+  });
+
+  it('does nothing at all for an empty report', async () => {
+    const { service, probes } = build();
+
     await service.ingest('home', [], NOW);
 
-    expect(probes.find).toHaveBeenCalledTimes(1);
-    expect(probes.find).toHaveBeenCalledWith({ where: { vantage: 'home' } });
-    expect(probes.save).toHaveBeenCalledTimes(1);
+    expect(probes.query).not.toHaveBeenCalled();
+  });
+
+  it('lets a failed write reach the caller', async () => {
+    const { service, probes } = build();
+
+    probes.query.mockRejectedValueOnce(new Error('connection lost'));
+
+    await expect(
+      service.ingest('home', [{ key: 'a:443', result: 'ok' }], NOW),
+    ).rejects.toThrow('connection lost');
   });
 });
 
@@ -246,7 +338,7 @@ describe('LinksService: probing from bridge', () => {
     await expect(service.probeFromBridge()).resolves.toBe(2);
 
     expect(spy).toHaveBeenCalledTimes(2);
-    const saved = probes.save.mock.calls[0][0] as Array<{
+    const saved = writtenRows(probes) as Array<{
       vantage: string;
       channelKey: string;
       result: string;
@@ -400,9 +492,7 @@ describe('LinksService: a worker reporting through its tunnel', () => {
       NOW,
     );
 
-    const saved = probes.save.mock.calls[0][0] as Array<
-      Record<string, unknown>
-    >;
+    const saved = writtenRows(probes);
 
     expect(
       saved.map((row) => [row.vantage, row.channelKey, row.result]),
@@ -424,7 +514,7 @@ describe('LinksService: a worker reporting through its tunnel', () => {
       NOW,
     );
 
-    const saved = probes.save.mock.calls[0][0] as Array<{ channelKey: string }>;
+    const saved = writtenRows(probes) as Array<{ channelKey: string }>;
 
     expect(saved.map((row) => row.channelKey)).toEqual(['e2e:github']);
   });
@@ -438,7 +528,7 @@ describe('LinksService: a worker reporting through its tunnel', () => {
     await expect(
       service.ingestWorker(99, [{ key: 'e2e:claude', result: 'ok' }]),
     ).rejects.toThrow(ForbiddenException);
-    expect(probes.save).not.toHaveBeenCalled();
+    expect(probes.query).not.toHaveBeenCalled();
   });
 
   it('drops the probes that nobody has refreshed for a week, after each round', async () => {
