@@ -1,0 +1,13 @@
+diff --git a/apps/backend/src/minio/minio.module.ts b/apps/backend/src/minio/minio.module.ts
+index acdecd0..76ad292 100644
+--- a/apps/backend/src/minio/minio.module.ts
++++ b/apps/backend/src/minio/minio.module.ts
+@@ -21,6 +21,8 @@ import { MINIO_TOKEN } from './minio.decorator';
+           accessKey: configService.getOrThrow('MINIO_ACCESS_KEY'),
+           secretKey: configService.getOrThrow('MINIO_SECRET_KEY'),
+           useSSL: false,
++          // Garage (S3 on the home boards) rejects the client's default region, us-east-1: it wants its own (`garage`). MinIO ignores it.
++          region: configService.get('MINIO_REGION') || undefined,
+         });
+         return client;
+       },

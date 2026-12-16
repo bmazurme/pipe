@@ -254,6 +254,101 @@ describe('runLoop', () => {
     assert.deepEqual(sleeps, ['sleep:7000', 'sleep:7000']);
   });
 
+  it('a worker the owner paused stays paused when the next settings fetch fails, even though the claim would go through', async () => {
+    const h = harness({
+      session: managed,
+      remotes: [remote({ enabled: false }), new Error('fetch failed')],
+      jobs: [job, job],
+      turns: [turn, turn],
+      passes: 2,
+    });
+
+    await runLoop(h.deps);
+
+    assert.ok(!h.events.includes('claim-job'), 'no job on either pass');
+    assert.ok(!h.events.includes('claim-chat'), 'no chat turn either');
+  });
+
+  it('a worker with a VPN takes no job and no chat turn on a pass whose settings fetch failed (the tunnel cannot be re-checked)', async () => {
+    const h = harness({
+      session: managed,
+      remotes: [remote({ vpnLinks: ['vless://a'] }), new Error('fetch failed')],
+      jobs: [null, job],
+      turns: [null, turn],
+      passes: 2,
+    });
+
+    await runLoop(h.deps);
+
+    assert.equal(h.events.filter((event) => event === 'claim-job').length, 1, 'only the pass whose fetch worked claims');
+    assert.equal(h.events.filter((event) => event === 'claim-chat').length, 1);
+    assert.equal(h.events[h.events.length - 1], 'sleep:3000');
+  });
+
+  it('a single vpnLink, cold standby links or a tunnel reported down count as a VPN too', async () => {
+    for (const vpn of [{ vpnLink: 'vless://a' }, { vpnStandbyLinks: ['vless://b'] }, { vpnDown: true }]) {
+      const h = harness({ session: managed, remotes: [remote(vpn), new Error('fetch failed')], jobs: [null, job], passes: 2 });
+
+      await runLoop(h.deps);
+
+      assert.equal(h.events.filter((event) => event === 'claim-job').length, vpn.vpnDown ? 0 : 1, JSON.stringify(vpn));
+    }
+  });
+
+  it('after a failed fetch the VPN worker is back at work as soon as a fetch succeeds', async () => {
+    const h = harness({
+      session: managed,
+      remotes: [remote({ vpnLinks: ['vless://a'] }), new Error('fetch failed'), remote({ vpnLinks: ['vless://a'] })],
+      jobs: [null, null, job],
+      passes: 3,
+    });
+
+    await runLoop(h.deps);
+
+    assert.equal(h.events.filter((event) => event === 'claim-job').length, 2);
+  });
+
+  it('a plain worker (no VPN, not paused) still claims after a failed fetch, with the last settings', async () => {
+    const h = harness({
+      session: managed,
+      remotes: [remote({ pollIntervalSec: 7, chatEnabled: false }), new Error('fetch failed')],
+      jobs: [null, job],
+      turns: [turn, turn],
+      passes: 2,
+    });
+
+    await runLoop(h.deps);
+
+    assert.equal(h.events.filter((event) => event === 'claim-job').length, 2);
+    assert.ok(!h.events.includes('claim-chat'), 'the last settings switched chat off, and a failed fetch does not switch it back on');
+  });
+
+  it('a managed worker whose very first fetch fails claims nothing until a fetch succeeds', async () => {
+    const h = harness({
+      session: managed,
+      remotes: [new Error('fetch failed'), new Error('fetch failed'), remote()],
+      jobs: [job, job, job],
+      turns: [turn, turn, turn],
+      passes: 3,
+    });
+
+    await runLoop(h.deps);
+
+    const firstClaim = h.events.indexOf('claim-job');
+    const fetches = h.events.slice(0, firstClaim).filter((event) => event === 'fetch-config').length;
+
+    assert.equal(fetches, 3, 'the first claim comes only after the third fetch, the one that worked');
+    assert.equal(h.events.filter((event) => event === 'claim-job').length, 1);
+  });
+
+  it('a legacy worker has no settings to fetch and is never held back', async () => {
+    const h = harness({ session: legacy, jobs: [job], passes: 1 });
+
+    await runLoop(h.deps);
+
+    assert.ok(h.events.includes('claim-job'));
+  });
+
   it('a worker bridge no longer knows forgets its key and waits to be enrolled again', async () => {
     const h = harness({
       session: managed,

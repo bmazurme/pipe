@@ -6,6 +6,7 @@ import { JOBS_PAGE_SIZE, useListJobsQuery, useListWorkersQuery, useLoadOlderJobs
 import { useIsNonOwner } from '../../store/hooks';
 import { PageHeader } from '../../widgets/PageHeader';
 import { ClaudeCredentialsCard } from './ClaudeCredentialsCard';
+import { CodexCredentialsCard } from './CodexCredentialsCard';
 import { isActive, JOB_IDLE_POLL_INTERVAL_MS, JOB_POLL_INTERVAL_MS, WORKER_STATUS_POLL_INTERVAL_MS } from './constants';
 import { JobDetailDialog } from './JobDetailDialog';
 import { JobList } from './JobList';
@@ -101,6 +102,8 @@ export function WorkerPage() {
           {activeTab === 'keys' && (
             <>
               <ClaudeCredentialsCard />
+
+              <CodexCredentialsCard />
 
               <ProviderCredentialsCard />
 

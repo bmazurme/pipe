@@ -194,6 +194,53 @@ describe('buildProposalDigest', () => {
   });
 });
 
+describe('buildProposalDigest — A5 closed pull requests', () => {
+  const filed = (
+    issueNumber: number,
+    title = 'Cache the list',
+  ): PastProposalItem => ({
+    category: 'performance',
+    title,
+    risk: 'low',
+    value: 3,
+    effort: 'm',
+    body: 'x',
+    issueNumber,
+  });
+
+  it("says a filed proposal's pull request was closed without a merge, with the reason the owner gave", () => {
+    const digest = buildProposalDigest(
+      [filed(7)],
+      ['performance'],
+      new Map([[7, 'wrong']]),
+    );
+
+    expect(digest).toContain(
+      'filed as issue #7, but its pull request was closed without merging — wrong, or based on a misreading',
+    );
+  });
+
+  it('keeps the plain outcome for a filed proposal nobody explained, and ignores reasons of other issues', () => {
+    expect(buildProposalDigest([filed(7)], ['performance'])).toContain(
+      'filed as issue #7',
+    );
+    expect(buildProposalDigest([filed(7)], ['performance'])).not.toContain(
+      'closed without merging',
+    );
+    expect(
+      buildProposalDigest([filed(7)], ['performance'], new Map([[8, 'wrong']])),
+    ).not.toContain('closed without merging');
+  });
+
+  it('a decline by the owner still wins over a closed pull request', () => {
+    const declined = { ...filed(7), declined: { reason: 'too-small' } };
+
+    expect(
+      buildProposalDigest([declined], ['performance'], new Map([[7, 'wrong']])),
+    ).toContain('declined by the owner: too small');
+  });
+});
+
 describe('parseBacklog', () => {
   it('keeps valid items and clamps risk, title and body', () => {
     const items = parseBacklog(

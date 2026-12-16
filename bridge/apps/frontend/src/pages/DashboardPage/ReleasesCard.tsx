@@ -20,8 +20,11 @@ const RESULT_LABEL: Record<DeployResult, string> = {
   failed: 'не поднялся',
 };
 
+const SITE_LABEL: Record<string, string> = { pi: 'дом', vm: 'облако' };
+
 // The last releases the deploying board reported: did the merge go out, did it hold, and which PRs were in it. A rollback also paused
-// the automation (Improve page), which is why it is shown here, next to the rest of the infrastructure.
+// the automation (Improve page), which is why it is shown here, next to the rest of the infrastructure. The same release is reported by each
+// site that runs it (home boards, cloud VM), so every row says where it went.
 export function ReleasesCard() {
   const { data, isLoading, isError, error } = useGetDashboardDeploysQuery(undefined, { pollingInterval: POLL_MS, skipPollingIfUnfocused: true });
   const releases = Array.isArray(data) ? data : [];
@@ -44,9 +47,12 @@ export function ReleasesCard() {
         </Text>
       ) : (
         releases.map((release) => (
-          <div key={`${release.sha}-${release.result}`} className={styles.row}>
+          <div key={`${release.sha}-${release.result}-${release.site}`} className={styles.row}>
             <Label theme={RESULT_THEME[release.result]}>{RESULT_LABEL[release.result]}</Label>
             <Text variant="body-2">{release.sha.slice(0, 7)}</Text>
+            <Label theme="unknown" size="xs">
+              {SITE_LABEL[release.site] ?? release.site}
+            </Label>
             <Text color="secondary" variant="caption-2">
               {release.prNumbers.length > 0 ? release.prNumbers.map((pr) => `#${pr}`).join(', ') : 'PR неизвестны'} · {formatRelativeTime(release.at)}
               {release.detail ? ` · ${release.detail}` : ''}

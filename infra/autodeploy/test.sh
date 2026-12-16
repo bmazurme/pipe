@@ -10,7 +10,7 @@ trap 'rm -rf "$T"' EXIT
 PASS=0; FAILED=0
 FIX="$T/fix"; BIN="$T/bin"; BRIDGE="$T/bridge-pi"; STATE="$T/state"
 mkdir -p "$FIX/files" "$BIN" "$BRIDGE" "$STATE"
-export PATH="$BIN:$PATH" FIX BRIDGE_DIR="$BRIDGE" STATE_DIR="$STATE" MAX_WAIT_SECONDS=1 SOAK_MINUTES=30 API_URL=http://api.test NOTIFY_CMD="$T/notify"
+export PATH="$BIN:$PATH" FIX BRIDGE_DIR="$BRIDGE" STATE_DIR="$STATE" MAX_WAIT_SECONDS=1 SOAK_MINUTES=30 VERIFY_SIGNATURES=off API_URL=http://api.test NOTIFY_CMD="$T/notify"
 
 printf '#!/usr/bin/env bash\nexit 0\n' > "$BIN/sleep"
 cat > "$T/notify" <<'SH'
@@ -69,14 +69,20 @@ case "$1 $2" in
       *Version.Index*) cat "$FIX/index-$name";;
       *ContainerSpec.Image*) cat "$FIX/image-$name";;
     esac;;
-  "node ls") [ -f "$FIX/failover" ] && printf 'n1\nn2\n';;
-  "node inspect") cat "$FIX/failover" 2>/dev/null;;
+  "node ls") if [ -f "$FIX/failover" ] || [ -f "$FIX/leadersite" ]; then printf 'n1\nn2\n'; fi;;
+  "node inspect") case "$*" in *leader-site*) cat "$FIX/leadersite" 2>/dev/null;; *) cat "$FIX/failover" 2>/dev/null;; esac;;
   "service ls") cat "$FIX/replicas";;
   "service rollback") echo "$3" >> "$FIX/rollbacks";;
   *) echo "unexpected docker $*" >&2; exit 1;;
 esac
 SH
-chmod +x "$BIN/curl" "$BIN/docker" "$BIN/sleep" "$T/notify"
+# ---- fake cosign: records what it was asked to verify; FIX_COSIGN=fail makes every verification fail
+cat > "$BIN/cosign" <<'SH'
+#!/usr/bin/env bash
+echo "$*" >> "$FIX/cosign-calls"
+[ "${FIX_COSIGN:-ok}" != fail ] || { echo 'Error: no matching signatures: none of the expected identities matched what was in the certificate' >&2; exit 1; }
+SH
+chmod +x "$BIN/curl" "$BIN/docker" "$BIN/sleep" "$T/notify" "$BIN/cosign"
 
 # ---- fake deploy scripts: what a stack deploy does to the (fake) Swarm, chosen by FIX_DEPLOY_MODE
 cat > "$BRIDGE/deploy.sh" <<'SH'
@@ -130,6 +136,7 @@ run; check "new release: exit 0" $?
 grep -q 'x: v2' "$BRIDGE/bridge-pi.yml" && grep -q 'x: v2' "$BRIDGE/worker-pi.yml" && grep -q 'x: v2' "$BRIDGE/worker-managed-pi.yml" && grep -q 'caddy v2' "$BRIDGE/Caddyfile"; check "new release: the stack files of that commit were put in place" $?
 cut -d' ' -f1,2 "$STATE/deployed.txt" | grep -q "^$(rid) bbbbbbbb$"; check "new release: recorded as deployed" $?
 grep -q '✅ Pi: развёрнута версия bbbbbbbb' "$FIX/notified"; check "new release: the owner is told" $?
+grep -q 'ЧТО СДЕЛАТЬ: ничего' "$FIX/notified"; check "new release: …and the message says what to do (nothing)" $?
 [ ! -s "$FIX/rollbacks" ]; check "new release: nothing rolled back" $?
 
 echo "# unhealthy: roll back what this deploy touched"
@@ -141,6 +148,7 @@ sort "$FIX/rollbacks" | tr '\n' ' ' | grep -q '^bridge_backend bridge_frontend b
 cut -d' ' -f1 "$STATE/failed.txt" | grep -q "^$(rid)$"; check "unhealthy: the release is remembered as failed" $?
 cut -d' ' -f1 "$STATE/deployed.txt" | grep -qv "^$(rid)$"; check "unhealthy: the deployed record is not moved" $?
 grep -q '🔴 Pi: версия cccccccc не поднялась' "$FIX/notified"; check "unhealthy: the owner is told" $?
+grep -q 'ЧТО СДЕЛАТЬ' "$FIX/notified"; check "unhealthy: …and what to do" $?
 
 echo "# the same failed release is not retried"
 fresh_swarm; run; check "failed release: exit 0" $?
@@ -158,6 +166,7 @@ FIX_DEPLOY_MODE=swarm-rollback run; code=$?
 [ ! -s "$FIX/rollbacks" ]; check "swarm rollback: we do NOT roll back again (that would go forward to the bad version)" $?
 cut -d' ' -f1 "$STATE/failed.txt" | grep -q "^$(rid)$"; check "swarm rollback: remembered as failed" $?
 grep -q 'сам откатил' "$FIX/notified"; check "swarm rollback: the owner is told Swarm did it" $?
+grep -q 'ЧТО СДЕЛАТЬ' "$FIX/notified"; check "swarm rollback: …and what to do (the owner's rule of 2026-12-11)" $?
 
 echo "# a deploy script that fails"
 fresh_swarm; set_published ffffffff6666 b6 f6 w6; files v6
@@ -290,6 +299,18 @@ rm -f "$FIX/failover"
 run; check "no failover label: deploys again" $?
 [ -n "$(calls)" ]; check "no failover label: the deploy scripts ran" $?
 
+echo "# the cloud VM leads (node label leader-site)"
+fresh_swarm; rm -f "$STATE/failed.txt"; set_published 44444444dddd b8 f8 w8; files v8
+printf 'ubuntu-white vm\nubuntu-red \n' > "$FIX/leadersite"
+run; code=$?
+[ "$code" -eq 0 ] && [ -z "$(calls)" ]; check "leader-site=vm on a node: nothing is deployed (this board must not start a second leader)" $?
+grep -q 'the site «vm» leads' "$T/out"; check "leader-site=vm: it says why" $?
+printf 'ubuntu-white pi\nubuntu-red \n' > "$FIX/leadersite"
+run; [ -n "$(calls)" ]; check "leader-site=pi is the normal state: it deploys" $?
+printf 'ubuntu-white \nubuntu-red \n' > "$FIX/leadersite"
+run; [ -n "$(calls)" ]; check "no leader-site label at all: it deploys" $?
+rm -f "$FIX/leadersite"
+
 echo "# reporting to bridge"
 export BRIDGE_API_KEY=brk_test
 reports_ok() { # <line number> <result> <sha prefix> <previous>  → the nth report has those fields
@@ -332,6 +353,63 @@ unset BRIDGE_API_KEY
 fresh_swarm; rm -f "$FIX/reports" "$STATE/failed.txt"; set_published 99999999cccc b15 f15 w15; files v15
 run; check "no key: deploys as before" $?
 [ ! -e "$FIX/reports" ] && [ ! -e "$STATE/deploy-report.pending" ]; check "no key: nothing sent, nothing kept" $?
+
+echo "# S9: signatures of the images (VERIFY_SIGNATURES)"
+sig_release() { fresh_swarm; rm -f "$FIX/cosign-calls" "$STATE/failed.txt" "$STATE/signature.txt"; set_published "$1" "$2" "$3" "$4"; files "$5"; }
+told() { grep -c "$1" "$FIX/notified" 2>/dev/null || true; }
+
+sig_release aaaa00000001 s1b s1f s1w s1
+VERIFY_SIGNATURES=warn run; code=$?
+[ "$code" -eq 0 ] && [ "$(calls)" = "deploy.sh ghcr stable;deploy-worker.sh ghcr stable;" ]; check "warn, signatures good: deploys" $?
+[ "$(wc -l < "$FIX/cosign-calls")" -eq 3 ]; check "warn, signatures good: all three images are verified" $?
+grep -q 'verify --certificate-identity https://github.com/bmazurme/pipe/.github/workflows/publish-images.yml@refs/heads/main --certificate-oidc-issuer https://token.actions.githubusercontent.com ghcr.io/bmazurme/pipe-bridge-backend@sha256:s1b' "$FIX/cosign-calls" \
+  && grep -q 'pipe-bridge-frontend@sha256:s1f' "$FIX/cosign-calls" && grep -q 'pipe-worker@sha256:s1w' "$FIX/cosign-calls"; check "…against the identity and issuer of publish-images.yml, by the digest stable points at" $?
+grep -q 'подписи образов проверены' "$FIX/notified"; check "warn, signatures good: the deployed message says they were verified" $?
+
+sig_release aaaa00000002 s2b s2f s2w s2
+FIX_COSIGN=fail VERIFY_SIGNATURES=warn run; code=$?
+[ "$code" -eq 0 ] && [ "$(calls)" = "deploy.sh ghcr stable;deploy-worker.sh ghcr stable;" ]; check "warn, signatures bad: deploys anyway" $?
+[ "$(told '⚠️ Pi: подпись образов')" -eq 1 ] && grep -q 'pipe-bridge-backend: Error: no matching signatures' "$FIX/notified"; check "warn, signatures bad: said once, with the first image and the reason" $?
+grep -q 'БЕЗ проверки подписей' "$FIX/notified"; check "warn, signatures bad: the deployed message says it went out unchecked" $?
+[ ! -f "$STATE/failed.txt" ] && [ "$(wc -l < "$FIX/cosign-calls")" -eq 1 ]; check "warn, signatures bad: it stops at the first bad image and the release is not «failed»" $?
+
+sig_release aaaa00000003 s3b s3f s3w s3
+mv "$BIN/cosign" "$T/cosign.away"
+VERIFY_SIGNATURES=warn run; code=$?
+[ "$code" -eq 0 ] && [ -n "$(calls)" ] && grep -q 'cosign is not installed' "$FIX/notified"; check "warn, no cosign on the board: deploys and says why it could not check" $?
+
+sig_release aaaa00000004 s4b s4f s4w s4
+VERIFY_SIGNATURES=enforce run; code=$?
+[ "$code" -eq 1 ] && [ -z "$(calls)" ]; check "enforce, no cosign: refused (exit 1), nothing deployed" $?
+mv "$T/cosign.away" "$BIN/cosign"
+
+sig_release aaaa00000005 s5b s5f s5w s5
+before_deployed="$(cat "$STATE/deployed.txt")"
+FIX_COSIGN=fail VERIFY_SIGNATURES=enforce run; code=$?
+[ "$code" -eq 1 ] && [ -z "$(calls)" ] && [ ! -s "$FIX/rollbacks" ]; check "enforce, signatures bad: exit 1, nothing deployed, nothing rolled back" $?
+[ ! -f "$STATE/failed.txt" ] && [ "$(cat "$STATE/deployed.txt")" = "$before_deployed" ]; check "enforce, signatures bad: not recorded as failed or deployed (nothing was changed)" $?
+[ "$(told '🔒 Pi: версия aaaa0000')" -eq 1 ]; check "enforce, signatures bad: the owner is told" $?
+FIX_COSIGN=fail VERIFY_SIGNATURES=enforce run; code=$?
+[ "$code" -eq 1 ] && [ "$(told '🔒 Pi: версия aaaa0000')" -eq 1 ] && [ -z "$(calls)" ]; check "enforce: asked again on the next pass, but told only once per release" $?
+VERIFY_SIGNATURES=enforce run; code=$?
+[ "$code" -eq 0 ] && [ -n "$(calls)" ] && cut -d' ' -f2 "$STATE/deployed.txt" | grep -q '^aaaa0000$'; check "enforce: once the signatures verify, the same release goes out" $?
+
+sig_release aaaa00000006 s6b s6f s6w s6
+FIX_COSIGN=fail VERIFY_SIGNATURES=enforce run now; code=$?
+[ "$code" -eq 1 ] && [ -z "$(calls)" ]; check "enforce: «now» skips the soak, not the signature check" $?
+FIX_COSIGN=fail VERIFY_SIGNATURES=warn run now; code=$?
+[ "$code" -eq 0 ] && [ -n "$(calls)" ]; check "…and VERIFY_SIGNATURES=warn with «now» is the way round it for one pass" $?
+
+sig_release aaaa00000007 s7b s7f s7w s7
+FIX_COSIGN=fail VERIFY_SIGNATURES=off run; code=$?
+[ "$code" -eq 0 ] && [ -n "$(calls)" ] && [ ! -e "$FIX/cosign-calls" ]; check "off: cosign is not even run" $?
+
+sig_release aaaa00000008 s8b s8f s8w s8
+FIX_COSIGN=fail VERIFY_SIGNATURES=strict run; code=$?
+[ "$code" -eq 0 ] && [ -n "$(calls)" ] && grep -q 'must be off, warn or enforce' "$T/out"; check "an unknown mode is treated as warn, with a line about it" $?
+
+VERIFY_SIGNATURES=enforce run status
+grep -q '^signatures: enforce' "$T/out"; check "status shows the mode" $?
 
 echo; echo "passed $PASS, failed $FAILED"
 [ "$FAILED" -eq 0 ]

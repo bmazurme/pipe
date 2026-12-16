@@ -7,6 +7,7 @@ import { BoardsAgentController, BoardsController } from './boards.controller';
 import { BoardMetricsService } from './board-metrics.service';
 import { DriftService } from './drift.service';
 import { WorkerAutoUpdateService } from './worker-auto-update.service';
+import { ScriptsAutoUpdateService } from './scripts-auto-update.service';
 import { BoardAutoUpdateSettings } from './entities/board-auto-update-settings.entity';
 import { Job } from '../worker/entities/job.entity';
 import { Worker } from '../worker/entities/worker.entity';
@@ -56,6 +57,7 @@ import { ScriptUpdate } from './entities/script-update.entity';
     BoardMetricsService,
     DriftService,
     WorkerAutoUpdateService,
+    ScriptsAutoUpdateService,
   ],
   exports: [
     BoardsService,

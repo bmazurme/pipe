@@ -15,10 +15,11 @@
 #   - only scripts listed in the agent's own manifest (manifest.txt, copied by hand with the agent), to the place THAT list gives;
 #   - only scripts that are already installed here (it does not put new files on a board);
 #   - only from a commit that is on `main` (GitHub's compare says "behind" or "identical"), fetched from GitHub at that commit;
-#   - the agent itself (board-agent.sh, manifest.txt — nothing else of infra/boardagent/) only through the self-update below: a broken
-#     agent would leave the board with no way to be fixed from here, so the new version must first pass its own `selftest` (run from a
+#   - the agent itself (board-agent.sh, manifest.txt, rollback.sh — nothing else of infra/boardagent/) only through the self-update below: a
+#     broken agent would leave the board with no way to be fixed from here, so the new version must first pass its own `selftest` (run from a
 #     staging copy), the old one is kept in STATE_DIR/agent-prev, and if the new one then crashes on its first run the rollback unit
-#     (rollback.sh, installed by hand with the agent) puts the old one back;
+#     (rollback.sh) puts the old one back. rollback.sh is the net under all of this, so a new one is installed only after IT passed
+#     `rollback.sh --selftest` (a real rollback in a throwaway directory) from the staging copy; the old one is kept as agent-prev/rollback.sh;
 #   - every shell script passes `bash -n` before it replaces anything; the old file is kept, and everything is put back if any file
 #     of the decision fails to install or to verify.
 # The result goes back to bridge (a message on Telegram and the page).
@@ -36,7 +37,7 @@
 # worker (and a named volume for the work directory, which a read-only root needs); off by default, so it is turned on one board at a time.
 #
 # Settings (/etc/pipe-boardagent.env, mode 600): BRIDGE_API_URL (https://api.bridge.ntlstl.dev), BRIDGE_API_KEY (a boards-only API key of
-# the OWNER, brk_…), OWNER, REPO, BRANCH, STATE_DIR, BRIDGE_PI_DIR, MANIFEST_FILE, CHECK_SCRIPT, BOARD_HOST. Tests: GITHUB_API.
+# the OWNER, brk_…), OWNER, REPO, BRANCH, STATE_DIR, BRIDGE_PI_DIR, BRIDGE_PI_OWNER (uid:gid of the scripts in it; default: the directory's owner), MANIFEST_FILE, CHECK_SCRIPT, BOARD_HOST. Tests: GITHUB_API, CHOWN_CMD.
 set -uo pipefail
 
 OWNER="${OWNER:-bmazurme}"
@@ -46,10 +47,13 @@ GITHUB_API="${GITHUB_API:-https://api.github.com}"
 RAW_HOST="${RAW_HOST:-https://raw.githubusercontent.com}"
 STATE_DIR="${STATE_DIR:-/var/lib/pipe-boardagent}"
 BRIDGE_PI_DIR="${BRIDGE_PI_DIR:-/home/pi/bridge-pi}"
+# R3: who the scripts in BRIDGE_PI_DIR belong to (uid:gid). Empty = whoever owns that directory — the board's user, `pi`. CHOWN_CMD is for the tests.
+BRIDGE_PI_OWNER="${BRIDGE_PI_OWNER:-}"
+CHOWN_CMD="${CHOWN_CMD:-chown}"
 MANIFEST_FILE="${MANIFEST_FILE:-/usr/local/lib/pipe-boardagent/manifest.txt}"
 CHECK_SCRIPT="${CHECK_SCRIPT:-/usr/local/lib/pipe-scriptcheck/check-scripts.sh}"
 HOST="${BOARD_HOST:-$(hostname)}"
-AGENT_VERSION=7
+AGENT_VERSION=10
 # S1(2): add the container hardening (see the header) when a worker is recreated. Off unless the board's settings file says WORKER_HARDEN=1.
 WORKER_HARDEN="${WORKER_HARDEN:-0}"
 WORKER_HARDEN_TMP_SIZE="${WORKER_HARDEN_TMP_SIZE:-128m}"
@@ -105,11 +109,17 @@ list_worker_containers() { # names, one per line
 # R2: which release a worker container is on, and which one `stable` is now — so bridge can tell «behind» and, when the owner switched it on, update by
 # itself. Both are manifest-list digests (what `docker pull` records in RepoDigests and what the registry answers for the tag); either may be missing, and
 # then nothing is said — never a guess.
+# An image keeps EVERY manifest-list digest it was pulled as: a release that rebuilt the image without changing a byte of it for this platform gives
+# the same image id and one more RepoDigest. So «the digest of the container» is not one value: if `stable` (WORKER_LATEST) is among them, the
+# container IS on it; only otherwise the first one stands for it. (Taking the first one always, as this once did, left the page saying «образ не
+# последний» after a successful update — the pull had added the new digest, behind the old one.)
 container_digest() { # container name
-  local id repo
+  local id repo digests
   repo="${WORKER_IMAGE%:*}"
   id="$(docker inspect -f '{{.Image}}' "$1" 2>/dev/null)" || return 0
-  docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$id" 2>/dev/null | grep -F "$repo@" | head -1 | sed 's/.*@//' || true
+  digests="$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$id" 2>/dev/null | grep -F "$repo@" | sed 's/.*@//' || true)"
+  if [ -n "${WORKER_LATEST:-}" ] && printf '%s\n' "$digests" | grep -qxF "$WORKER_LATEST"; then printf '%s\n' "$WORKER_LATEST"; return 0; fi
+  printf '%s\n' "$digests" | head -1
 }
 latest_worker_digest() {
   local repo tag path token
@@ -161,15 +171,16 @@ collect_health() {
     [ -r "$f" ] && keys=$((keys + $(grep -cEv '^[[:space:]]*(#|$)' "$f" 2>/dev/null || true)))
   done
   systemctl is-active --quiet ssh 2>/dev/null || systemctl is-active --quiet sshd 2>/dev/null || active=false
+  # What `stable` is now comes first: collect_workers compares each container's digests with it.
+  local latest=""
+  if [ -n "$(list_worker_containers 2>/dev/null)" ]; then latest="$(latest_worker_digest 2>/dev/null || true)"; fi
   local workers
-  workers="$(collect_workers 2>/dev/null)" || workers="[]"
+  workers="$(WORKER_LATEST="$latest" collect_workers 2>/dev/null)" || workers="[]"
   # Only a board that runs workers has a filter to be missing: true = in place, false = not installed or no longer applied.
   local egress=""
   if [ -n "$workers" ] && [ "$workers" != "[]" ]; then
     if [ -x "$EGRESS_SCRIPT" ] && "$EGRESS_SCRIPT" check >/dev/null 2>&1; then egress=true; else egress=false; fi
   fi
-  local latest=""
-  if [ -n "$workers" ] && [ "$workers" != "[]" ]; then latest="$(latest_worker_digest 2>/dev/null || true)"; fi
   WORKERS_JSON="${workers:-[]}" EGRESS="$egress" LATEST_DIGEST="$latest" DISK_USED="${used:-}" DISK_FREE_MB="${free:-}" INODES_USED="${inodes:-}" SSH_PASSWORD="${passwd:-}" SSH_KEYS="$keys" SSHD_ACTIVE="$active" python3 -c '
 import json, os
 def num(name):
@@ -227,6 +238,26 @@ installed_path_of() {
   return 1
 }
 
+# R3: who a script installed at $2 (the manifest's repo path $1) should belong to. The agent runs as root, so a file it writes is root's, and the
+# board's user can no longer overwrite it by hand: `scp` to ~/bridge-pi failed on exactly those (2026-11-25). A script of ~/bridge-pi goes to whoever
+# owns that directory (the board's user, `pi`); any other script keeps the owner it has. Prints uid:gid, or nothing when it cannot be told.
+owner_now() { stat -c %u:%g "$1" 2>/dev/null || stat -f %u:%g "$1" 2>/dev/null || true; }
+owner_for() {
+  local repo_path="$1" ref="$2"
+  case "$repo_path" in
+    infra/bridge-pi/*)
+      [ -z "$BRIDGE_PI_OWNER" ] || { printf '%s' "$BRIDGE_PI_OWNER"; return 0; }
+      [ ! -d "$BRIDGE_PI_DIR" ] || ref="$BRIDGE_PI_DIR" ;;
+  esac
+  owner_now "$ref"
+}
+# Never fatal: a script that is current and only has the wrong owner is better than an update that stopped over it.
+set_owner() { # path uid:gid
+  [ -n "$2" ] || return 0
+  [ "$(owner_now "$1")" != "$2" ] || return 0
+  "$CHOWN_CMD" "$2" "$1" 2>/dev/null || { log "could not give $1 to $2"; return 1; }
+}
+
 finish() { # ok(true|false) message
   local body
   body="$(OK="$1" MSG="$2" python3 -c 'import json, os; print(json.dumps({"ok": os.environ["OK"] == "true", "message": os.environ["MSG"][:3900]}))')"
@@ -262,34 +293,53 @@ verify_self_update() {
   log "agent update verified"
 }
 
-# Replaces the agent (and its manifest) with the versions of this decision, safely. Only after `selftest` of the NEW pair passed.
+# Replaces the agent (its manifest, its rollback) with the versions of this decision, safely. Only after `selftest` of the NEW agent passed — and,
+# for a new rollback.sh, after `rollback.sh --selftest` of that file passed: the net under an agent update must not be replaced by an untried one.
 update_self() { # work-dir, then the repo paths of the agent files that changed
   local work="$1"; shift
   local stage="$work/self" f dest base
   mkdir -p "$stage" "$STATE_DIR/agent-prev" || { finish false "cannot prepare the agent update"; return 1; }
-  local agent_dest manifest_dest
+  local agent_dest manifest_dest rollback_dest=""
   agent_dest="$(installed_path_of infra/boardagent/board-agent.sh)" || { finish false "the agent is not in the manifest"; return 1; }
   manifest_dest="$(installed_path_of infra/boardagent/manifest.txt)" || { finish false "the agent manifest is not in the manifest"; return 1; }
-  # The staging pair: the new file where the decision has one, the installed one otherwise.
+  # A rollback.sh that is not in this board's manifest, or not installed, is simply not updated (older boards had it by hand, or not at all).
+  rollback_dest="$(installed_path_of infra/boardagent/rollback.sh 2>/dev/null)" || rollback_dest=""
+  [ -f "$rollback_dest" ] || rollback_dest=""
+  # The staging set: the new file where the decision has one, the installed one otherwise.
   cp "$agent_dest" "$stage/board-agent.sh" && cp "$manifest_dest" "$stage/manifest.txt" || { finish false "cannot copy the installed agent for the check"; return 1; }
-  for f in "$@"; do cp "$work/$(basename "$f")" "$stage/$(basename "$f")"; done
-  chmod 755 "$stage/board-agent.sh"
+  [ -z "$rollback_dest" ] || cp "$rollback_dest" "$stage/rollback.sh" || { finish false "cannot copy the installed rollback for the check"; return 1; }
+  local new_rollback=0
+  for f in "$@"; do
+    base="$(basename "$f")"
+    if [ "$base" = rollback.sh ]; then
+      [ -n "$rollback_dest" ] || continue
+      new_rollback=1
+    fi
+    cp "$work/$base" "$stage/$base"
+  done
+  chmod 755 "$stage/board-agent.sh"; [ ! -f "$stage/rollback.sh" ] || chmod 755 "$stage/rollback.sh"
 
   local out
   out="$(MANIFEST_FILE="$stage/manifest.txt" bash "$stage/board-agent.sh" selftest 2>&1)" \
     || { finish false "the new agent did not pass its own check — nothing replaced: $(printf '%s' "$out" | tail -c 400)"; return 1; }
+  if [ "$new_rollback" = 1 ]; then
+    out="$(bash "$stage/rollback.sh" --selftest 2>&1)" \
+      || { finish false "the new rollback.sh did not pass its own check — nothing replaced: $(printf '%s' "$out" | tail -c 400)"; return 1; }
+  fi
 
   rm -rf "$STATE_DIR/agent-prev"; mkdir -p "$STATE_DIR/agent-prev"
   cp -p "$agent_dest" "$STATE_DIR/agent-prev/board-agent.sh" && cp -p "$manifest_dest" "$STATE_DIR/agent-prev/manifest.txt" \
     || { finish false "could not keep the old agent — nothing replaced"; return 1; }
+  [ -z "$rollback_dest" ] || cp -p "$rollback_dest" "$STATE_DIR/agent-prev/rollback.sh" || { finish false "could not keep the old rollback — nothing replaced"; return 1; }
   echo "$UPDATE_ID $(date +%s)" > "$STATE_DIR/agent-update.pending"
 
   for f in "$@"; do
     base="$(basename "$f")"
-    case "$base" in board-agent.sh) dest="$agent_dest" ;; *) dest="$manifest_dest" ;; esac
+    case "$base" in board-agent.sh) dest="$agent_dest" ;; rollback.sh) dest="$rollback_dest"; [ -n "$dest" ] || continue ;; *) dest="$manifest_dest" ;; esac
     if ! cp "$stage/$base" "$dest.new.$$" || ! chmod "$(stat -c %a "$dest" 2>/dev/null || stat -f %Lp "$dest" 2>/dev/null || echo 755)" "$dest.new.$$" || ! mv -f "$dest.new.$$" "$dest"; then
       rm -f "$dest.new.$$"
       cp -p "$STATE_DIR/agent-prev/board-agent.sh" "$agent_dest"; cp -p "$STATE_DIR/agent-prev/manifest.txt" "$manifest_dest"
+      [ -z "$rollback_dest" ] || cp -p "$STATE_DIR/agent-prev/rollback.sh" "$rollback_dest"
       rm -f "$STATE_DIR/agent-update.pending"
       finish false "could not install the new agent — the old one is back"
       return 1
@@ -584,8 +634,8 @@ if update:
     [ -n "$rp" ] || continue
     if ! printf '%s' "$rp" | grep -qE '^infra/[A-Za-z0-9_./-]+$' || printf '%s' "$rp" | grep -q '\.\.'; then finish false "refused a path: $rp"; return 0; fi
     case "$rp" in
-      infra/boardagent/board-agent.sh|infra/boardagent/manifest.txt) ;;
-      infra/boardagent/*) finish false "refused: only the agent and its manifest can be updated from here ($rp)"; return 0 ;;
+      infra/boardagent/board-agent.sh|infra/boardagent/manifest.txt|infra/boardagent/rollback.sh) ;;
+      infra/boardagent/*) finish false "refused: only the agent, its manifest and its rollback can be updated from here ($rp)"; return 0 ;;
     esac
     dest="$(installed_path_of "$rp")" || { finish false "refused: $rp is not in this board's manifest"; return 0; }
     [ -f "$dest" ] || { log "$rp is not installed here — skipped"; continue; }
@@ -611,28 +661,39 @@ if update:
   BACKUP="$STATE_DIR/backup/$UPDATE_ID"
   mkdir -p "$BACKUP" || { finish false "cannot write $STATE_DIR"; return 0; }
   DONE=()
-  local changed=() unchanged=0 mode tmp base self_changed=()
+  local changed=() unchanged=0 mode tmp base self_changed=() own was_owned=()
   for item in "${plan[@]}"; do
     rp="${item%%|*}"; dest="${item#*|}"; base="$(basename "$rp")"
-    if cmp -s "$work/$base" "$dest"; then unchanged=$((unchanged + 1)); continue; fi
+    own="$(owner_for "$rp" "$dest")"
+    if cmp -s "$work/$base" "$dest"; then
+      unchanged=$((unchanged + 1))
+      # Already current, but root-owned from an older update or a `sudo scp`: give it back, so the next `scp` by the board's user works.
+      case "$rp" in infra/bridge-pi/*) if [ -n "$own" ] && [ "$(owner_now "$dest")" != "$own" ] && set_owner "$dest" "$own"; then was_owned+=("$base"); fi ;; esac
+      continue
+    fi
     # The agent's own files go last, through update_self (self-check, kept copy, rollback).
     case "$rp" in infra/boardagent/*) self_changed+=("$rp"); continue ;; esac
     cp -p "$dest" "$BACKUP/$(basename "$dest")" || { restore; finish false "could not back up $dest"; return 0; }
     DONE+=("$dest|$rp")
     mode="$(stat -c %a "$dest" 2>/dev/null || stat -f %Lp "$dest" 2>/dev/null || echo 755)"
     tmp="$dest.new.$$"
-    if ! cp "$work/$base" "$tmp" || ! chmod "$mode" "$tmp" || ! mv -f "$tmp" "$dest"; then rm -f "$tmp"; restore; finish false "could not install $dest — the old files are back"; return 0; fi
+    if ! cp "$work/$base" "$tmp" || ! chmod "$mode" "$tmp"; then rm -f "$tmp"; restore; finish false "could not install $dest — the old files are back"; return 0; fi
+    # The new file is made by root; it takes the owner the old one had (or ~/bridge-pi's owner) BEFORE it replaces it.
+    case "$rp" in infra/bridge-pi/*) [ "$(owner_now "$dest")" = "$own" ] || was_owned+=("$base") ;; esac
+    set_owner "$tmp" "$own" || true
+    if ! mv -f "$tmp" "$dest"; then rm -f "$tmp"; restore; finish false "could not install $dest — the old files are back"; return 0; fi
     if ! cmp -s "$work/$base" "$dest"; then restore; finish false "$dest differs from the fetched file after installing — the old files are back"; return 0; fi
     changed+=("$base")
   done
 
   local note=""
+  [ "${#was_owned[@]}" -eq 0 ] || note="; ${#was_owned[@]} script(s) in ~/bridge-pi given back to their owner (${was_owned[*]})"
   if [ "${#self_changed[@]}" -gt 0 ]; then
     if ! update_self "$work" "${self_changed[@]}"; then
       # update_self reported its own failure; the other files of the decision stay installed (they were fine).
       return 0
     fi
-    note="; the agent itself updated (${self_changed[*]##*/}), kept as agent-prev until its first run succeeds"
+    note="$note; the agent itself updated (${self_changed[*]##*/}), kept as agent-prev until its first run succeeds"
   fi
 
   finish true "${#changed[@]} installed (${changed[*]:-none}), $unchanged already current; commit ${sha:0:7}$note"

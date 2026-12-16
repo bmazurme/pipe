@@ -56,6 +56,7 @@ import {
   weekRange,
   weekStartOf,
 } from './lab-digest';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const ADVANCE_EVERY_MS = 15_000;
 const AUTO_EVERY_MS = 10 * 60_000;
@@ -625,6 +626,7 @@ export class LabDigestService {
   // — progress —
 
   @Interval(ADVANCE_EVERY_MS)
+  @LeaderOnly()
   async advance(): Promise<void> {
     if (this.advancing) return;
 
@@ -728,6 +730,7 @@ export class LabDigestService {
   // Monday morning: the week that just ended, for every account that asked for it. Once per week and account — a digest that
   // failed or was deleted is not made again by itself (the owner can press the button).
   @Interval(AUTO_EVERY_MS)
+  @LeaderOnly()
   async autoWeekly(now = new Date()): Promise<void> {
     if (this.autoRunning || !autoDigestDue(now)) return;
 

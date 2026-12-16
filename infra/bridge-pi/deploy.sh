@@ -2,11 +2,11 @@
 #
 # Deploys the Pi stack. Run on white (the node labelled bridge-primary), from this directory:
 #
-#   ./deploy.sh ghcr [tag]   # pulls the images from GHCR (tag: a commit sha, `stable` — what autodeploy runs — or `latest`, default latest)
+#   ./deploy.sh ghcr <tag>   # pulls the images from GHCR; the tag is always named: a commit sha, `stable` (what autodeploy runs) or `latest`
 #   ./deploy.sh local        # the images build-images.sh left on this node (the tag in ~/.pipe/image-tag): the fallback when GitHub is
 #                            # unreachable. Deliberately NOT the default: a bare run once put a months-old local tag over a newer release.
 #   ./deploy.sh status       # services, replicas, health
-# Anything else (including no argument) prints this and does nothing.
+# Anything else (no argument, or `ghcr` without a tag) prints this and does nothing.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -21,8 +21,10 @@ fi
 
 # The source of the images must be named: a bare `./deploy.sh` used to mean "whatever tag build-images.sh left here", and did put an old
 # local build over the running release (2026-11-21: about twenty minutes of a rolled-back bridge).
+# `ghcr` needs its tag too (R3): «the newest» is a guess, and `latest` is not what the board runs (`stable`, after the soak).
 case "${1:-}" in
-  ghcr|local) ;;
+  ghcr) [ -n "${2:-}" ] || { sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; } ;;
+  local) ;;
   *)
     sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
@@ -33,6 +35,11 @@ esac
 # stack — that would bring the old primary and its diverged database back next to the promoted one.
 other="$(docker node ls -q 2>/dev/null | xargs -r docker node inspect --format '{{.Description.Hostname}} {{index .Spec.Labels "failover"}}' 2>/dev/null | awk -v me="$(hostname)" '$2=="active" && $1!=me {print $1}' | head -1 || true)"
 [ -z "$other" ] || { echo "a failover to $other is active — refusing to deploy from $(hostname). Failback is a deliberate procedure: infra/failover/README.md" >&2; exit 1; }
+
+# The CLOUD VM leads (infra/failover/switch-to-vm.sh puts the label `leader-site=vm` on a node): this stack must not come back next to it — two leaders. Gone with
+# `docker node update --label-rm leader-site <node>` after a deliberate switch back (the marker «leader-site» is what switch-to-vm.sh checks for before it switches).
+site_leads="$(docker node ls -q 2>/dev/null | xargs -r docker node inspect --format '{{.Description.Hostname}} {{index .Spec.Labels "leader-site"}}' 2>/dev/null | awk '$2 != "" && $2 != "pi" {print $2; exit}' || true)"
+[ -z "$site_leads" ] || { echo "the site «${site_leads}» leads (node label leader-site) — refusing to deploy from $(hostname): that would start a second leader. Switching back is a deliberate procedure: infra/failover/README.md" >&2; exit 1; }
 
 [ -f "$ENV_FILE" ] || { echo "no $ENV_FILE — run ./secrets.sh init" >&2; exit 1; }
 set -a
@@ -47,10 +54,17 @@ done
 [ ${#missing[@]} -eq 0 ] || { echo "missing in $ENV_FILE: ${missing[*]} (./secrets.sh set KEY)" >&2; exit 1; }
 [ -n "${YANDEX_ID:-}" ] || echo "WARNING: YANDEX_ID is empty — nobody will be able to sign in" >&2
 
+# The Caddyfile imports a snippet named by APPS_MODE; a name that is neither of the two makes Caddy refuse its config and restart in a loop — the
+# whole public entry of bridge would be down. So an unknown value stops the deploy here, before anything is touched. Empty/unset = apps_off.
+case "${APPS_MODE:-apps_off}" in
+  apps_off|apps_on) ;;
+  *) echo "APPS_MODE in $ENV_FILE is '$APPS_MODE': it must be apps_off or apps_on (Caddy would not start otherwise) — nothing deployed" >&2; exit 1 ;;
+esac
+
 RESOLVE=never
 if [ "${1:-}" = ghcr ]; then
   # Images from GitHub Container Registry (public packages — see infra/bridge-pi/README.md); the swarm resolves the tag to a digest.
-  IMAGE_TAG="${2:-latest}"
+  IMAGE_TAG="$2"
   IMAGE_BACKEND=ghcr.io/bmazurme/pipe-bridge-backend
   IMAGE_FRONTEND=ghcr.io/bmazurme/pipe-bridge-frontend
   export IMAGE_BACKEND IMAGE_FRONTEND
@@ -69,6 +83,10 @@ export CADDYFILE_HASH
 
 # shared by backend and vpn-client (Telegram goes out through the VPN proxy); idempotent
 docker network inspect telegram-proxy-net >/dev/null 2>&1 || docker network create -d overlay --attachable telegram-proxy-net >/dev/null
+
+# shared by Caddy and the stack `apps` (galkina, places: infra/pi-apps); idempotent. Caddy joins it whether or not the sites are switched on
+# (APPS_MODE), so a stack that declares it external needs it to exist.
+docker network inspect apps-net >/dev/null 2>&1 || docker network create -d overlay --attachable apps-net >/dev/null
 
 node="$(hostname)"
 docker node update --label-add bridge-primary=true "$node" >/dev/null

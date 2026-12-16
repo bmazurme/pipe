@@ -14,6 +14,7 @@ import {
   STATS_TIME_ZONE,
   visitorId,
 } from './landing-hits';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Visits older than this are dropped by the daily clean-up: the dashboard looks at most a year back.
@@ -229,6 +230,7 @@ export class PromoHitsService {
   }
 
   @Interval(6 * 60 * 60 * 1000)
+  @LeaderOnly()
   async cleanup(now: Date = new Date()): Promise<void> {
     try {
       await this.hits.delete({

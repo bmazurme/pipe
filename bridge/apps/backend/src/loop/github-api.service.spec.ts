@@ -39,6 +39,52 @@ describe('GithubApiService', () => {
     ).toBe('Bearer tok');
   });
 
+  it('lists the open pull requests, newest touched first, with what a list needs of each', async () => {
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(
+      ok([
+        {
+          number: 7,
+          title: 'Fix it',
+          draft: false,
+          head: { sha: 'abc' },
+          labels: [{ name: 'risk:low' }, { name: 'loop' }],
+          updated_at: '2026-12-01T10:00:00Z',
+        },
+        {
+          number: 6,
+          title: 'WIP',
+          head: { sha: 'def' },
+          labels: [],
+          updated_at: '2026-11-30T10:00:00Z',
+        },
+      ]),
+    );
+
+    const pulls = await make().listOpenPulls(500);
+
+    expect(fetchSpy.mock.calls[0][0]).toBe(
+      'https://api.github.com/repos/o/r/pulls?state=open&sort=updated&direction=desc&per_page=100',
+    );
+    expect(pulls).toEqual([
+      {
+        number: 7,
+        title: 'Fix it',
+        draft: false,
+        headSha: 'abc',
+        labels: ['risk:low', 'loop'],
+        updatedAt: '2026-12-01T10:00:00Z',
+      },
+      {
+        number: 6,
+        title: 'WIP',
+        draft: false,
+        headSha: 'def',
+        labels: [],
+        updatedAt: '2026-11-30T10:00:00Z',
+      },
+    ]);
+  });
+
   it('maps check runs to success / pending / failure / none', async () => {
     const state = async (
       runs: Array<{ status: string; conclusion: string | null }>,

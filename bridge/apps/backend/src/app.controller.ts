@@ -3,12 +3,14 @@ import { Response } from 'express';
 
 import { AppService } from './app.service';
 import { ExternalHeartbeatService } from './external-heartbeat/external-heartbeat.service';
+import { LeaderService } from './leader/leader.service';
 
 @Controller()
 export class AppController {
   constructor(
     private readonly appService: AppService,
     @Optional() private readonly heartbeat?: ExternalHeartbeatService,
+    @Optional() private readonly leader?: LeaderService,
   ) {}
 
   @Get()
@@ -30,5 +32,27 @@ export class AppController {
     return this.heartbeat
       ? { ...health, externalHeartbeat: this.heartbeat.status() }
       : health;
+  }
+
+  // R8: who is the leader. 200 while this site acts, 503 once another site holds a higher epoch (with LEADER_ENFORCE on). The watchers and the
+  // switch-over script read it; the Swarm healthcheck does not (a replaced site must not be restarted in a loop).
+  @Get('api/v1/health/leader')
+  getLeader(@Res({ passthrough: true }) res: Response) {
+    const status = this.leader?.status();
+
+    if (status && !status.leader) res.status(HttpStatus.SERVICE_UNAVAILABLE);
+
+    return (
+      status ?? {
+        site: 'single',
+        epoch: 0,
+        enforce: false,
+        leader: true,
+        superseded: false,
+        record: null,
+        checkedAt: null,
+        unreadable: false,
+      }
+    );
   }
 }

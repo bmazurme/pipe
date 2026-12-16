@@ -153,13 +153,19 @@ export class BridgeClient {
   }
 
   // Queues a worker job for an already-uploaded parcel; the result comes back to Storage under the same taskKey.
-  async createJob(sourceFileId: number, model: string): Promise<{ id: number; status: string }> {
+  // `includeHistory` makes bridge mix in the summarised outcomes of earlier worker runs of the same task (the parcel's taskKey);
+  // it is sent only when true, so a plain call posts exactly the body it always did.
+  async createJob(
+    sourceFileId: number,
+    model: string,
+    options: { includeHistory?: boolean } = {},
+  ): Promise<{ id: number; status: string }> {
     const response = await this.request(
       `${this.apiUrl}/api/v1/worker/jobs`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sourceFileId, model }),
+        body: JSON.stringify({ sourceFileId, model, ...(options.includeHistory ? { includeHistory: true } : {}) }),
       },
       API_TIMEOUT_MS,
     );

@@ -1,4 +1,10 @@
-import { Global, MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import {
+  Global,
+  MiddlewareConsumer,
+  Module,
+  NestModule,
+  RequestMethod,
+} from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { AuthModule } from '../auth/auth.module';
@@ -22,6 +28,9 @@ import { SecurityEventsService } from './security-events.service';
 })
 export class SecurityModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
-    consumer.apply(requestContext).forRoutes('*');
+    // Every route. Express 5 (Nest 11) wants a named wildcard; `{*splat}` also matches the bare root, which a plain `*splat` would not.
+    consumer
+      .apply(requestContext)
+      .forRoutes({ path: '{*splat}', method: RequestMethod.ALL });
   }
 }

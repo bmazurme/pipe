@@ -18,8 +18,10 @@ HOME_DIR="$(getent passwd "$USER_NAME" | cut -d: -f6)"
 command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 1; }
 install -d -m 755 "$LIB"
 install -m 755 "$SRC/autodeploy.sh" "$LIB/autodeploy.sh"
+# S9: the tool that verifies the signatures of the images (pinned, checksum-checked). SKIP_COSIGN=1 to leave it out: then VERIFY_SIGNATURES=warn only warns.
+[ "${SKIP_COSIGN:-}" = 1 ] || bash "$SRC/install-cosign.sh"
 [ -f /etc/pipe-autodeploy.env ] || {
-  printf '# OWNER=bmazurme\n# REPO=pipe\n# MAX_WAIT_SECONDS=420\n# NOTIFY_CMD=/usr/local/bin/notify-telegram\n' > /etc/pipe-autodeploy.env
+  printf '# OWNER=bmazurme\n# REPO=pipe\n# MAX_WAIT_SECONDS=420\n# VERIFY_SIGNATURES=warn   (off | warn | enforce)\n# NOTIFY_CMD=/usr/local/bin/notify-telegram\n' > /etc/pipe-autodeploy.env
   chmod 644 /etc/pipe-autodeploy.env
 }
 

@@ -4,6 +4,7 @@ import { Interval } from '@nestjs/schedule';
 import { NotifyService } from '../telegram/notify.service';
 import { keyHygiene } from './api-key-scope';
 import { ApiKeysService } from './api-keys.service';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const EVERY_MS = 6 * 60 * 60_000;
 
@@ -20,6 +21,7 @@ export class ApiKeyHygieneService {
   ) {}
 
   @Interval(EVERY_MS)
+  @LeaderOnly()
   async sweep(now = new Date()): Promise<number> {
     if (this.running || !this.notifier) return 0;
 

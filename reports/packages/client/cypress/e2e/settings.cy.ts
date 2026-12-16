@@ -3,14 +3,15 @@ describe('Settings page', () => {
     cy.visit('/settings');
   });
 
+  // Each group of fields is a <section>; the nearest <div> of a label is only its own field (labels sit above their controls since #1243).
   it('groups GitLab URL/token separately from the report fields', () => {
     cy.contains('label', 'GitLab URL')
-      .closest('div')
+      .closest('section')
       .should('contain.text', 'Токен доступа')
       .and('not.contain.text', 'ID пользователя');
 
     cy.contains('label', 'ID пользователя')
-      .closest('div')
+      .closest('section')
       .should('contain.text', 'Сотрудник')
       .and('contain.text', 'Компания');
   });

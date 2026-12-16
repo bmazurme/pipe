@@ -2,11 +2,15 @@ import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
+import { CloudService } from '../boards/cloud.service';
+
 // infra/backup/mirror-s3.sh writes a bare UTC stamp like "20261012T030000Z"
 // (no JSON framing) to this key, naming the newest snapshot folder.
 const LATEST_KEY = 'LATEST';
 // The status changes once a day; the dashboard polls every 20 s per tab.
 const CACHE_TTL_MS = 60_000;
+// What the cloud VM's agent calls the leader's own daily dump (infra/bridge-cloud/vm-agent-config.sh).
+const LEADER_DUMP_NAME = 'bridge-dump';
 const STAMP_PATTERN = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/;
 
 export interface BackupStatus {
@@ -14,6 +18,8 @@ export interface BackupStatus {
   lastBackupAt: string | null;
   rawBytes: number | null;
   error?: string;
+  // 'leader-dump' = the Garage mirror could not be read and the date is the cloud VM's own dump, as its agent reported it
+  source?: 'garage' | 'leader-dump';
 }
 
 function parseStamp(stamp: string): Date | null {
@@ -71,6 +77,7 @@ export class BackupStatusService implements OnModuleDestroy {
         },
         maxAttempts: 1,
       }),
+    @Optional() private readonly cloud?: CloudService,
   ) {}
 
   onModuleDestroy(): void {
@@ -84,18 +91,50 @@ export class BackupStatusService implements OnModuleDestroy {
     if (!client) {
       this.cached = null;
 
-      return { configured: false, lastBackupAt: null, rawBytes: null };
+      return (
+        (await this.fromLeaderDump()) ?? {
+          configured: false,
+          lastBackupAt: null,
+          rawBytes: null,
+        }
+      );
     }
 
     if (this.cached && this.cached.expiresAt > Date.now()) {
       return this.cached.status;
     }
 
-    const status = await this.fetchStatus(client);
+    let status = await this.fetchStatus(client);
+
+    // A second source, not a single one: when the Garage mirror cannot be read (the cloud VM leads, outside the home LAN) the leader's own dump is used.
+    if (!status.lastBackupAt) status = (await this.fromLeaderDump()) ?? status;
 
     this.cached = { status, expiresAt: Date.now() + CACHE_TTL_MS };
 
     return status;
+  }
+
+  private async fromLeaderDump(): Promise<BackupStatus | null> {
+    if (!this.cloud) return null;
+
+    try {
+      const at = await this.cloud.backupTakenAt(LEADER_DUMP_NAME);
+
+      return at
+        ? {
+            configured: true,
+            lastBackupAt: at.toISOString(),
+            rawBytes: null,
+            source: 'leader-dump',
+          }
+        : null;
+    } catch (error) {
+      this.logger.warn(
+        `Could not read the leader's dump from the cloud reports: ${message(error)}`,
+      );
+
+      return null;
+    }
   }
 
   private async fetchStatus(client: S3Client): Promise<BackupStatus> {

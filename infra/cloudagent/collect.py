@@ -11,8 +11,11 @@ Read-only: it asks Docker, `ss`, `curl` and a few files, never changes anything.
   EXPOSED_CHECK    ports that must not listen on every interface (default: 5432)
   BACKUP_FILES     "name=path ..." — the age of a backup is the age of that file (e.g. "bridge=/srv/backups/bridge/latest/meta.env")
   CERT_FILES       "name=path ..." — days left of a PEM certificate
-  REPL_CONTAINER   Postgres container whose pg_stat_replication tells the lag of the standby (REPL_USER, default postgres)
-  LEADER_FILE      a file holding "<site> <epoch>" (written by the leader mechanism, when there is one)
+  REPL_CONTAINER   Postgres container whose pg_stat_replication tells the lag of the standby (REPL_USER, default postgres; REPL_PORT, when it
+                   does not listen on 5432 — bridge-pg is on 5433; REPL_DB, default postgres: the user's own database may not exist)
+  LEADER_URL       bridge's own /api/v1/health/leader on this VM (http://127.0.0.1:3300/…): who leads according to the record, and whether THIS
+                   site acts as the leader (`active`) — a fenced standby answers 503 with the same JSON, which is read just the same
+  LEADER_FILE      a file holding "<site> <epoch>" (used when LEADER_URL gives nothing)
   VERSION_FILE     a file whose first word is the commit the stack runs
   PROC_DIR         where /proc is (a test hook)
 
@@ -284,13 +287,33 @@ def replication():
     if not container:
         return None
     query = "select count(*), coalesce(round(extract(epoch from max(replay_lag))::numeric, 1), 0) from pg_stat_replication where state = 'streaming'"
-    out = run(["docker", "exec", container, "psql", "-U", setting("REPL_USER", "postgres"), "-Atc", query])
+    args = ["docker", "exec", container, "psql", "-U", setting("REPL_USER", "postgres"), "-d", setting("REPL_DB", "postgres")]
+    if setting("REPL_PORT"):
+        args += ["-p", setting("REPL_PORT")]
+    out = run(args + ["-Atc", query])
     try:
         count, lag = (out or "").strip().split("|")
         return {"connected": int(count) > 0, "lagSec": float(lag) if int(count) > 0 else None}
     except ValueError:
         # Postgres itself not answering: the standby is certainly not being fed.
         return {"connected": False, "lagSec": None}
+
+
+def leader_from_url(url):
+    """{"site", "epoch", "active"} from bridge's /health/leader, or None when it does not answer or says something else.
+    site/epoch are the LEADER's (the record) when bridge could read it, else this site's own term; `active` is whether this site acts as the leader."""
+    out = run(["curl", "-s", "-m", "5", url], timeout=10)
+    try:
+        doc = json.loads(out or "")
+        record = doc.get("record") if isinstance(doc.get("record"), dict) else None
+        site = str((record or doc)["site"])
+        epoch = int((record or doc)["epoch"])
+        active = bool(doc["leader"])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    if not re.match(r"^[a-z0-9_-]{1,32}$", site) or epoch < 0:
+        return None
+    return {"site": site, "epoch": epoch, "active": active}
 
 
 def first_words(path, count):
@@ -320,9 +343,13 @@ def main():
     repl = replication()
     if repl is not None:
         report["replication"] = repl
-    leader = first_words(setting("LEADER_FILE"), 2) if setting("LEADER_FILE") else None
-    if leader and leader[1].isdigit():
-        report["leader"] = {"site": leader[0], "epoch": int(leader[1])}
+    leader = leader_from_url(setting("LEADER_URL")) if setting("LEADER_URL") else None
+    if leader:
+        report["leader"] = leader
+    else:
+        words = first_words(setting("LEADER_FILE"), 2) if setting("LEADER_FILE") else None
+        if words and words[1].isdigit():
+            report["leader"] = {"site": words[0], "epoch": int(words[1])}
     version = first_words(setting("VERSION_FILE"), 1) if setting("VERSION_FILE") else None
     if version:
         report["version"] = version[0][:64]

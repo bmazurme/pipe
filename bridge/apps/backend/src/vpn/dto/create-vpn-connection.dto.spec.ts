@@ -95,6 +95,32 @@ describe('CreateVpnConnectionDto', () => {
     ).toEqual([]);
   });
 
+  it('takes a single vless:// link in place of a subscription address, and refuses other schemes', async () => {
+    const link =
+      'vless://11111111-2222-3333-4444-555555555555@89.169.132.49:8443?type=tcp&security=reality&sni=ya.ru&pbk=PUB#yc-relay';
+
+    expect(
+      await errorsOf(CreateVpnConnectionDto, {
+        name: 'relay',
+        subscriptionUrl: link,
+      }),
+    ).toEqual([]);
+
+    for (const bad of [
+      'vmess://x',
+      'http://p.example/sub',
+      'vless:// has a space',
+      'ftp://p.example/x',
+    ]) {
+      expect(
+        await errorsOf(CreateVpnConnectionDto, {
+          name: 'relay',
+          subscriptionUrl: bad,
+        }),
+      ).toContain('subscriptionUrl');
+    }
+  });
+
   it('still asks for every panel field when there is no subscription link', async () => {
     expect(
       (await errorsOf(CreateVpnConnectionDto, { name: 'NL' })).sort(),
@@ -104,7 +130,7 @@ describe('CreateVpnConnectionDto', () => {
   it.each([
     ['http', 'http://api.provider.example/sub'],
     ['no host with a dot', 'https://localhost/sub'],
-    ['not an address', 'vless://u@h:443'],
+    ['another scheme', 'vmess://u@h:443'],
   ])(
     'refuses a subscription link that is %s',
     async (_label, subscriptionUrl) => {

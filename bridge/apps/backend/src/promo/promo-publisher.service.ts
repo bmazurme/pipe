@@ -11,6 +11,7 @@ import { LessThanOrEqual, Repository } from 'typeorm';
 import { PromoPost } from './entities/promo-post.entity';
 import { PromoPostsService } from './promo-posts.service';
 import { PromoTelegramService } from './promo-telegram.service';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const TICK_MS = 60_000;
 
@@ -49,6 +50,7 @@ export class PromoPublisherService implements OnModuleInit {
   }
 
   @Interval(TICK_MS)
+  @LeaderOnly()
   async tick(): Promise<void> {
     if (this.ticking) return;
 

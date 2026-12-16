@@ -25,6 +25,12 @@ function decodeBase64(text: string): string | null {
   return decoded.includes('://') ? decoded : null;
 }
 
+// A single vless:// link pasted in place of a subscription address (a relay of our own has no subscription page to serve):
+// nothing to download, the link IS the whole list. Same rules for it as for any link on a list (Reality, tcp).
+export function isDirectVlessLink(raw: string): boolean {
+  return /^vless:\/\/\S+$/i.test(raw.trim());
+}
+
 export function parseSubscriptionBody(body: string): ParsedSubscription {
   const text = body.trim();
   const plain = text.includes('://') ? text : (decodeBase64(text) ?? text);

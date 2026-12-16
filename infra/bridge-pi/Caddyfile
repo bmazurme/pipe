@@ -48,3 +48,41 @@
 		file_server
 	}
 }
+
+# The sites that moved from the cloud VM to this cluster (stack `apps`, infra/pi-apps): demo (galkina), place (the front of places) and core (the API of
+# places). They sit behind a switch, because a certificate is requested the moment a site block is loaded, and until its DNS name points here the
+# request fails and Caddy backs off — which would delay the first certificate after the cut-over (and spend Let's Encrypt's failed-validation allowance).
+# APPS_MODE comes from the container environment (bridge-pi.yml, which takes it from ~/.pipe/bridge.env): unset or `apps_off` = nothing here, `apps_on` =
+# the three sites. Switch on only once the names point at this board and the services answer (infra/pi-apps/README.md).
+# The upstreams are reached by service name over `apps-net`, a network shared with that stack. A site whose service is not running answers 502 after the
+# short retry below; it never affects the sites above.
+(apps_off) {
+}
+
+(apps_on) {
+	{$DEMO_HOST:demo.ntlstl.dev} {
+		encode zstd gzip
+		reverse_proxy galkina:3000 {
+			lb_try_duration 20s
+			lb_try_interval 500ms
+		}
+	}
+
+	{$PLACE_HOST:place.ntlstl.dev} {
+		encode zstd gzip
+		reverse_proxy places-front:80 {
+			lb_try_duration 20s
+			lb_try_interval 500ms
+		}
+	}
+
+	{$CORE_HOST:core.ntlstl.dev} {
+		encode zstd gzip
+		reverse_proxy places-back:3000 {
+			lb_try_duration 20s
+			lb_try_interval 500ms
+		}
+	}
+}
+
+import {$APPS_MODE:apps_off}

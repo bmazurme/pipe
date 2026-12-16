@@ -14,6 +14,7 @@ import { ChatSystemFactsService } from './chat-system-facts.service';
 import { ChatToolsController } from './chat-tools.controller';
 import { ChatController } from './chat.controller';
 import { ChatTurnsController } from './chat-turns.controller';
+import { ChatOneShotService } from './chat-oneshot.service';
 import { ChatService } from './chat.service';
 import { Chat } from './entities/chat.entity';
 import { ChatAttachment } from './entities/chat-attachment.entity';
@@ -36,8 +37,13 @@ import { ChatMessage } from './entities/chat-message.entity';
     ]),
   ],
   controllers: [ChatController, ChatTurnsController, ChatToolsController],
-  providers: [ChatService, ChatAttachmentsService, ChatSystemFactsService],
-  // The model router asks a short question of Haiku through a chat of its own.
-  exports: [ChatService],
+  providers: [
+    ChatService,
+    ChatAttachmentsService,
+    ChatSystemFactsService,
+    ChatOneShotService,
+  ],
+  // The model router asks a short question of Haiku through a chat of its own; the Habr digest asks its rating of articles the same way.
+  exports: [ChatService, ChatOneShotService],
 })
 export class ChatModule {}

@@ -36,7 +36,12 @@ flock -n 9 || { log "another run is active"; exit 1; }
 WORK="$BACKUP_DIR/snapshots/.incoming-$$"
 cleanup() { rm -rf "$WORK"; }
 trap cleanup EXIT
-fail() { alert "pull failed — the local copy is unchanged: $1"; exit 1; }
+fail() {
+  alert "pull failed — the local copy is unchanged: $1
+
+ЧТО СДЕЛАТЬ: прежняя копия здесь цела. 1) sudo journalctl -u 'pipe-backup*pull*' -n 40 на этом узле; 2) проверьте, что источник отвечает (ssh по ключу $SSH_KEY на $SOURCE) и что там свежий дамп (infra/backup, pipe-backup.service); 3) после исправления: sudo systemctl start pipe-backup-pull.service (на VM — pipe-backup-vm-pull.service)."
+  exit 1
+}
 
 mkdir -p "$WORK"
 log "pulling $SOURCE"

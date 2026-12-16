@@ -24,6 +24,7 @@ import { ImproveRun } from './entities/improve-run.entity';
 import { ImproveSchedule } from './entities/improve-schedule.entity';
 import { isDue, localDate, onAllowedWeekday, PR_LABEL } from './improve-shared';
 import { ImproveService } from './improve.service';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const SCHEDULE_TICK_MS = 60_000;
 
@@ -152,6 +153,7 @@ export class ImproveScheduleService implements OnModuleInit {
   }
 
   @Interval(SCHEDULE_TICK_MS)
+  @LeaderOnly()
   async tickSchedules(now = new Date()): Promise<void> {
     if (this.ticking || !this.github.isReady()) return;
 

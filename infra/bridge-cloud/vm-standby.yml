@@ -1,0 +1,34 @@
+# The TEST replica of the cloud VM's `bridge-pg`, on red (CLOUD-FIRST-PLAN Stage 4): a hot standby that streams over WireGuard from 10.77.0.1:5433. Deployed by vm-standby.sh as stack `bridgevm`.
+# It is NOT the home failover replica (that is `bridgesb`, streaming from white, untouched). The volume `vmstandby_pgdata` is filled by pg_basebackup in vm-standby.sh, so the first start
+# is already a standby (standby.signal + primary_conninfo in the volume). Nothing is published: it is reachable only inside its own stack network, read-only until promoted.
+# The settings that must not be lower than the primary's (max_connections 60, max_wal_senders 5) are the image defaults here (100, 10).
+version: '3.8'
+
+services:
+  standby:
+    image: postgres:16-alpine
+    volumes:
+      - vmstandby_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U postgres']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: '3' }
+    deploy:
+      replicas: 1
+      placement:
+        constraints: [node.hostname == ubuntu-red]
+      restart_policy:
+        condition: any
+        delay: 5s
+      resources:
+        limits: { cpus: '1.00', memory: 512M }
+        reservations: { memory: 128M }
+
+volumes:
+  vmstandby_pgdata:
+    external: true

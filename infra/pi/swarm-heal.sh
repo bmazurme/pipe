@@ -8,5 +8,7 @@ state="$(docker info --format '{{.Swarm.LocalNodeState}}' 2>/dev/null || echo un
 [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" = yes ] || { echo "swarm: error, but the clock is not synchronised yet — waiting"; exit 0; }
 echo "swarm: error with a synchronised clock — restarting docker"
 systemctl restart docker
-if [ -x /usr/local/bin/notify-telegram ]; then /usr/local/bin/notify-telegram "🔧 $(hostname): Docker стартовал с неверными часами и не вошёл в Swarm — перезапущен после синхронизации времени" || true; fi
+if [ -x /usr/local/bin/notify-telegram ]; then /usr/local/bin/notify-telegram "🔧 $(hostname): Docker стартовал с неверными часами и не вошёл в Swarm — перезапущен после синхронизации времени
+
+ЧТО СДЕЛАТЬ: ничего. Через минуту-две проверьте, что плата вернулась: docker node ls на любом менеджере (Ready). Если повторяется после каждого отключения питания — проверьте источник времени (infra/pi/README.md)." || true; fi
 exit 0

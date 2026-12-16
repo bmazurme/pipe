@@ -223,12 +223,25 @@ const DECLINE_MEANING: Record<string, string> = {
   'already-done': 'already done',
 };
 
-function proposalOutcome(item: PastProposalItem): string {
+function proposalOutcome(
+  item: PastProposalItem,
+  closedReasons: ReadonlyMap<number, string> = new Map(),
+): string {
   if (item.declined) {
     return `declined by the owner: ${DECLINE_MEANING[item.declined.reason] ?? item.declined.reason}`;
   }
 
   if (item.duplicateOf) return `duplicate of #${item.duplicateOf}`;
+
+  // A5: filed, and its pull request was closed without a merge — with the reason the owner gave.
+  const closedFor = item.issueNumber
+    ? closedReasons.get(item.issueNumber)
+    : undefined;
+
+  if (item.issueNumber && closedFor) {
+    return `filed as issue #${item.issueNumber}, but its pull request was closed without merging — ${DECLINE_MEANING[closedFor] ?? closedFor}`;
+  }
+
   if (item.issueNumber) {
     return item.started
       ? `filed as issue #${item.issueNumber}, in progress`
@@ -248,6 +261,8 @@ function proposalOutcome(item: PastProposalItem): string {
 export function buildProposalDigest(
   items: PastProposalItem[],
   categories: AnalysisCategory[],
+  // issue number → the reason the owner gave for closing its pull request unmerged (A5)
+  closedReasons: ReadonlyMap<number, string> = new Map(),
 ): string {
   const relevant = items
     .filter((item) => categories.includes(item.category))
@@ -257,7 +272,7 @@ export function buildProposalDigest(
 
   const lines = relevant.map(
     (item) =>
-      `- [${categoryLabel(item.category)}] ${item.title} — ${proposalOutcome(item)}`,
+      `- [${categoryLabel(item.category)}] ${item.title} — ${proposalOutcome(item, closedReasons)}`,
   );
 
   return lines.join('\n');

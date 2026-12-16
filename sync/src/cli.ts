@@ -96,6 +96,10 @@ program
   .option('--dry-run', 'show files, parcel name, encryption and leak findings without uploading')
   .option('--note <text>', 'private instruction for the agent, carried in the parcel only (not posted to GitLab)')
   .option('--run <model>', 'queue a worker job on bridge for this parcel (sonnet|opus|haiku|gpt|deepseek|qwen)')
+  .option(
+    '--with-history',
+    "with --run: mix in the outcomes of earlier worker runs of this issue, so the new run does not repeat their dead end",
+  )
   .action((name, projectId, iid, options) => pushIssueCommand(name, projectId, iid, options));
 
 program

@@ -12,6 +12,7 @@ import {
   mergeCounts,
   summarizeEvents,
 } from './summary';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const DEFAULT_RETENTION_DAYS = 30;
 export const MAX_EXPORT_ROWS = 20_000;
@@ -163,6 +164,7 @@ export class AppLogService {
   }
 
   @Cron(CronExpression.EVERY_DAY_AT_4AM)
+  @LeaderOnly()
   async prune(): Promise<void> {
     const days = this.retentionDays;
 

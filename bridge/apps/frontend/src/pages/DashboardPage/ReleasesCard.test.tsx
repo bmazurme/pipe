@@ -27,8 +27,8 @@ describe('ReleasesCard', () => {
       'fetch',
       vi.fn(async () =>
         json([
-          { sha: '9781a0d'.padEnd(40, 'a'), previousSha: 'c823ea5', result: 'rolled_back', detail: 'здоровье не прошло', prNumbers: [41, 42], at: new Date().toISOString() },
-          { sha: '5ccd3be'.padEnd(40, 'b'), previousSha: '9781a0d', result: 'deployed', detail: null, prNumbers: [], at: new Date(Date.now() - 3600_000).toISOString() },
+          { sha: '9781a0d'.padEnd(40, 'a'), previousSha: 'c823ea5', result: 'rolled_back', site: 'vm', detail: 'здоровье не прошло', prNumbers: [41, 42], at: new Date().toISOString() },
+          { sha: '5ccd3be'.padEnd(40, 'b'), previousSha: '9781a0d', result: 'deployed', site: 'pi', detail: null, prNumbers: [], at: new Date(Date.now() - 3600_000).toISOString() },
         ]),
       ),
     );
@@ -40,6 +40,35 @@ describe('ReleasesCard', () => {
     expect(screen.getByText(/здоровье не прошло/)).toBeTruthy();
     expect(screen.getByText('выкачен')).toBeTruthy();
     expect(screen.getByText(/PR неизвестны/)).toBeTruthy();
+    expect(screen.getByText('облако')).toBeTruthy();
+    expect(screen.getByText('дом')).toBeTruthy();
+  });
+
+  it('shows the same release once per site that ran it', async () => {
+    const at = new Date().toISOString();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json([
+          { sha: '9781a0d'.padEnd(40, 'a'), previousSha: null, result: 'deployed', site: 'vm', detail: null, prNumbers: [41], at },
+          { sha: '9781a0d'.padEnd(40, 'a'), previousSha: null, result: 'deployed', site: 'pi', detail: null, prNumbers: [41], at },
+        ]),
+      ),
+    );
+    renderCard();
+
+    expect(await screen.findAllByText('9781a0d')).toHaveLength(2);
+    expect(screen.getAllByText('выкачен')).toHaveLength(2);
+  });
+
+  it('names an unknown site as it came', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json([{ sha: '9781a0d'.padEnd(40, 'a'), previousSha: null, result: 'deployed', site: 'eu2', detail: null, prNumbers: [], at: new Date().toISOString() }])),
+    );
+    renderCard();
+
+    expect(await screen.findByText('eu2')).toBeTruthy();
   });
 
   it('explains how reports start to arrive when there are none yet', async () => {

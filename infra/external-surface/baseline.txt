@@ -1,9 +1,14 @@
 # S12: the ports that are MEANT to answer from the internet, one `host port` per line. Anything else that answers is reported
 # (external-surface.yml opens an issue). To accept a new one, add it here — in a pull request, which is the record of the decision.
 #
-# ntlstl.dev is the Yandex Cloud VM (notes.ntlstl.dev is the same address): ssh and https only (DEVELOPMENT-PLAN.md §8.3, measured from
-# a home board; ufw INPUT policy DROP and a DOCKER-USER rule keep published container ports closed).
+# ntlstl.dev is the Yandex Cloud VM (notes.ntlstl.dev is the same address): ssh, http and https (ufw INPUT policy DROP and a DOCKER-USER rule
+# keep published container ports closed). Port 80 is nginx on the host and is MEANT to answer: every vhost there answers it with
+# `return 301 https://$host$request_uri`, and certbot renews the 15 certificates with `authenticator = nginx` (HTTP-01 comes in on 80) —
+# closing it would stop the renewals. The first version of this file said «ssh and https only» because it was measured from a home board,
+# whose provider does not pass 80 from there; the GitHub-side scan (2026-11-30, issue #1384) was the first to see it. Checked on the VM:
+# `ss -ltnp` (nginx on 0.0.0.0:80), `ufw status` («Nginx Full»), `nginx -T`.
 ntlstl.dev 22
+ntlstl.dev 80
 ntlstl.dev 443
 #
 # bridge.ntlstl.dev is the home address (api.bridge.ntlstl.dev too): the router forwards 80 and 443 to white. If the first run lists more,

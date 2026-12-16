@@ -26,6 +26,7 @@ import { describeOutcome, describeStage } from './jobStage';
 import { FailureDiagnosisCard } from './FailureDiagnosisCard';
 import { ResultFilesSection } from './ResultFilesSection';
 import { RetryJobButton } from './RetryJobButton';
+import { describeReview, REVIEW_STATE_LABEL, REVIEW_THEME } from './reviewLabels';
 import { isActive, isStopping, JOB_POLL_INTERVAL_MS, MODEL_OPTIONS, STATUS_LABEL, STATUS_THEME } from './constants';
 
 // A limit chosen at launch is whole hours from the form, but the API takes any number of seconds.
@@ -111,6 +112,7 @@ export function JobDetailDialog({ jobId, onClose }: JobDetailDialogProps) {
       : null,
     job.historyCount ? { label: 'Итоги прошлых запусков', value: String(job.historyCount) } : null,
     job.usage ? { label: 'Расход', value: describeUsage(job.usage) } : null,
+    job.reviewModel ? { label: 'Проверка', value: describeReview(job) } : null,
   ].filter((field): field is { label: string; value: string } => field !== null);
 
   // A failed job keeps what a timed-out run had already produced, when the worker managed to upload it.
@@ -193,6 +195,14 @@ export function JobDetailDialog({ jobId, onClose }: JobDetailDialogProps) {
           <Alert theme="danger" view="filled" message={job.errorMessage} className={styles.detailError} />
         )}
         <FailureDiagnosisCard job={job} />
+        {job.reviewSummary && job.reviewState && (
+          <Alert
+            theme={REVIEW_THEME[job.reviewState]}
+            view="outlined"
+            title={`Проверка: ${REVIEW_STATE_LABEL[job.reviewState].toLowerCase()}`}
+            message={<span className={styles.reviewSummary}>{job.reviewSummary}</span>}
+          />
+        )}
 
         <JobLogs jobId={job.id} logs={job.logs ?? ''} active={jobIsActive} />
 

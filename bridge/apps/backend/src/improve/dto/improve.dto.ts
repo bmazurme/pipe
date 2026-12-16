@@ -296,6 +296,12 @@ export class SaveSettingsDto {
   @IsBoolean()
   planBeforeRun?: boolean;
 
+  // The model that checks the result of every run that changes the repository (worker/src/review.ts); null = no check; a missing field keeps what is stored.
+  @IsOptional()
+  @IsString()
+  @MaxLength(16)
+  reviewModel?: string | null;
+
   // A9: when a run on a cheap model fails, or CI stays red after the automatic repairs, try once more on the model a step up.
   @IsOptional()
   @IsBoolean()

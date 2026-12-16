@@ -17,8 +17,9 @@ name: Publish images (GHCR, multi-arch)
 # S9 — signed images and an SBOM. After the manifest of each image exists it is signed keyless with cosign (the GitHub OIDC identity of THIS
 # workflow, recorded in Sigstore's transparency log; there is no key to leak) and a CycloneDX SBOM of it is attached as a signed attestation and kept as a
 # workflow artifact. `stable` is signed too, and the promote job verifies all three with the exact command a verifier on a board would run. Signing is
-# deliberately NOT a gate yet: if Sigstore is down the images still publish (a failed step is a warning), because a blocked publish blocks fixes. Whether
-# the boards' auto-deploy must refuse an unsigned `stable` is a separate switch (DEVELOPMENT-PLAN S9, step 2).
+# deliberately NOT a gate: if Sigstore is down the images still publish (a failed step is a warning), because a blocked publish blocks fixes. Whether
+# the boards' auto-deploy refuses an unsigned `stable` is a separate switch on the board: VERIFY_SIGNATURES in infra/autodeploy (warn by default, enforce on
+# the owner's word). The cosign version installed there (infra/autodeploy/install-cosign.sh) must be the one the installer below brings.
 #
 # First publish creates the packages as private: either make them public in the
 # package settings or `docker login ghcr.io` on every node that pulls them.

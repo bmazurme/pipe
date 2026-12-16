@@ -16,12 +16,13 @@ import {
   preparingStaleMs,
   isClaudeModelName,
   requireLabModel,
+  requireReviewModel,
 } from '../improve/improve-shared';
 import { readZipball } from '../common/zip';
 import { launchIssueJob } from '../improve/issue-job';
 import { SharedAsyncCache } from '../common/shared-async-cache';
 import { ContextService } from '../context/context.service';
-import { ChannelFactsService } from '../channels/channel-facts.service';
+import { FactSourcesService } from '../facts/fact-sources.service';
 import { StorageService } from '../storage/storage.service';
 import { WORKER_CAPABILITY_LABEL } from '../worker/capabilities';
 import { JobStatus } from '../worker/entities/job.entity';
@@ -53,6 +54,7 @@ import {
   selectLabSnapshot,
   taskWithSkipped,
 } from './lab-result';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const ADVANCE_EVERY_MS = 15_000;
 // A run claimed for publishing and untouched this long was lost to a restart.
@@ -81,6 +83,8 @@ export type LabStartInput = {
   projectId: number;
   task: string;
   model: string;
+  // The model that checks the result (worker/src/review.ts); null/absent = no check.
+  reviewModel?: string | null;
   contextId?: number | null;
   // A branch other than the project's own, for this run only.
   baseBranch?: string;
@@ -118,7 +122,7 @@ export class LabRunsService {
     private readonly contexts: ContextService,
     private readonly publisher: LabPublishService,
     private readonly router: RouterService,
-    @Optional() private readonly channelFacts?: ChannelFactsService,
+    @Optional() private readonly facts?: FactSourcesService,
   ) {}
 
   list(userId: number, limit = 50, projectId?: number): Promise<LabRun[]> {
@@ -186,6 +190,7 @@ export class LabRunsService {
     scheduleId: number | null = null,
   ): Promise<{ run: LabRun; prepared: Promise<LabRun> }> {
     requireLabModel(input.model);
+    if (input.reviewModel) requireReviewModel(input.reviewModel);
 
     const project = await this.projects.findOwned(input.projectId, userId);
 
@@ -277,6 +282,7 @@ export class LabRunsService {
         title,
         task: input.task,
         model: input.model,
+        reviewModel: input.reviewModel || null,
         status: LabRunStatus.Preparing,
         executor,
         jobId: null,
@@ -319,8 +325,9 @@ export class LabRunsService {
         run.routing = routing;
       }
 
-      // What the task's public channels (YouTube, Instagram) show right now — the worker cannot read those sites itself.
-      const channels = await this.channelFacts?.describeFor(userId, input.task);
+      // What the task asks to know that the worker cannot read itself (A7): its public channels (YouTube, Instagram), the state of CI and of the
+      // pull requests, the Claude plan limits, the boards/releases/backup — whichever the task's words call for.
+      const factsText = await this.facts?.describeFor(userId, input.task);
 
       const { job } = await launchIssueJob(
         { storage: this.storage, workers: this.workers },
@@ -330,7 +337,7 @@ export class LabRunsService {
           task: {
             number: 'lab',
             title,
-            body: `${taskWithSkipped(input.task, snapshot.skipped)}\n\n${channels ? `${channels}\n\n` : ''}${labEnvironment(project.repo, baseBranch)}`,
+            body: `${taskWithSkipped(input.task, snapshot.skipped)}\n\n${factsText ? `${factsText}\n\n` : ''}${labEnvironment(project.repo, baseBranch)}`,
             repo: project.repo,
             baseBranch,
           },
@@ -341,6 +348,7 @@ export class LabRunsService {
           contextId: input.contextId,
           requiredCapability: requiredCapabilityOf(run.executor) ?? undefined,
           urgency: run.trigger === 'schedule' ? 'deferrable' : 'urgent',
+          reviewModel: run.reviewModel,
         },
       );
 
@@ -537,6 +545,7 @@ export class LabRunsService {
   }
 
   @Interval(ADVANCE_EVERY_MS)
+  @LeaderOnly()
   async advance(): Promise<void> {
     if (this.advancing) return;
 

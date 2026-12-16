@@ -1,7 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
+import { BoardMetricsService } from '../boards/board-metrics.service';
+
 const TIMEOUT_MS = 10_000;
+// The agents report every minute: a board that has been silent for longer than this is not «in line».
+const REPORT_FRESH_MS = 5 * 60_000;
 const DEFAULT_PROXY_URL = 'http://docker-proxy:2375';
 
 // The Swarm cluster's 4 boards. A board that dropped out of `GET /nodes`
@@ -26,6 +30,8 @@ export interface NodeStatus {
 export interface NodesStatus {
   nodes: NodeStatus[];
   error?: string;
+  // 'reports' = the Swarm could not be read and the states come from how recently each board's agent reported (the cloud VM as the leader)
+  source?: 'swarm' | 'reports';
 }
 
 interface DockerNode {
@@ -46,7 +52,10 @@ function toLabel(hostname: string): string {
 export class NodesService {
   private readonly logger = new Logger(NodesService.name);
 
-  constructor(private readonly configService: ConfigService) {}
+  constructor(
+    private readonly configService: ConfigService,
+    @Optional() private readonly metrics?: BoardMetricsService,
+  ) {}
 
   async getStatus(): Promise<NodesStatus> {
     const url = this.proxyUrl();
@@ -91,6 +100,31 @@ export class NodesService {
 
       this.logger.warn(`getStatus failed: ${message}`);
 
+      const seen = await this.reportedAt();
+
+      if (seen) {
+        const now = Date.now();
+
+        return {
+          source: 'reports',
+          error: message,
+          nodes: KNOWN_HOSTNAMES.map((hostname) => {
+            const at = seen.get(hostname);
+
+            return {
+              hostname,
+              label: toLabel(hostname),
+              state: !at
+                ? 'unknown'
+                : now - at.getTime() <= REPORT_FRESH_MS
+                  ? 'ready'
+                  : 'down',
+              availability: null,
+            };
+          }),
+        };
+      }
+
       return {
         nodes: KNOWN_HOSTNAMES.map((hostname) => ({
           hostname,
@@ -100,6 +134,23 @@ export class NodesService {
         })),
         error: message,
       };
+    }
+  }
+
+  // null = not available (no metrics service, or it failed): the caller then says «unknown», as before.
+  private async reportedAt(): Promise<Map<string, Date> | null> {
+    if (!this.metrics) return null;
+
+    try {
+      const seen = await this.metrics.lastSeen();
+
+      return seen.size > 0 ? seen : null;
+    } catch (error) {
+      this.logger.warn(
+        `Could not read when the boards last reported: ${error instanceof Error ? error.message : String(error)}`,
+      );
+
+      return null;
     }
   }
 

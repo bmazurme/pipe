@@ -10,6 +10,9 @@ import { VpnModule } from '../vpn/vpn.module';
 import { ClaudeCredentialsController } from './claude-credentials.controller';
 import { ClaudeCredentialsService } from './claude-credentials.service';
 import { ClaudeUsageService } from './claude-usage.service';
+import { CodexCredentialsController } from './codex-credentials.controller';
+import { CodexCredentialsService } from './codex-credentials.service';
+import { CodexCredential } from './entities/codex-credential.entity';
 import { ClaudeCredential } from './entities/claude-credential.entity';
 import { Job } from './entities/job.entity';
 import { LimitAlertState } from './entities/limit-alert-state.entity';
@@ -40,6 +43,7 @@ import { WorkersService } from './workers.service';
     TypeOrmModule.forFeature([
       Job,
       ClaudeCredential,
+      CodexCredential,
       WorkerHeartbeat,
       Worker,
       ProviderCredential,
@@ -49,6 +53,7 @@ import { WorkersService } from './workers.service';
   controllers: [
     WorkerController,
     ClaudeCredentialsController,
+    CodexCredentialsController,
     ProviderCredentialsController,
     WorkerStatusController,
     WorkersController,
@@ -59,6 +64,7 @@ import { WorkersService } from './workers.service';
     JobFinishNotifier,
     WorkersService,
     ClaudeCredentialsService,
+    CodexCredentialsService,
     LimitAlertsService,
     ClaudeUsageService,
     ProviderCredentialsService,
@@ -70,6 +76,7 @@ import { WorkersService } from './workers.service';
     WorkersService,
     ProviderCredentialsService,
     ClaudeCredentialsService,
+    CodexCredentialsService,
     RunCredentialsService,
   ],
 })

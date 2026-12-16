@@ -444,6 +444,36 @@ describe('buildAndUploadIssueParcel — --run', () => {
     rmSync(projectPath, { recursive: true, force: true });
   });
 
+  it('--run with --with-history asks bridge to mix in the earlier runs; --run alone posts the body unchanged', async () => {
+    const { projectPath, calls } = setup();
+    const project = makeProject(projectPath, { include: ['**/*.ts'] });
+    const withHistory = await buildAndUploadIssueParcel(project, config, issue, 'b', 't', { run: 'sonnet', withHistory: true });
+    const plain = await buildAndUploadIssueParcel(project, config, issue, 'b', 't', { run: 'sonnet' });
+    const jobCalls = calls.filter((c) => c.url.endsWith('/worker/jobs'));
+    assert.equal(jobCalls.length, 2);
+    assert.deepEqual(jobCalls[0].body, { sourceFileId: 7, model: 'sonnet', includeHistory: true });
+    assert.deepEqual(jobCalls[1].body, { sourceFileId: 7, model: 'sonnet' });
+    assert.ok(!('includeHistory' in (jobCalls[1].body as object)), 'no includeHistory key at all without the flag');
+    assert.deepEqual(withHistory?.job, { id: 42, status: 'queued', model: 'sonnet', withHistory: true });
+    assert.deepEqual(plain?.job, { id: 42, status: 'queued', model: 'sonnet' });
+    rmSync(projectPath, { recursive: true, force: true });
+  });
+
+  it('--with-history without --run fails before anything is uploaded', async () => {
+    const { projectPath, calls } = setup();
+    const project = makeProject(projectPath, { include: ['**/*.ts'] });
+    await assert.rejects(
+      buildAndUploadIssueParcel(project, config, issue, 'b', 't', { withHistory: true }),
+      /--with-history.*--run/,
+    );
+    await assert.rejects(
+      buildAndUploadIssueParcel(project, config, issue, 'b', 't', { withHistory: true, dryRun: true }),
+      /--with-history.*--run/,
+    );
+    assert.equal(calls.length, 0);
+    rmSync(projectPath, { recursive: true, force: true });
+  });
+
   it('rejects an unknown model, --dry-run and encrypting projects before uploading', async () => {
     const { projectPath, calls } = setup();
     const base = makeProject(projectPath, { include: ['**/*.ts'] });

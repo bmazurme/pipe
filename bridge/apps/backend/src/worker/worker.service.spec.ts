@@ -22,7 +22,7 @@ import { JobFinishNotifier } from './job-finish-notifier';
 import { JobSweepService } from './job-sweep.service';
 import { ProviderCredentialsService } from './provider-credentials.service';
 import { WorkerHeartbeatService } from './worker-heartbeat.service';
-import { WorkerService } from './worker.service';
+import { MAX_REVIEW_SUMMARY_CHARS, WorkerService } from './worker.service';
 
 const LOST_MESSAGE_TEXT =
   'Worker was restarted or lost while this job was running — the run did not finish';
@@ -463,6 +463,9 @@ describe('WorkerService', () => {
         deferrable: false,
         timeoutSec: null,
         notifyOnFinish: false,
+        reviewModel: null,
+        reviewProviderCredentialId: null,
+        reviewMaxRounds: null,
         resultPublicKey: null,
         taskKey: 'file:1',
         contextName: null,
@@ -472,6 +475,116 @@ describe('WorkerService', () => {
         status: JobStatus.Queued,
       });
       expect(job).toMatchObject({ id: 10, status: JobStatus.Queued });
+    });
+
+    describe('the check by a second model', () => {
+      beforeEach(() => {
+        storageService.findOwned!.mockResolvedValue({
+          id: 1,
+          originalName: '402-6.subscription.zip',
+        });
+        repository.save!.mockImplementation((job) =>
+          Promise.resolve({ id: 10, ...job }),
+        );
+      });
+
+      it('keeps the reviewer, its key and how many redos are allowed on the job', async () => {
+        await service.create(7, {
+          sourceFileId: 1,
+          model: JobModel.Sonnet,
+          reviewModel: JobModel.Deepseek,
+          reviewProviderCredentialId: 4,
+          reviewMaxRounds: 2,
+        });
+
+        expect(providerCredentials.existsFor).toHaveBeenCalledWith(
+          4,
+          7,
+          JobModel.Deepseek,
+        );
+        expect(repository.save).toHaveBeenCalledWith(
+          expect.objectContaining({
+            reviewModel: JobModel.Deepseek,
+            reviewProviderCredentialId: 4,
+            reviewMaxRounds: 2,
+          }),
+        );
+      });
+
+      it('allows one redo when the number is not given, and none (a verdict only) when 0', async () => {
+        await service.create(7, {
+          sourceFileId: 1,
+          model: JobModel.Sonnet,
+          reviewModel: JobModel.Gpt,
+        });
+        await service.create(7, {
+          sourceFileId: 1,
+          model: JobModel.Sonnet,
+          reviewModel: JobModel.Gpt,
+          reviewMaxRounds: 0,
+        });
+
+        expect(repository.save).toHaveBeenNthCalledWith(
+          1,
+          expect.objectContaining({ reviewMaxRounds: 1 }),
+        );
+        expect(repository.save).toHaveBeenNthCalledWith(
+          2,
+          expect.objectContaining({ reviewMaxRounds: 0 }),
+        );
+      });
+
+      it('rejects the very model that does the task: it is no second look', async () => {
+        await expect(
+          service.create(7, {
+            sourceFileId: 1,
+            model: JobModel.Gpt,
+            reviewModel: JobModel.Gpt,
+          }),
+        ).rejects.toThrow(/другая модель/);
+        expect(repository.save).not.toHaveBeenCalled();
+      });
+
+      it('rejects Codex as the reviewer, and a custom reviewer with no key', async () => {
+        await expect(
+          service.create(7, {
+            sourceFileId: 1,
+            model: JobModel.Sonnet,
+            reviewModel: JobModel.Codex,
+          }),
+        ).rejects.toThrow(/Codex/);
+        await expect(
+          service.create(7, {
+            sourceFileId: 1,
+            model: JobModel.Sonnet,
+            reviewModel: JobModel.Custom,
+          }),
+        ).rejects.toThrow(/ключ/);
+      });
+
+      it('rejects a key the account does not have for that reviewer', async () => {
+        providerCredentials.existsFor.mockResolvedValue(false);
+
+        await expect(
+          service.create(7, {
+            sourceFileId: 1,
+            model: JobModel.Sonnet,
+            reviewModel: JobModel.Gpt,
+            reviewProviderCredentialId: 99,
+          }),
+        ).rejects.toThrow(BadRequestException);
+        expect(repository.save).not.toHaveBeenCalled();
+      });
+
+      it('rejects reviewer settings without a reviewer', async () => {
+        await expect(
+          service.create(7, {
+            sourceFileId: 1,
+            model: JobModel.Sonnet,
+            reviewMaxRounds: 2,
+          }),
+        ).rejects.toThrow(/need a reviewModel/);
+      });
     });
 
     it('rejects a Claude credential the user does not own', async () => {
@@ -909,6 +1022,23 @@ describe('WorkerService', () => {
       expect(repository.findOne).not.toHaveBeenCalled();
       expect(repository.findOneBy).not.toHaveBeenCalled();
       expect(repository.save).not.toHaveBeenCalled();
+    });
+
+    it('caps the stored log: one marker past the cap, then no-ops, under-cap chunks append', async () => {
+      const builder = mockUpdateBuilder(repository, 1);
+
+      await service.appendLog(5, 7, 'chunk\n');
+
+      const set = builder.set.mock.calls[0][0] as { logs: () => string };
+      const sql = set.logs();
+      expect(sql).toContain('WHEN CHAR_LENGTH(logs) >= :max');
+      expect(sql).toContain('THEN logs || :marker');
+      expect(sql).toContain('ELSE logs || :chunk END');
+      expect(builder.setParameter).toHaveBeenCalledWith('max', 4_000_000);
+      expect(builder.setParameter).toHaveBeenCalledWith(
+        'marker',
+        expect.stringContaining('[log truncated at 4000000 chars'),
+      );
     });
 
     it('throws NotFoundException for an unknown or foreign job, loading nothing', async () => {
@@ -1955,6 +2085,53 @@ describe('WorkerService', () => {
     });
   });
 
+  describe('setReview', () => {
+    const held = (over = {}) => ({
+      id: 5,
+      userId: 7,
+      workerId: 3,
+      reviewModel: JobModel.Deepseek,
+      ...over,
+    });
+
+    it("stores how the check ended, with the reviewer's words capped", async () => {
+      repository.findOne!.mockResolvedValue(held());
+
+      await service.setReview(5, 7, 3, {
+        state: 'unresolved',
+        rounds: 1,
+        summary: 'x'.repeat(MAX_REVIEW_SUMMARY_CHARS + 500),
+      });
+
+      expect(repository.update).toHaveBeenCalledWith(
+        { id: 5, userId: 7 },
+        {
+          reviewState: 'unresolved',
+          reviewRounds: 1,
+          reviewSummary: 'x'.repeat(MAX_REVIEW_SUMMARY_CHARS),
+        },
+      );
+    });
+
+    it('is refused from a worker that does not hold the job', async () => {
+      repository.findOne!.mockResolvedValue(held({ workerId: 9 }));
+
+      await expect(
+        service.setReview(5, 7, 3, { state: 'passed', rounds: 0, summary: '' }),
+      ).rejects.toThrow('This job is not held by this worker');
+      expect(repository.update).not.toHaveBeenCalled();
+    });
+
+    it('is refused for a job that was never set up for a check', async () => {
+      repository.findOne!.mockResolvedValue(held({ reviewModel: null }));
+
+      await expect(
+        service.setReview(5, 7, 3, { state: 'passed', rounds: 0, summary: '' }),
+      ).rejects.toThrow(ConflictException);
+      expect(repository.update).not.toHaveBeenCalled();
+    });
+  });
+
   describe('retry', () => {
     const failed = (over = {}) => ({
       id: 5,
@@ -2480,6 +2657,27 @@ describe('WorkerService', () => {
         expect(claimSql()).not.toContain('"requiredCapability" = ANY');
       });
 
+      it('a managed worker whose claim response was lost gets the same job back, without a sweep', async () => {
+        workerRepository.findOneBy.mockResolvedValue(managed());
+        const held = { id: 77, status: 'claimed', workerId: 5 };
+
+        repository.findOne!.mockResolvedValue(held);
+
+        await expect(service.claim(7, undefined, 5)).resolves.toBe(held);
+        await expect(service.claim(7, undefined, 5)).resolves.toBe(held);
+        expect(repository.query).not.toHaveBeenCalled();
+      });
+
+      it('with nothing claimed recently, the sweep and claim run as before', async () => {
+        workerRepository.findOneBy.mockResolvedValue(managed());
+        repository.findOne!.mockResolvedValue(null);
+
+        await service.claim(7, undefined, 5);
+
+        expect(claimSql()).toContain('SKIP LOCKED');
+        expect(repository.query).toHaveBeenCalledTimes(2);
+      });
+
       it('a paused worker is given nothing — and nothing is claimed', async () => {
         workerRepository.findOneBy.mockResolvedValue(
           managed({ enabled: false }),
@@ -2816,6 +3014,56 @@ describe('WorkerService', () => {
           }),
         }),
       );
+    });
+
+    describe('the check by a second model', () => {
+      it('goes with the task when it is run again', async () => {
+        repository.findOne!.mockResolvedValue(
+          failed({
+            reviewModel: JobModel.Deepseek,
+            reviewProviderCredentialId: 4,
+            reviewMaxRounds: 2,
+          }),
+        );
+
+        await service.retry(5, 7);
+
+        expect(repository.save).toHaveBeenCalledWith(
+          expect.objectContaining({
+            reviewModel: JobModel.Deepseek,
+            reviewProviderCredentialId: 4,
+            reviewMaxRounds: 2,
+          }),
+        );
+      });
+
+      it('a job that was not checked is not checked on a retry either', async () => {
+        repository.findOne!.mockResolvedValue(
+          failed({
+            reviewModel: null,
+            reviewProviderCredentialId: null,
+            reviewMaxRounds: null,
+          }),
+        );
+
+        await service.retry(5, 7);
+
+        expect(repository.save).toHaveBeenCalledWith(
+          expect.objectContaining({ reviewModel: null }),
+        );
+      });
+
+      it("is dropped, not failed, when the retry moves to the reviewer's own model", async () => {
+        repository.findOne!.mockResolvedValue(
+          failed({ reviewModel: JobModel.Opus, reviewMaxRounds: 1 }),
+        );
+
+        await service.retry(5, 7, undefined, { model: JobModel.Opus });
+
+        expect(repository.save).toHaveBeenCalledWith(
+          expect.objectContaining({ model: JobModel.Opus, reviewModel: null }),
+        );
+      });
     });
 
     it('drops the Claude credential when switching to a provider model', async () => {

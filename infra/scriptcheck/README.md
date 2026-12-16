@@ -14,7 +14,7 @@ repository. That is how the uploads copy on red ran an old `uploads-pull.sh` for
 Only scripts that exist on the board are looked at (white has the auto-deploy, red the uploads copy…). The list is in the script
 (installed path → path in the repository); a test checks that every repository path in it exists. It also covers the deploy scripts
 that sit next to the stack files on white (`~/bridge-pi/deploy.sh`, `deploy-worker.sh`, … — `BRIDGE_PI_DIR`, default `/home/pi/bridge-pi`):
-nothing installs those, they are copied (`scp infra/bridge-pi/*.sh pi@HOST:~/bridge-pi/`), and a stale `deploy-worker.sh` makes the
+nothing but the owner's button installs those (`infra/boardagent/`, which keeps them the board user's) or they are copied by hand (`scp infra/bridge-pi/*.sh pi@HOST:~/bridge-pi/`), and a stale `deploy-worker.sh` makes the
 auto-deploy fail on newer stack files (the stack file reads `${TELEGRAM_PROXY_ALIAS}`, which only the newer script sets). A failed check never fails
 anything: an unreachable GitHub is logged and nothing more.
 

@@ -34,6 +34,7 @@ import { AppLog } from '../logs/entities/app-log.entity';
 import { SecurityEvent } from '../security/entities/security-event.entity';
 import { ClientHeartbeat } from '../loop/entities/client-heartbeat.entity';
 import { DeployRecord } from '../loop/entities/deploy-record.entity';
+import { SiteLeader } from '../leader/site-leader.entity';
 import { LoopControl } from '../loop/entities/loop-control.entity';
 import { LoopEvent } from '../loop/entities/loop-event.entity';
 import { LoopRun } from '../loop/entities/loop-run.entity';
@@ -53,6 +54,8 @@ import { TimeReportEntry } from '../time/entities/time-report-entry.entity';
 import { User } from '../users/entities/user.entity';
 import { LinkAlert } from '../links/entities/link-alert.entity';
 import { TelegramChat } from '../telegram/entities/telegram-chat.entity';
+import { HabrSettings } from '../habr/entities/habr-settings.entity';
+import { HabrArticle } from '../habr/entities/habr-article.entity';
 import { PromoTelegramTarget } from '../promo/entities/promo-telegram-target.entity';
 import { PromoAsset } from '../promo/entities/promo-asset.entity';
 import { PromoLandingRelease } from '../promo/entities/promo-landing-release.entity';
@@ -63,6 +66,7 @@ import { VpnConnection } from '../vpn/entities/vpn-connection.entity';
 import { VpnProfileToken } from '../vpn/entities/vpn-profile-token.entity';
 import { SystemSettings } from '../dashboard/entities/system-settings.entity';
 import { ClaudeCredential } from '../worker/entities/claude-credential.entity';
+import { CodexCredential } from '../worker/entities/codex-credential.entity';
 import { Job } from '../worker/entities/job.entity';
 import { LimitAlertState } from '../worker/entities/limit-alert-state.entity';
 import { RouterSettingsRow } from '../router/entities/router-settings.entity';
@@ -108,6 +112,7 @@ export const ENTITIES = [
   ChatMessage,
   ChatAttachment,
   ClaudeCredential,
+  CodexCredential,
   Context,
   VpnConnection,
   VpnProfileToken,
@@ -120,6 +125,7 @@ export const ENTITIES = [
   TaskCard,
   ReportsSettingsBackup,
   LoopControl,
+  SiteLeader,
   DeployRecord,
   LoopRun,
   LoopEvent,
@@ -147,4 +153,6 @@ export const ENTITIES = [
   PromoTelegramTarget,
   PromoLandingHit,
   TelegramChat,
+  HabrSettings,
+  HabrArticle,
 ];

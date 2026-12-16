@@ -40,6 +40,10 @@ export class LabSchedule extends BaseEntity {
   @Column({ type: 'varchar', length: 16 })
   model: string;
 
+  // The model that checks the result of every run of this schedule (worker/src/review.ts), or null = no check.
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  reviewModel: string | null;
+
   // Where it runs: 'any' worker (default) or a 'fusion' one (see lab-executor.ts).
   @Column({ type: 'varchar', length: 16, default: 'any' })
   executor: LabExecutor;

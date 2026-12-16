@@ -43,6 +43,15 @@ on a restored copy older than 36 h, on a restore slower than 30 min. Telegram: a
 
 RPO/RTO and what they are measured by: `docs/ha-dr-plan.md`, «RPO и RTO».
 
+## When the VM leads, the home dump is skipped, not failed
+While the VM is the leader the home database service (`bridge_postgres`) is scaled to **0/0** on purpose, so there is nothing on white to dump, and the VM's own
+dump (pulled to red, then mirrored) is the main backup. On a node that dumps (`DATABASE_URL` is set), a run and the hourly `--check` both log
+`skipped: the home database … is scaled to 0/0` and exit 0 — no «backup failed», no «N h old» alert about a database that is stopped. Only an explicit `0/0`
+counts: a missing service, `0/1`, or a docker that cannot be read stay real failures. `HOME_DB_SERVICE` names the service (empty = never skip); red's pull
+checks have no `DATABASE_URL` and never skip. The default service is bridge's: the places dump (`PG_DUMP` = `places-pgdump.sh`) is never skipped because of it
+(2026-12-12 that hid «places-db is not running» for a day). After the way back to the home the next 03:00 run dumps normally; until then `--check` may still report the age of
+the last (pre-switch) dump, which is true.
+
 ## Install on a Pi
 
 ```bash

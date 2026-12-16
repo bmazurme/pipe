@@ -158,6 +158,34 @@ export class ImproveController {
     );
   }
 
+  // A5: what the owner does with the analysis proposals, by direction, and why pull requests are closed unmerged.
+  @Get('quality/proposals')
+  proposalsView(
+    @Query('days', new DefaultValuePipe(90), ParseIntPipe) days: number,
+    @CurrentUser() user: { id: number },
+  ) {
+    return this.quality.proposals(user.id, Math.min(Math.max(days, 1), 365));
+  }
+
+  // A5: one click — why this pull request was closed without a merge. The next analysis is told. DELETE takes it back.
+  @Post('quality/prs/:number/close-reason')
+  @HttpCode(HttpStatus.OK)
+  closeReason(
+    @Param('number', ParseIntPipe) prNumber: number,
+    @Body() dto: DeclineItemDto,
+    @CurrentUser() user: { id: number },
+  ) {
+    return this.quality.setCloseReason(user.id, prNumber, dto.reason);
+  }
+
+  @Delete('quality/prs/:number/close-reason')
+  clearCloseReason(
+    @Param('number', ParseIntPipe) prNumber: number,
+    @CurrentUser() user: { id: number },
+  ) {
+    return this.quality.setCloseReason(user.id, prNumber, null);
+  }
+
   // Reads GitHub again now instead of waiting for the next scheduled sync (at most 40 pull requests per call; `remaining` says how many are left).
   @Post('quality/refresh')
   @HttpCode(HttpStatus.OK)
@@ -395,6 +423,7 @@ export class ImproveController {
       autoRedoConflicts: settings?.autoRedoConflicts ?? false,
       clarifyBeforeRun: settings?.clarifyBeforeRun ?? 'off',
       planBeforeRun: settings?.planBeforeRun ?? false,
+      reviewModel: settings?.reviewModel ?? null,
       ...(await this.escalationView(user.id, escalationFromSettings(settings))),
       ...(await this.autoStart.getFilingLimits(user.id)),
     };
@@ -417,6 +446,11 @@ export class ImproveController {
       dto.clarifyBeforeRun,
       dto.planBeforeRun,
     );
+    // The check by a second model: a missing field keeps what is stored, null (or an empty string) switches it off.
+    const reviewModel =
+      dto.reviewModel === undefined
+        ? (current?.reviewModel ?? null)
+        : await this.autoStart.saveReviewModel(user.id, dto.reviewModel);
     const escalation = await this.autoStart.saveEscalation(user.id, {
       enabled: dto.escalateOnFailure,
       capTaskUsd: dto.escalationCapTaskUsd,
@@ -434,6 +468,7 @@ export class ImproveController {
       autoRedoConflicts: saved.autoRedoConflicts,
       clarifyBeforeRun: saved.clarifyBeforeRun,
       planBeforeRun: saved.planBeforeRun,
+      reviewModel,
       ...(await this.escalationView(user.id, escalation)),
       ...limits,
     };

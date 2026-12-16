@@ -18,6 +18,11 @@ export class ImproveSettings {
   @Column({ type: 'varchar', length: 16, nullable: true })
   autoStartModel: string | null;
 
+  // The model that checks the result of every Improve run that changes the repository (worker/src/review.ts): after the main model, a second one reads
+  // what it did and sends it back for changes when it finds problems. null (default) = no check, the order as before.
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  reviewModel: string | null;
+
   // Parcels uploaded before this moment are never auto-started — switching the
   // feature on must not suddenly run everything already sitting in Storage.
   @Column({ type: 'timestamp', nullable: true })
@@ -67,6 +72,10 @@ export class ImproveSettings {
   // New issues per 24 hours across all directions.
   @Column({ type: 'smallint', default: 5 })
   dailyIssueCap: number;
+
+  // A5: the Monday (Moscow, YYYY-MM-DD) of the week the «what you do not accept» message was last handled for, so it goes out once a week.
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  lastDeclineDigestWeek: string | null;
 
   @CreateDateColumn({ type: 'timestamp' })
   createdAt: Date;

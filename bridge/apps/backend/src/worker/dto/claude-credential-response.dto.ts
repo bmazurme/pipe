@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 import type { ClaudeLimits } from '../claude-limits';
 import { ClaudeCredential } from '../entities/claude-credential.entity';
@@ -22,10 +22,9 @@ export class ClaudeCredentialResponseDto {
   authFailedJobId: number | null;
 
   // Runs, cost and tokens over the last 7 days (summed from jobs.usage); only the list endpoint fills it.
-  @ApiProperty({
+  @ApiPropertyOptional({
     type: 'object',
     nullable: true,
-    required: false,
     properties: {
       runs: { type: 'number' },
       costUsd: { type: 'number', nullable: true },

@@ -1,6 +1,7 @@
 import { Column, Entity, Index } from 'typeorm';
 
 import { BaseEntity } from '../../base.entity';
+import type { DeclineReason } from '../improve-shared';
 
 export type OutcomeState = 'open' | 'merged' | 'closed';
 export type FirstCi = 'success' | 'failure' | 'none';
@@ -67,6 +68,11 @@ export class ImproveOutcome extends BaseEntity {
   // A later pull request reverted this one.
   @Column({ type: 'boolean', default: false })
   reverted: boolean;
+
+  // A5: why the owner closed it without merging — one click on the Quality page, one of DECLINE_REASONS. Null until they say (and for a merged or open one).
+  // Fed back to the next analysis with the proposal it came from.
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  closeReason: DeclineReason | null;
 
   @Column({ type: 'timestamp' })
   checkedAt: Date;

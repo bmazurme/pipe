@@ -17,6 +17,8 @@ export enum JobModel {
   Qwen = 'qwen',
   // Any other OpenAI-compatible server, described by the stored key the job names (provider_credentials, provider 'custom').
   Custom = 'custom',
+  // OpenAI's Codex CLI on the owner's ChatGPT plan (a leased sign-in from codex_credentials), not an API key.
+  Codex = 'codex',
 }
 
 // The models that run through the `claude` CLI, and so use a stored Claude token and report plan limits.
@@ -24,6 +26,14 @@ export const CLAUDE_JOB_MODELS: readonly JobModel[] = [
   JobModel.Sonnet,
   JobModel.Opus,
   JobModel.Haiku,
+];
+
+// What the check ended with (Job.reviewState).
+export type ReviewState = 'passed' | 'unresolved' | 'unavailable';
+export const REVIEW_STATES: readonly ReviewState[] = [
+  'passed',
+  'unresolved',
+  'unavailable',
 ];
 
 export enum JobStatus {
@@ -133,6 +143,33 @@ export class Job extends BaseEntity {
 
   @Column({ type: 'smallint', nullable: true })
   historyCount: number | null;
+
+  // The check by a SECOND model (worker/review.ts). Set at launch (a parcel job, a Lab task, an Improve run); null = no check, the job runs as it always did.
+  // The same worker runs it after the main model finished: the reviewer reads the result in a throwaway copy of the job directory (it cannot change the result),
+  // and when it asks for changes the main model gets up to reviewMaxRounds more goes at them. A reviewer that cannot be reached never fails the job.
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  reviewModel: JobModel | null;
+
+  // Which stored API key the reviewer runs with (a 'custom' reviewer needs one); null = the account's first key for that provider.
+  @Column({ type: 'int', unsigned: true, nullable: true })
+  reviewProviderCredentialId: number | null;
+
+  // How many times the main model may redo the work after remarks (1–3); null = the default (REVIEW_DEFAULT_ROUNDS).
+  @Column({ type: 'smallint', nullable: true })
+  reviewMaxRounds: number | null;
+
+  // What the worker reported when it was done: 'passed', 'unresolved' (remarks left after the last round), 'unavailable' (no verdict: the reviewer could
+  // not be run or answered nothing usable). Null = no check was made (none asked, or the job ended before it).
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  reviewState: ReviewState | null;
+
+  // How many times the main model redid the work after remarks.
+  @Column({ type: 'smallint', nullable: true })
+  reviewRounds: number | null;
+
+  // The reviewer's last words, for a person: the summary and the remarks that were left (capped).
+  @Column({ type: 'text', nullable: true })
+  reviewSummary: string | null;
 
   // The run's time limit in seconds, chosen at launch; null = the worker's own jobTimeoutSec applies.
   @Column({ type: 'int', nullable: true })

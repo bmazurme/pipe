@@ -71,6 +71,25 @@ describe('JobDetailDialog', () => {
     expect(dialog.querySelector('.g-loader')).toBeTruthy();
   });
 
+  it('shows who checked the result, what came of it and the reviewer\'s remarks', async () => {
+    routes['GET worker/jobs/120'] = () =>
+      json({ ...job(120), reviewModel: 'deepseek', reviewMaxRounds: 1, reviewState: 'unresolved', reviewRounds: 1, reviewSummary: 'Не покрыт случай пустого файла' });
+    renderDialog(120);
+
+    expect(await screen.findByText('DeepSeek — замечания остались, переделок: 1')).toBeTruthy();
+    expect(screen.getByText('Проверка: замечания остались')).toBeTruthy();
+    expect(screen.getByText('Не покрыт случай пустого файла')).toBeTruthy();
+  });
+
+  it('says nothing about a check on a job that has none', async () => {
+    routes['GET worker/jobs/121'] = () => json({ ...job(121), reviewModel: null, reviewState: null, reviewSummary: null });
+    renderDialog(121);
+
+    await screen.findByText('Задача #121');
+    await waitFor(() => expect(screen.queryByText('Проверка')).toBeNull());
+    expect(screen.queryByText(/^Проверка:/)).toBeNull();
+  });
+
   it('says the job could not be loaded and can be closed', async () => {
     const user = userEvent.setup();
     const onClose = renderDialog(102);

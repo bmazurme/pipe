@@ -88,9 +88,19 @@ body="$(build)" || { log "could not build the report"; exit 1; }
 if [ "${1:-}" = "--dry" ]; then echo "$body"; exit 0; fi
 [ -n "${BRIDGE_API_KEY:-}" ] || exit 0
 
-resolve=()
-[ -z "${BRIDGE_RESOLVE:-}" ] || resolve=(--resolve "$BRIDGE_RESOLVE")
 # The key goes to curl as a config on stdin, never in argv.
-printf 'header = "Authorization: Bearer %s"\n' "$BRIDGE_API_KEY" \
-  | curl -K - -fsS --max-time 30 "${resolve[@]}" -X POST -H 'Content-Type: application/json' --data "$body" "$BRIDGE_API_URL/api/v1/boards/agent/nas" >/dev/null \
-  || { log "bridge did not take the report"; exit 1; }
+send() { # send [host:port:ip to pin]
+  local args=(-K - -fsS --max-time 30 -X POST -H 'Content-Type: application/json' --data "$body")
+  [ -z "${1:-}" ] || args+=(--resolve "$1")
+  printf 'header = "Authorization: Bearer %s"\n' "$BRIDGE_API_KEY" | curl "${args[@]}" "$BRIDGE_API_URL/api/v1/boards/agent/nas" >/dev/null
+}
+# Through the stack's LAN address first; the ordinary way (the public name — whoever leads now, the cloud VM included) when that address could not be
+# reached at all (curl 6/7/28/35/52/56) — never after an answer, so a report is not sent twice. Without this the NAS went silent the moment the leader
+# moved off the home stack (2026-12-04: «NAS не присылает отчёт»): the pinned address is dead then, and nothing else was tried.
+code=0
+if [ -n "${BRIDGE_RESOLVE:-}" ]; then
+  send "$BRIDGE_RESOLVE" && exit 0
+  code=$?
+  case "$code" in 6|7|28|35|52|56) ;; *) log "bridge did not take the report (curl $code)"; exit 1 ;; esac
+fi
+send || { log "bridge did not take the report"; exit 1; }

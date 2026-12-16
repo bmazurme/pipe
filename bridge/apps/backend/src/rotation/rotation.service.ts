@@ -28,6 +28,7 @@ import {
   type RotationStatus,
   worst,
 } from './rotation';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const SWEEP_EVERY_MS = 6 * 60 * 60_000;
 const PENDING_CACHE_MS = 5 * 60_000;
@@ -203,6 +204,7 @@ export class RotationService {
 
   // Overdue rotations and failing key copies reach Telegram — once a week per item, because a reminder every six hours is how reminders get muted.
   @Interval(SWEEP_EVERY_MS)
+  @LeaderOnly()
   async sweep(now = new Date()): Promise<number> {
     if (this.sweeping || !this.notifier || !this.access) return 0;
 

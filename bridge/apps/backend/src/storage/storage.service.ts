@@ -25,6 +25,7 @@ import { UploadFileMetaDto } from './dto/upload-file-meta.dto';
 import { StoredFile, StoredFileDirection } from './entities/stored-file.entity';
 import { FILE_STORE, type FileStore } from './file-store/file-store';
 import { type SendDone, sendStoredFile } from './file-store/send-stored-file';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const PRUNE_BATCH_SIZE = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -209,6 +210,7 @@ export class StorageService {
   // Opt-in retention (STORAGE_RETENTION_DAYS; unset or 0 = keep everything): drops files nobody ever
   // downloaded. Walks by id so a row whose delete keeps failing cannot stall the batches after it.
   @Cron(CronExpression.EVERY_DAY_AT_4AM)
+  @LeaderOnly()
   async pruneStale(): Promise<number> {
     const days = Number(process.env.STORAGE_RETENTION_DAYS);
 
@@ -228,6 +230,7 @@ export class StorageService {
   // it holds the whole (anonymized) project context. Only what reports uploads as an outbound issue parcel qualifies — channel 'issue',
   // direction 'outbound', the `.subscription.zip` name; a file put in by hand on the Storage page has no channel and stays as it is.
   @Cron(CronExpression.EVERY_HOUR)
+  @LeaderOnly()
   async pruneReportsParcels(): Promise<number> {
     const raw = process.env.STORAGE_REPORTS_PARCEL_DAYS;
     const days =

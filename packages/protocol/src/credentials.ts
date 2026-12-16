@@ -5,13 +5,22 @@
 // carry a secret: bridge's chat composer (a warning before sending) and mirrored, with bridge's own
 // key prefixes, by the backend's redaction of stored chat messages.
 
+import { isPlaceholderValue } from './leakScan.js';
+
 export interface CredentialPattern {
   /** Short name shown to the person, e.g. "ключ Anthropic". */
   label: string;
   pattern: RegExp;
+  /** A match that has the shape but cannot be a secret (a placeholder) — not reported, not masked. */
+  ignore?: (match: string) => boolean;
 }
 
 const URL_PASSWORD_LABEL = 'пароль в адресе';
+
+// scheme://user:<password>@ — the password is what sits between the colon after the user and the final «@».
+const urlPassword = (match: string): string => match.slice(match.indexOf(':', match.indexOf('//') + 2) + 1, -1);
+// `https://deploy-bot:***@host`, `…:${TOKEN}@…`, `…:<password>@…` carry no secret: the same placeholders leakScan.ts already lets through.
+const isPlaceholderUrlPassword = (match: string): boolean => isPlaceholderValue(urlPassword(match));
 
 export const CREDENTIAL_PATTERNS: CredentialPattern[] = [
   { label: 'ключ Anthropic / OpenAI', pattern: /\b(?:sk-ant-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{16,})\b/g },
@@ -22,7 +31,7 @@ export const CREDENTIAL_PATTERNS: CredentialPattern[] = [
   { label: 'JWT', pattern: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g },
   { label: 'заголовок Bearer', pattern: /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}/g },
   { label: 'приватный ключ', pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g },
-  { label: URL_PASSWORD_LABEL, pattern: /\b[a-z][a-z0-9+.-]{0,20}:\/\/[^\s/@:]{1,100}:[^\s/@]{3,200}@/gi },
+  { label: URL_PASSWORD_LABEL, pattern: /\b[a-z][a-z0-9+.-]{0,20}:\/\/[^\s/@:]{1,100}:[^\s/@]{3,200}@/gi, ignore: isPlaceholderUrlPassword },
 ];
 
 export interface CredentialFinding {
@@ -41,8 +50,9 @@ export function findCredentials(text: string): CredentialFinding[] {
   const found: CredentialFinding[] = [];
   const seen = new Set<string>();
 
-  for (const { label, pattern } of CREDENTIAL_PATTERNS) {
+  for (const { label, pattern, ignore } of CREDENTIAL_PATTERNS) {
     for (const match of text.matchAll(pattern)) {
+      if (ignore?.(match[0])) continue;
       if (seen.has(match[0])) continue;
       seen.add(match[0]);
       found.push({ label, preview: preview(match[0], label) });
@@ -54,7 +64,10 @@ export function findCredentials(text: string): CredentialFinding[] {
 
 /** `text` with every credential-shaped value replaced by `[скрыто: <label>]`. */
 export function maskCredentials(text: string): string {
-  return CREDENTIAL_PATTERNS.reduce((value, { label, pattern }) => value.replace(pattern, `[скрыто: ${label}]`), text);
+  return CREDENTIAL_PATTERNS.reduce(
+    (value, { label, pattern, ignore }) => value.replace(pattern, (match) => (ignore?.(match) ? match : `[скрыто: ${label}]`)),
+    text,
+  );
 }
 
 export interface CredentialHit extends CredentialFinding {
@@ -69,8 +82,9 @@ export function scanForCredentials(targets: Array<{ source: string; content: str
   for (const { source, content } of targets) {
     const seen = new Set<string>();
 
-    for (const { label, pattern } of CREDENTIAL_PATTERNS) {
+    for (const { label, pattern, ignore } of CREDENTIAL_PATTERNS) {
       for (const match of content.matchAll(pattern)) {
+        if (ignore?.(match[0])) continue;
         if (seen.has(match[0])) continue;
         seen.add(match[0]);
 

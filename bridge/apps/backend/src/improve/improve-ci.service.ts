@@ -25,6 +25,7 @@ import {
   MAX_REPAIRS_PER_PR,
   REPAIR_MAX_PR_AGE_MS,
 } from './repair';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const CI_CHECK_EVERY_MS = 180_000;
 const MAX_PRS_PER_TICK = 20;
@@ -51,6 +52,7 @@ export class ImproveCiService {
   ) {}
 
   @Interval(CI_CHECK_EVERY_MS)
+  @LeaderOnly()
   async tick(now = new Date()): Promise<void> {
     if (this.checking || !this.github.isReady()) return;
 

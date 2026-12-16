@@ -12,6 +12,7 @@ import {
   VpnProfilesController,
 } from './vpn-profiles.controller';
 import { VpnProfilesService } from './vpn-profiles.service';
+import { VpnAgentController } from './vpn-agent.controller';
 import { VpnConnectionsController } from './vpn-connections.controller';
 import { VpnConnectionsService } from './vpn-connections.service';
 import { VpnStatusAlertsService } from './vpn-status-alerts.service';
@@ -27,6 +28,7 @@ import { VpnService } from './vpn.service';
   ],
   controllers: [
     VpnController,
+    VpnAgentController,
     VpnConnectionsController,
     VpnProfilesController,
     VpnProfileController,

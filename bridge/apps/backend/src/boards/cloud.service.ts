@@ -32,6 +32,23 @@ export class CloudService {
     );
   }
 
+  // When the named backup was taken, from the newest cloud report that carries it (whoever's key sent it): the report's moment minus the age the
+  // agent measured on the VM's own disk. null when no report has it. The Dashboard's «Бэкапы» tile falls back on this when it cannot read the home
+  // Garage (the cloud VM leads: its backend sits outside the home LAN, but its agent reports the leader's own dump — name `bridge-dump`).
+  async backupTakenAt(name: string): Promise<Date | null> {
+    const rows = await this.reports.find({ order: { reportedAt: 'DESC' } });
+
+    for (const row of rows) {
+      const backup = row.data.backups?.find((entry) => entry.name === name);
+
+      if (typeof backup?.ageHours === 'number') {
+        return new Date(row.reportedAt.getTime() - backup.ageHours * 3_600_000);
+      }
+    }
+
+    return null;
+  }
+
   async list(userId: number, now = new Date()): Promise<CloudView[]> {
     const rows = await this.reports.find({
       where: { userId },

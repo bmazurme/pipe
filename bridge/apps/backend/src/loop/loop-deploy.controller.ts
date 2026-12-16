@@ -21,6 +21,7 @@ import { DeployResult } from './entities/deploy-record.entity';
 import { DeployOutcome, LoopDeployService } from './loop-deploy.service';
 
 const SHA = /^[0-9a-f]{7,40}$/;
+const SITE = /^[a-z][a-z0-9-]{0,15}$/;
 
 export class DeployReportDto {
   @IsIn(['deployed', 'rolled_back', 'failed'])
@@ -39,6 +40,12 @@ export class DeployReportDto {
   @IsString()
   @MaxLength(500)
   detail?: string;
+
+  // Which site ran the release; `pi` when omitted. The same shape as SITE_ID.
+  @IsOptional()
+  @IsString()
+  @Matches(SITE)
+  site?: string;
 }
 
 // What the board that deploys (infra/autodeploy) calls after every release: the OWNER's key, the same boards-only one the board agent uses.

@@ -53,12 +53,13 @@ function appWith(
   const done = jest.fn<void, Parameters<SendDone>>();
   const app = express();
 
-  app.get('/f/*', (req, res) => {
+  // Express 5: a wildcard must be named, and what it matched comes as an array of path segments.
+  app.get('/f/*key', (req, res) => {
     beforeSend?.(res);
     sendStoredFile(
       store,
       res,
-      (req.params as unknown as string[])[0],
+      (req.params as unknown as { key: string[] }).key.join('/'),
       mode,
       (error) => {
         done(error);

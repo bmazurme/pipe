@@ -102,11 +102,12 @@ export function AddConnectionForm({ onDone }: { onDone: () => void }) {
               hasClear
               autoFocus
               validationState={subscriptionUrl.trim() !== '' && subscription === null ? 'invalid' : undefined}
-              errorMessage={subscriptionUrl.trim() !== '' && subscription === null ? 'Нужна ссылка https://…' : undefined}
+              errorMessage={subscriptionUrl.trim() !== '' && subscription === null ? 'Нужна ссылка https://… или vless://…' : undefined}
             />
             <Text color="secondary" variant="caption-2">
               Ссылку выдаёт VPN-провайдер. Bridge скачает по ней список, возьмёт первую ссылку vless:// (Reality, tcp) и
-              покажет сервер. В ссылке ваш токен: она хранится зашифрованной и больше не показывается.
+              покажет сервер. Можно вставить и одну ссылку vless://… (Reality, tcp) — например, своего relay: тогда
+              ничего скачивать не нужно. В ссылке ваш токен или ключи: она хранится зашифрованной и больше не показывается.
             </Text>
           </label>
           <label className={styles.secretField}>

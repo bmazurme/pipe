@@ -24,5 +24,7 @@ import { NodesService } from './nodes.service';
     GithubConnectionService,
     DeploysService,
   ],
+  // A7: the facts a run is given about the cluster read the same services the dashboard does.
+  exports: [NodesService, BackupStatusService, DeploysService],
 })
 export class DashboardModule {}

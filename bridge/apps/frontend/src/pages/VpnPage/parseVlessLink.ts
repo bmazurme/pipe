@@ -18,7 +18,8 @@ export function parseVlessLink(raw: string): { serverAddress: string; name: stri
 }
 
 // A subscription link is an https:// address a provider gives out; bridge fetches it and runs with the first vless:// link on it.
-// The name after its # (Hiddify: …#PaperVPN) is the provider's name for the profile.
+// A single vless:// link is accepted in its place (bridge takes it as a subscription of one link — for a relay of our own, which has
+// no page to serve). The name after the # (Hiddify: …#PaperVPN) is the provider's name for the profile.
 export function parseSubscriptionLink(raw: string): { host: string; name: string | null } | null {
   let url: URL;
   try {
@@ -27,7 +28,7 @@ export function parseSubscriptionLink(raw: string): { host: string; name: string
     return null;
   }
 
-  if (url.protocol !== 'https:' || !url.hostname) return null;
+  if ((url.protocol !== 'https:' && url.protocol !== 'vless:') || !url.hostname) return null;
 
   let name: string | null = null;
   try {

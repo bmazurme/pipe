@@ -1,7 +1,7 @@
 import chatApi from '..';
 import { deltaSince } from '../../incrementalSince';
 
-export type ChatModelId = 'sonnet' | 'opus' | 'haiku' | 'gpt' | 'deepseek' | 'qwen' | 'custom';
+export type ChatModelId = 'sonnet' | 'opus' | 'haiku' | 'gpt' | 'deepseek' | 'qwen' | 'custom' | 'codex';
 
 export interface ChatMeta {
   id: number;
@@ -54,7 +54,7 @@ const chatApiEndpoints = chatApi.injectEndpoints({
       query: (args) => (args && args.q ? { url: 'chat/chats', params: { q: args.q } } : 'chat/chats'),
       providesTags: ['Chat'],
     }),
-    createChat: builder.mutation<ChatMeta, { model: ChatModelId; contextId?: number; providerCredentialId?: number }>({
+    createChat: builder.mutation<ChatMeta, { model: ChatModelId; contextId?: number; providerCredentialId?: number; requiredCapability?: string }>({
       query: (body) => ({ url: 'chat/chats', method: 'POST', body }),
       invalidatesTags: ['Chat'],
     }),

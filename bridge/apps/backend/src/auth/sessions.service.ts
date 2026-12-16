@@ -8,6 +8,7 @@ import { IsNull, LessThan, MoreThan, Repository } from 'typeorm';
 import { SecurityEventsService } from '../security/security-events.service';
 import { isNewDevice, KNOWN_DEVICE_DAYS } from '../security/security-rules';
 import { Session } from './entities/session.entity';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -200,6 +201,7 @@ export class SessionsService {
   }
 
   @Cron(CronExpression.EVERY_HOUR)
+  @LeaderOnly()
   async handleStaleSessionsCron(): Promise<void> {
     const revoked = await this.revokeStaleSessions();
     if (revoked > 0) {

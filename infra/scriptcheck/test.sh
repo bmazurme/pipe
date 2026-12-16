@@ -61,9 +61,11 @@ printf 'echo backup v2\n' > "$T/repo/infra/backup/backup.sh"; SCRIPTCHECK_NOW=$(
 [ "$(alerts)" = 3 ] && grep -q 'backup.sh' "$T/alerts"; check "a second outdated script is news at once" $?
 
 install_board v2; SCRIPTCHECK_NOW=$((1000000 + 26 * 3600)) run
-[ "$(alerts)" = 4 ] && tail -3 "$T/alerts" | grep -q 'снова актуальны'; check "when everything is current again it says so, once" $?
+[ "$(alerts)" = 4 ] && tail -6 "$T/alerts" | grep -q 'снова актуальны'; check "when everything is current again it says so, once" $?
 SCRIPTCHECK_NOW=$((1000000 + 27 * 3600)) run
 [ "$(alerts)" = 4 ]; check "…and then stays quiet" $?
+# the owner's rule of 2026-12-11: every message says what to do («ЧТО СДЕЛАТЬ»), also when the answer is «nothing»
+[ "$(grep -c 'ЧТО СДЕЛАТЬ' "$T/alerts")" = 4 ]; check "every one of the 4 messages (outdated ×3, current again) says what to do" $?
 
 fresh; install_board v1; FAKE_DOWN=1 run
 [ "$(cat "$T/code")" = 0 ] && [ "$(alerts)" = 0 ] && grep -q 'nothing compared' "$T/stdout"; check "GitHub unreachable: logged, exit 0, no message" $?

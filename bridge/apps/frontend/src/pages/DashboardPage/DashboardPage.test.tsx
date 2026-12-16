@@ -253,7 +253,7 @@ describe('DashboardPage', () => {
     const BOARD_BAD = { host: 'ubuntu-green', at: new Date().toISOString(), status: 'bad', reasons: ['Нет данных 12 мин — плата выключена, зависла или без связи с мостом'], data: {}, series: [] };
     const BOARD_WARM = { host: 'ubuntu-blue', at: new Date().toISOString(), status: 'warn', reasons: ['Процессор 66 °C'], data: { socTempC: 66 }, series: [] };
     const NAS_WARN = { host: 'MyCloudEX2Ultra', reportedAt: new Date().toISOString(), status: 'warn', reasons: ['Копия бэкапа устарела: 27 ч'], data: { uptimeSec: 1, backup: { snapshots: 1, bytes: 1 }, raid: { summary: 'md1 [UU]', degraded: false, syncing: false }, volume: { totalBytes: 1, usedBytes: 1 }, disks: [] } };
-    const ROLLED_BACK = { sha: '9781a0d'.padEnd(40, 'a'), previousSha: null, result: 'rolled_back', detail: null, prNumbers: [41, 42], at: new Date().toISOString() };
+    const ROLLED_BACK = { sha: '9781a0d'.padEnd(40, 'a'), previousSha: null, result: 'rolled_back', site: 'pi', detail: null, prNumbers: [41, 42], at: new Date().toISOString() };
 
     const serve = (extra: Record<string, unknown>) =>
       vi.stubGlobal(

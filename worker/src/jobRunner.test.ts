@@ -11,7 +11,7 @@ import { ASSET_PREFIX, buildArchive, decryptBuffer, generateKeyPair } from '@pip
 
 import type { RemoteJob } from './bridgeClient.js';
 import type { WorkerConfig } from './config.js';
-import { processJob, SHUTDOWN_FAILURE_MESSAGE } from './jobRunner.js';
+import { processJob, SHUTDOWN_FAILURE_MESSAGE, codexTokens } from './jobRunner.js';
 import { MAX_LOG_CHUNK_CHARS } from './logChunks.js';
 import { logger } from './logger.js';
 
@@ -278,6 +278,57 @@ describe('processJob', () => {
     assert.equal(decryptBuffer(uploaded, privateKey).subarray(0, 2).toString(), 'PK');
 
     rmSync(workDir, { recursive: true, force: true });
+  });
+
+  it('hands a Codex job\'s sign-in back to bridge even when the job fails before Codex ran, and keeps its tokens out of the log', async () => {
+    const workDir = mkdtempSync(path.join(tmpdir(), 'worker-index-test-codex-'));
+    const released: unknown[][] = [];
+    const client = {
+      ...fakeClient(fakeParcel()),
+      downloadParcel: async () => {
+        throw new Error('parcel gone; token r-secret-refresh-123 should not show');
+      },
+      releaseCodex: async (...args: unknown[]) => void released.push(args),
+    };
+    const job: RemoteJob = {
+      id: 51,
+      sourceFileId: 61,
+      resultFileId: null,
+      model: 'codex',
+      status: 'claimed',
+      codex: { credentialId: 3, leaseToken: 'lt', authJson: JSON.stringify({ tokens: { access_token: 'a-secret-access-123', refresh_token: 'r-secret-refresh-123' } }) },
+    };
+
+    await processJob(client as never, job, fakeConfig(workDir));
+
+    assert.equal(released.length, 1);
+    assert.deepEqual(released[0], [job.codex, { authJson: null, failure: null }]);
+    const logged = client.appendLog.calls.map((call) => String(call[1])).join('');
+    const failed = client.updateStatus.calls.filter((call) => call[1] === 'failed');
+    assert.equal(failed.length, 1);
+    assert.doesNotMatch(logged + String(failed[0][2]), /r-secret-refresh-123/);
+
+    rmSync(workDir, { recursive: true, force: true });
+  });
+
+  it('fails a Codex job that came without a sign-in, without starting anything', async () => {
+    const workDir = mkdtempSync(path.join(tmpdir(), 'worker-index-test-codex2-'));
+    const client = { ...fakeClient(fakeParcel()), releaseCodex: async () => assert.fail('nothing to release') };
+    const job: RemoteJob = { id: 52, sourceFileId: 62, resultFileId: null, model: 'codex', status: 'claimed' };
+
+    await processJob(client as never, job, fakeConfig(workDir));
+
+    const failed = client.updateStatus.calls.filter((call) => call[1] === 'failed');
+    assert.equal(failed.length, 1);
+    assert.match(String(failed[0][2] ?? ''), /without a ChatGPT sign-in/);
+
+    rmSync(workDir, { recursive: true, force: true });
+  });
+
+  it('codexTokens: the tokens of a sign-in, for redaction; nothing from a broken one', () => {
+    assert.deepEqual(codexTokens(JSON.stringify({ tokens: { access_token: 'aaaaaaaa1', refresh_token: 'rrrrrrrr1', id_token: 'short' } })), ['aaaaaaaa1', 'rrrrrrrr1']);
+    assert.deepEqual(codexTokens('not json'), []);
+    assert.deepEqual(codexTokens(null), []);
   });
 
   it('fails a custom-model job up front when the key says the model cannot call functions', async () => {

@@ -182,6 +182,7 @@ bridge все `outbound`-посылки с `taskKey` `<projectId>:<iid>` (спи
 - `--run <model>` (`push-issue`, `gitlab-worker`) — после загрузки ставит в очередь задание воркера (`sonnet|opus|haiku|gpt|deepseek|qwen`); для `gitlab-worker` — по заданию на каждую новую задачу. Не работает с шифрованием (`publicKeyPath`). Если задание создать не удалось, задача всё равно считается отправленной — запустите её со страницы Worker.
 - `--note <text>` (`push-issue`) — приватная инструкция агенту: уходит последним комментарием посылки (автор `operator note (sync-cli)`), проходит словарь и leak-scan, в GitLab не публикуется.
 - `--run <model>` (`push-issue`) — после загрузки посылки сразу ставит на bridge задачу Worker (`sonnet|opus|haiku|gpt|deepseek|qwen`) и печатает её номер; результат забирается `pull-issue`. Модель проверяется до загрузки; несовместимо с `--dry-run` и с проектами, где посылки шифруются (`publicKeyPath`) — worker не может их открыть.
+- `--with-history` (`push-issue`, только вместе с `--run`) — подмешивает в задачу итоги прежних запусков воркера по этой же задаче (bridge отбирает их по `taskKey` посылки, как галочка «с историей» в форме Worker → новая задача). Типичный сценарий: первый запуск не попал в цель, вы поправили issue в GitLab и запускаете снова — новый запуск не повторяет тупик. Без `--run` команда отказывается ещё до загрузки; печатает `Queued worker job #N (модель, with history)`.
 - `--dry-run` (`push-issue`) — ничего не отправлять: показать число файлов и
   изображений, имя посылки, шифруется ли она, первые 20 путей и находки
   leak-scan (GitLab читается, bridge и файлы состояния не затрагиваются). С
@@ -222,8 +223,8 @@ node dist/cli.js pull-issue bridge 123 45 --watch 30
 
 На машине с агентом: `node dist/cli.js agent-runner bridge --watch 30`.
 
-Запуск Claude ограничен по времени: `SYNC_AGENT_TIMEOUT_SEC` (по умолчанию 1800 с).
-По истечении — `SIGTERM`, через 10 с `SIGKILL`, ошибка `claude timed out after Ns and
+Запуск Claude ограничен по времени: `SYNC_AGENT_TIMEOUT_SEC` (по умолчанию 1800 с). По истечении времени процесс получает SIGTERM, затем SIGKILL — вместе со всем, что он запустил (dev-серверы, наблюдатели тестов): Claude ведёт свою группу процессов (`@pipe/protocol/claudeCli`, общий с worker).
+По истечении — `SIGTERM`, через 10 с `SIGKILL` (всей группе процессов Claude: dev-серверы и наблюдатели тестов, которые он запустил, гибнут с ним; код общий с worker, `@pipe/protocol/claudeCli`), ошибка `claude timed out after Ns and
 was killed` попадает в лог, worktree остаётся для разбора, а `--watch` идёт дальше.
 
 Claude получает не всё окружение sync, а только разрешённые переменные (`PATH`, `HOME`,

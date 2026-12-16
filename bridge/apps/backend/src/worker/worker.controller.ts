@@ -34,13 +34,19 @@ import {
 } from './config/result-upload.config';
 import { respondDownloadError } from '../storage/file-store/send-stored-file';
 import { AppendJobLogDto } from './dto/append-job-log.dto';
-import { ClaimedJobResponseDto } from './dto/claimed-job-response.dto';
+import {
+  ClaimedJobResponseDto,
+  type ClaimedReviewDto,
+} from './dto/claimed-job-response.dto';
+import { ReportReviewDto } from './dto/report-review.dto';
+import { reviewRoundsOf } from './review-model';
 import { ClearFinishedJobsDto } from './dto/clear-finished-jobs.dto';
 import { CancelJobDto } from './dto/cancel-job.dto';
 import { ExtendJobDto } from './dto/extend-job.dto';
 import { ClaimJobDto } from './dto/claim-job.dto';
 import { CreateJobDto } from './dto/create-job.dto';
 import { HeartbeatDto } from './dto/heartbeat.dto';
+import { Job, JobModel } from './entities/job.entity';
 import { JobResponseDto } from './dto/job-response.dto';
 import { ClaudeUsageService } from './claude-usage.service';
 import { LimitAlertsService } from './limit-alerts.service';
@@ -87,6 +93,13 @@ function parsePositiveInt(raw: string | undefined, name: string) {
 // controller. The browser calls the plain CRUD + result-download routes;
 // the worker process calls claim/parcel/status/logs/result using a
 // personal API key instead of a JWT.
+// A Codex job's sign-in is leased for the job's own time limit (and its extensions) plus an hour; a worker that died lets it lapse then.
+function codexLeaseMsFor(job: Job): number {
+  const seconds = (job.timeoutSec ?? 2 * 60 * 60) + (job.extraTimeoutSec ?? 0);
+
+  return seconds * 1000 + 60 * 60_000;
+}
+
 @Controller('api/v1/worker/jobs')
 @UseGuards(JwtOrApiKeyGuard)
 export class WorkerController {
@@ -167,7 +180,7 @@ export class WorkerController {
     // credential removed after the job picked it just degrades to null
     // (worker falls back to its own inherited env var) rather than failing
     // the claim.
-    const { claudeToken, claudeCredentialId, provider } =
+    const { claudeToken, claudeCredentialId, provider, codex } =
       await this.runCredentials.resolve(
         currentUser.id,
         currentUser.workerId,
@@ -176,7 +189,16 @@ export class WorkerController {
           claudeCredentialId: job.claudeCredentialId,
           providerCredentialId: job.providerCredentialId,
         },
+        { holder: `job ${job.id}`, ttlMs: codexLeaseMsFor(job) },
       );
+
+    // A Codex job needs a free ChatGPT sign-in; the claim only offered it while one was free, but another claim may have taken it in between:
+    // the job goes back to the queue (it is not failed) and this worker gets nothing this time.
+    if (job.model === JobModel.Codex && !codex) {
+      await this.workerService.returnToQueue(job.id, currentUser.id);
+      res.status(HttpStatus.NO_CONTENT).end();
+      return;
+    }
 
     // Remember which stored token the run actually uses (also when it fell
     // back to the worker's or the account's first), so its limits and an auth
@@ -189,10 +211,39 @@ export class WorkerController {
       );
     }
 
+    // The reviewer's own credentials, for a job that is to be checked by a second model. A reviewer whose key is gone just degrades to the worker's own
+    // environment (and from there to «no verdict» on the worker) — it never fails the claim.
+    let review: ClaimedReviewDto | null = null;
+
+    if (job.reviewModel !== null) {
+      const reviewer = await this.runCredentials.resolve(
+        currentUser.id,
+        currentUser.workerId,
+        job.reviewModel,
+        {
+          claudeCredentialId: null,
+          providerCredentialId: job.reviewProviderCredentialId,
+        },
+      );
+
+      review = {
+        model: job.reviewModel,
+        maxRounds: reviewRoundsOf(job.reviewMaxRounds),
+        claudeToken: reviewer.claudeToken,
+        provider: reviewer.provider,
+      };
+    }
+
     res
       .status(HttpStatus.OK)
       .json(
-        ClaimedJobResponseDto.fromEntityWithToken(job, claudeToken, provider),
+        ClaimedJobResponseDto.fromEntityWithToken(
+          job,
+          claudeToken,
+          provider,
+          codex,
+          review,
+        ),
       );
   }
 
@@ -484,6 +535,23 @@ export class WorkerController {
       { id: job.id, taskKey: job.taskKey },
       currentUser.id,
       dto.questions,
+    );
+  }
+
+  // How the check of a job's result by a second model ended (the worker reports it once, when it is over).
+  @Post(':id/review')
+  @WorkerKeyAllowed()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async reportReview(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ReportReviewDto,
+    @CurrentUser() currentUser: { id: number; workerId?: number },
+  ): Promise<void> {
+    await this.workerService.setReview(
+      id,
+      currentUser.id,
+      currentUser.workerId,
+      dto,
     );
   }
 

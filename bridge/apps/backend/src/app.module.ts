@@ -12,12 +12,14 @@ import { AuthModule } from './auth/auth.module';
 import { ChatModule } from './chat/chat.module';
 import { ContextModule } from './context/context.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { HabrModule } from './habr/habr.module';
 import { ImproveModule } from './improve/improve.module';
 import { BoardsModule } from './boards/boards.module';
 import { LabModule } from './lab/lab.module';
 import { LogsModule } from './logs/logs.module';
 import { SecurityModule } from './security/security.module';
 import { LinksModule } from './links/links.module';
+import { LeaderModule } from './leader/leader.module';
 import { LoopModule } from './loop/loop.module';
 import { OauthModule } from './oauth/oauth.module';
 import { InboxModule } from './inbox/inbox.module';
@@ -63,12 +65,14 @@ import { TypeOrmModuleConfig } from './config/type-orm.config';
     ContextModule,
     DashboardModule,
     ImproveModule,
+    HabrModule,
     LabModule,
     BoardsModule,
     RotationModule,
     LogsModule,
     SecurityModule,
     LinksModule,
+    LeaderModule,
     LoopModule,
     OauthModule,
     PromoModule,

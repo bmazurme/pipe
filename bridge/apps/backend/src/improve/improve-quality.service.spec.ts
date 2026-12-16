@@ -25,6 +25,7 @@ function make(
     titles?: Array<{ number: number; title: string }>;
     configured?: boolean;
     origin?: object | null;
+    outcome?: object | null;
   } = {},
 ) {
   const runs = {
@@ -35,6 +36,8 @@ function make(
   const upserts: object[] = [];
   const outcomes = {
     find: jest.fn().mockResolvedValue(options.known ?? []),
+    findOne: jest.fn().mockResolvedValue(options.outcome ?? null),
+    save: jest.fn(async (row: object) => row),
     upsert: jest.fn(async (row: object) => {
       upserts.push(row);
     }),
@@ -66,7 +69,7 @@ function make(
     github as never,
   );
 
-  return { service, upserts, github, outcomes };
+  return { service, upserts, github, outcomes, runs };
 }
 
 describe('ImproveQualityService.sync — A9 escalation', () => {
@@ -395,5 +398,150 @@ describe('ImproveQualityService — A10 work time and model cards', () => {
       }),
     ]);
     expect(cards.advice.find((a) => a.tier === 2)?.status).toBe('keep');
+  });
+});
+
+describe('ImproveQualityService — A5 proposals and close reasons', () => {
+  const analysis = (items: object[]) => ({
+    result: JSON.stringify({ categories: [], autoCreate: false, items }),
+  });
+
+  it('counts what the owner did with the proposals of the analysis runs, by direction', async () => {
+    const { service, runs, outcomes } = make();
+
+    runs.find.mockResolvedValueOnce([
+      analysis([
+        { category: 'security', title: 'a', issueNumber: 7 },
+        {
+          category: 'security',
+          title: 'b',
+          declined: { reason: 'too-small', at: 'x' },
+        },
+        { category: 'tests', title: 'c' },
+      ]),
+      { result: 'not json' },
+    ]);
+    outcomes.find.mockResolvedValueOnce([]);
+
+    const view = await service.proposals(1, 28);
+
+    expect(view.days).toBe(28);
+    expect(view.proposals).toMatchObject({
+      made: 3,
+      accepted: 1,
+      declined: 1,
+      pending: 1,
+    });
+    expect(view.proposals.byCategory.map((entry) => entry.category)).toEqual([
+      'security',
+      'tests',
+    ]);
+    expect(view.closed).toMatchObject({ total: 0, withReason: 0 });
+  });
+
+  it('lists the pull requests closed without a merge with the title of the issue they came from, and the reason when one was given', async () => {
+    const { service, runs, outcomes } = make();
+    const closed = (
+      prNumber: number,
+      runId: number,
+      closeReason: string | null,
+    ) => ({
+      prNumber,
+      runId,
+      state: 'closed',
+      closeReason,
+      closedAt: new Date('2026-11-20T10:00:00Z'),
+    });
+
+    runs.find
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: 5, issueTitle: 'Cache the list' }]);
+    outcomes.find.mockResolvedValueOnce([
+      closed(101, 5, 'wrong'),
+      closed(102, 6, null),
+    ]);
+
+    const view = await service.proposals(1, 90);
+
+    expect(view.closed.total).toBe(2);
+    expect(view.closed.byReason.wrong).toBe(1);
+    // the same day: the higher number (the newer pull request) first
+    expect(
+      view.closed.recent.map((entry) => [
+        entry.prNumber,
+        entry.title,
+        entry.reason,
+      ]),
+    ).toEqual([
+      [102, 'PR #102', null],
+      [101, 'Cache the list', 'wrong'],
+    ]);
+  });
+
+  it('keeps a closed pull request whose date was never recorded in the count (the query asks for both)', async () => {
+    const { service, runs, outcomes } = make();
+
+    runs.find.mockResolvedValueOnce([]);
+    outcomes.find.mockResolvedValueOnce([]);
+    await service.proposals(1, 30);
+
+    const where = outcomes.find.mock.calls.at(-1)?.[0].where as Array<
+      Record<string, unknown>
+    >;
+
+    expect(where).toHaveLength(2);
+    expect(
+      where.every((clause) => clause.state === 'closed' && clause.userId === 1),
+    ).toBe(true);
+  });
+
+  it('says why a closed pull request was closed, and takes it back', async () => {
+    const { service, outcomes, runs } = make({
+      outcome: {
+        prNumber: 101,
+        runId: 5,
+        state: 'closed',
+        closeReason: null,
+        closedAt: new Date('2026-11-20T10:00:00Z'),
+      },
+    });
+
+    runs.findOne.mockResolvedValue({ id: 5, issueTitle: 'Cache the list' });
+
+    const set = await service.setCloseReason(1, 101, 'duplicate');
+
+    expect(outcomes.save).toHaveBeenCalledWith(
+      expect.objectContaining({ prNumber: 101, closeReason: 'duplicate' }),
+    );
+    expect(set).toEqual({
+      prNumber: 101,
+      title: 'Cache the list',
+      closedAt: '2026-11-20T10:00:00.000Z',
+      reason: 'duplicate',
+    });
+
+    const cleared = await service.setCloseReason(1, 101, null);
+
+    expect(cleared.reason).toBeNull();
+    expect(outcomes.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ closeReason: null }),
+    );
+  });
+
+  it('only a closed pull request has a reason to give, and an unknown one is not found', async () => {
+    const merged = make({
+      outcome: { prNumber: 101, runId: 5, state: 'merged', closeReason: null },
+    });
+
+    await expect(
+      merged.service.setCloseReason(1, 101, 'wrong'),
+    ).rejects.toThrow(/только у закрытого/);
+    expect(merged.outcomes.save).not.toHaveBeenCalled();
+
+    const missing = make({ outcome: null });
+
+    await expect(
+      missing.service.setCloseReason(1, 999, 'wrong'),
+    ).rejects.toThrow('Pull request not found');
   });
 });

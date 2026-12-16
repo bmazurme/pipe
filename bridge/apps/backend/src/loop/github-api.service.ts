@@ -86,6 +86,16 @@ export interface PullTimes {
 
 export type CiState = 'success' | 'pending' | 'failure' | 'none';
 
+// An open pull request as a list shows it (A7: the facts block «what is open now»).
+export interface OpenPullInfo {
+  number: number;
+  title: string;
+  draft: boolean;
+  headSha: string;
+  labels: string[];
+  updatedAt: string;
+}
+
 // One failed check run of a commit, with what GitHub shows for it: the run's own summary and
 // its annotations (a lint or test failure becomes one annotation with file, line and message).
 export interface FailedCheck {
@@ -197,6 +207,29 @@ export class GithubApiService {
     }
 
     throw new Error('PR слишком большой, чтобы проверить список файлов');
+  }
+
+  // The open pull requests, the most recently touched first.
+  async listOpenPulls(limit = 20): Promise<OpenPullInfo[]> {
+    const items = (await this.get(
+      `/pulls?state=open&sort=updated&direction=desc&per_page=${Math.min(limit, 100)}`,
+    )) as Array<{
+      number: number;
+      title: string;
+      draft?: boolean;
+      head: { sha: string };
+      labels: Array<{ name: string }>;
+      updated_at: string;
+    }>;
+
+    return items.map((pull) => ({
+      number: pull.number,
+      title: pull.title,
+      draft: Boolean(pull.draft),
+      headSha: pull.head.sha,
+      labels: pull.labels.map((label) => label.name),
+      updatedAt: pull.updated_at,
+    }));
   }
 
   async ciState(sha: string): Promise<CiState> {

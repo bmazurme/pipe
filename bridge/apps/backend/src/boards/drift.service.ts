@@ -8,6 +8,7 @@ import { Worker } from '../worker/entities/worker.entity';
 import { BoardsService } from './boards.service';
 import { assessDrift, type DriftView, driftDigest } from './drift';
 import { BoardReport } from './entities/board-report.entity';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 const DIGEST_EVERY_MS = 24 * 60 * 60_000;
 const CHECK_EVERY_MS = 30 * 60_000;
@@ -63,6 +64,7 @@ export class DriftService {
   // One message a day, and only when there is something to say. The checks are cheap and the day is counted from the last message, so
   // a slow Telegram or a restart cannot turn this into a message per check.
   @Interval(CHECK_EVERY_MS)
+  @LeaderOnly()
   async digestTick(): Promise<void> {
     if (Date.now() - this.lastDigestAt < DIGEST_EVERY_MS) return;
 

@@ -38,6 +38,7 @@ describe('launchIssueJob', () => {
     await expect(run()).resolves.toEqual({
       job: { id: 9 },
       storedFileId: 7,
+      reviewSkipped: null,
     });
     expect(storage.createFromBuffer).toHaveBeenCalledWith(
       3,
@@ -75,6 +76,60 @@ describe('launchIssueJob', () => {
       undefined,
       undefined,
     );
+  });
+
+  describe('the check by a second model', () => {
+    it('hands the reviewer to the job, with a stored key for a custom one', async () => {
+      const { workers, run } = setup();
+
+      await run({ reviewModel: 'deepseek' });
+      await run({ reviewModel: 'custom:8' });
+
+      expect(workers.create).toHaveBeenNthCalledWith(
+        1,
+        3,
+        { sourceFileId: 7, model: 'sonnet', reviewModel: 'deepseek' },
+        undefined,
+        undefined,
+      );
+      expect(workers.create).toHaveBeenNthCalledWith(
+        2,
+        3,
+        {
+          sourceFileId: 7,
+          model: 'sonnet',
+          reviewModel: 'custom',
+          reviewProviderCredentialId: 8,
+        },
+        undefined,
+        undefined,
+      );
+    });
+
+    it('runs the job unchecked, and says why, when the reviewer is the very model doing the task', async () => {
+      const { workers, run } = setup();
+
+      const launched = await run({ reviewModel: 'sonnet' });
+
+      expect(workers.create).toHaveBeenCalledWith(
+        3,
+        { sourceFileId: 7, model: 'sonnet' },
+        undefined,
+        undefined,
+      );
+      expect(launched.reviewSkipped).toMatch(/другая модель/);
+    });
+
+    it('no reviewer asked, no field sent', async () => {
+      const { workers, run } = setup();
+
+      await run({ reviewModel: null });
+      await run({ reviewModel: '' });
+
+      for (const [, dto] of workers.create.mock.calls) {
+        expect(dto).not.toHaveProperty('reviewModel');
+      }
+    });
   });
 
   it('makes a custom model\'s job with the key stored in the run, and no "custom:" string', async () => {

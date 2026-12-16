@@ -169,10 +169,15 @@ jobs:
       - run: bash infra/backup/test-drill.sh
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq age && bash infra/backup/test-key-check.sh
       - run: bash infra/boardagent/test.sh
+      - run: bash infra/standby/test-check.sh
       - run: bash infra/nas/test.sh
       - run: bash infra/vmbackup/test.sh
       - run: bash infra/ups/test.sh
       - run: bash infra/cloudagent/test.sh
+      - run: bash infra/monitor/test.sh
+      - run: bash infra/recovery/test.sh
+      - run: bash infra/vpn-sync/test.sh
+      - run: bash infra/bridge-cloud/test-monitor.sh
       - run: bash infra/bridge-pi/test-vless-to-xray.sh
       - run: bash infra/linkprobe/test.sh
       - run: bash infra/router/test.sh
@@ -182,6 +187,24 @@ jobs:
       - run: bash infra/worker-egress/test.sh
       - run: bash infra/external-surface/test.sh
       - run: bash infra/security-scan/test.sh
+      - run: bash infra/leader-gate/test.sh
+      - run: bash infra/yc-relay/test.sh
+      - run: bash infra/dns/test.sh
+      - run: bash infra/pi-apps/test.sh
+      - run: bash infra/pi-apps/test-places.sh
+      - run: bash infra/bridge-cloud/test.sh
+      - run: bash infra/bridge-cloud/test-autodeploy.sh
+      - run: bash infra/bridge-cloud/test-worker-update.sh
+      - run: bash infra/bridge-cloud/test-uploads.sh
+      - run: bash infra/bridge-cloud/test-landing.sh
+      - run: bash infra/bridge-cloud/test-backup.sh
+      - run: bash infra/bridge-cloud/test-refresh.sh
+      - run: bash infra/bridge-cloud/test-refresh-pg.sh
+      - run: bash infra/failover/test-promote.sh
+      - run: bash infra/failover/test-switch.sh
+      - run: bash infra/failover/test-switch-pi.sh
+      - run: bash infra/failover/test-return.sh
+      - run: bash infra/failover/test-way-back-pg.sh
       - run: node scripts/incident-summary.mjs --check
       # S9: one xray pin in both Dockerfiles, and the configs both builders emit are accepted by exactly that image (exit 2 = no docker on this runner)
       - run: node --no-warnings scripts/xray-config-check.mjs || [ $? -eq 2 ]

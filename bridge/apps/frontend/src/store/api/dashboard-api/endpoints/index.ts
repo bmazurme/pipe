@@ -201,7 +201,7 @@ export interface DashboardCloud {
     disk: { totalBytes: number; usedBytes: number };
     services: CloudService[];
     probes: CloudProbe[];
-    leader?: { site: string; epoch: number } | null;
+    leader?: { site: string; epoch: number; active?: boolean } | null;
     replication?: { connected: boolean; lagSec: number | null } | null;
     backups?: { name: string; ageHours: number | null }[];
     certs?: { name: string; days: number }[];
@@ -307,6 +307,8 @@ export interface DashboardDeploy {
   sha: string;
   previousSha: string | null;
   result: DeployResult;
+  /** Which site ran it: `pi` (the home boards), `vm` (the cloud); older reports are `pi`. */
+  site: string;
   detail: string | null;
   /** The pull requests that rolled out in it; empty when GitHub could not be asked. */
   prNumbers: number[];

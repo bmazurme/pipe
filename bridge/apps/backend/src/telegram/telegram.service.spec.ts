@@ -232,6 +232,31 @@ describe('TelegramService', () => {
       jest.useRealTimers();
     });
 
+    it('unreachableNow: true after a network error or a 5xx, false after any answer (even a refusal)', async () => {
+      const service = make(configured);
+
+      expect(service.unreachableNow()).toBe(false);
+      jest.spyOn(global, 'fetch').mockRejectedValue(new Error('fetch failed'));
+      await service.send('a');
+      expect(service.unreachableNow()).toBe(true);
+
+      jest.spyOn(global, 'fetch').mockResolvedValue({
+        ok: false,
+        status: 400,
+        json: async () => ({ description: 'chat not found' }),
+      } as Response);
+      await service.send('b');
+      expect(service.unreachableNow()).toBe(false);
+
+      jest.spyOn(global, 'fetch').mockResolvedValue({
+        ok: false,
+        status: 502,
+        json: async () => ({}),
+      } as Response);
+      await service.send('c');
+      expect(service.unreachableNow()).toBe(true);
+    });
+
     it('counts a 5xx as not reachable, and keeps the first failure of a run', async () => {
       jest.useFakeTimers().setSystemTime(new Date('2026-11-21T09:00:00Z'));
       const service = make(configured);

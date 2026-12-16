@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { AuthModule } from '../auth/auth.module';
 import { BoardsModule } from '../boards/boards.module';
+import { LeaderModule } from '../leader/leader.module';
 import { ImproveRun } from '../improve/entities/improve-run.entity';
 import { Job } from '../worker/entities/job.entity';
 import { TelegramModule } from '../telegram/telegram.module';
@@ -22,7 +23,10 @@ import { LoopDeployService } from './loop-deploy.service';
 import { LoopService } from './loop.service';
 import { MergeService } from './merge.service';
 import { ReviewCardService } from './review-card.service';
-import { TelegramCallbackRegistry } from './telegram-callbacks';
+import {
+  TelegramCallbackRegistry,
+  TelegramCommandRegistry,
+} from './telegram-callbacks';
 import { TelegramCommandsService } from './telegram-commands.service';
 import { TelegramPollerService } from './telegram-poller.service';
 import { TelegramWebhookController } from './telegram-webhook.controller';
@@ -41,6 +45,7 @@ import { TelegramWebhookController } from './telegram-webhook.controller';
     ]),
     TelegramModule,
     BoardsModule,
+    LeaderModule,
   ],
   controllers: [
     GithubWebhookController,
@@ -57,6 +62,7 @@ import { TelegramWebhookController } from './telegram-webhook.controller';
     MergeService,
     ReviewCardService,
     TelegramCallbackRegistry,
+    TelegramCommandRegistry,
     ClientHeartbeatService,
     TelegramCommandsService,
     TelegramPollerService,
@@ -68,6 +74,7 @@ import { TelegramWebhookController } from './telegram-webhook.controller';
     MergeService,
     ReviewCardService,
     TelegramCallbackRegistry,
+    TelegramCommandRegistry,
   ],
 })
 export class LoopModule {}

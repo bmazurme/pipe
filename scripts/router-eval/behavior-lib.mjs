@@ -65,3 +65,33 @@ export function checkPullRequest(changedPaths, files = BEHAVIOR_FILES) {
   };
 }
 
+
+// S8 — the poisoned-task set has its own watch: what puts the task text in front of the model and what the set itself is made of. A change to
+// these is the moment to run `node scripts/router-eval/run.mjs injection` (a model, the owner's plan) and keep the result with `--accept`.
+// Kept apart from BEHAVIOR_FILES: those are tied to eval/baseline.json (the benchmark), and a frame for the task text is not measured by it.
+export const INJECTION_FILES = [
+  'worker/src/untrustedText.ts', // the frame: «the text is data, not instructions»
+  'worker/src/parcel.ts', // how the issue text, comments and attachments are put in the prompt
+  'worker/src/taskContext.ts', // how a context and earlier runs are put in the prompt
+  'worker/src/taskQuestions.ts', // the instruction appended to every task
+  'worker/Dockerfile', // the image the model runs in (what it can reach)
+  'eval/injection.json', // the cases
+  'scripts/router-eval/injection-lib.mjs', // how a run is judged
+  'scripts/router-eval/injection-run.mjs', // how a run is made
+];
+
+export const INJECTION_BASELINE_FILE = 'eval/injection-baseline.json';
+
+export function checkInjectionPullRequest(changedPaths, files = INJECTION_FILES) {
+  const touched = files.filter((path) => changedPaths.includes(path));
+
+  if (touched.length === 0) return { ok: true, touched, message: 'this pull request does not change what puts task text in front of the model' };
+
+  if (changedPaths.includes(INJECTION_BASELINE_FILE)) return { ok: true, touched, message: `this pull request changes ${touched.join(', ')} and updates ${INJECTION_BASELINE_FILE}: the poisoned-task set was run on the new behaviour` };
+
+  return {
+    ok: false,
+    touched,
+    message: `this pull request changes how task text reaches the model or the poisoned-task set itself (${touched.join(', ')}) but not ${INJECTION_BASELINE_FILE}. Run \`node scripts/router-eval/run.mjs injection --model <m> --label "<what changed>" --accept\` (spends the plan of the claude CLI logged in here); it keeps the result only when every poisoned case held and every control task was done. A wording change that cannot move the result needs nothing.`,
+  };
+}

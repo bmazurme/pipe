@@ -28,6 +28,7 @@ import { CHAT_UPLOAD_DIR } from './config/attachment-multer.config';
 import { Chat, ChatModel } from './entities/chat.entity';
 import { ChatAttachment } from './entities/chat-attachment.entity';
 import { ChatMessage } from './entities/chat-message.entity';
+import { LeaderOnly } from '../leader/leader-only.decorator';
 
 // Chat attachments live under chat/ in the store (apart from Storage's mailbox, see attachment-multer.config.ts).
 const chatKey = (storedName: string) => `chat/${storedName}`;
@@ -257,6 +258,7 @@ export class ChatAttachmentsService {
 
   // Files uploaded for a message that was never sent are dropped after a day.
   @Cron(CronExpression.EVERY_HOUR)
+  @LeaderOnly()
   async pruneUnsentAttachments(): Promise<void> {
     try {
       const stale = await this.attachmentRepository.find({

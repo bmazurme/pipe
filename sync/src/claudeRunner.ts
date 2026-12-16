@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { buildAllowedEnv, spawnWithDeadline } from '@pipe/protocol/claudeCli';
 
 // Unattended, non-interactive run: `-p` (print mode) makes Claude Code do one
 // turn and exit instead of opening its REPL, and
@@ -33,18 +33,12 @@ const ALLOWED_ENV =
 // Allowlist of what the claude child may inherit. SYNC_AGENT_ENV_PASS
 // (comma-separated names) adds extra variables, but never a denied one.
 export function buildAgentEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const extra = new Set(
-    (base.SYNC_AGENT_ENV_PASS ?? '')
-      .split(',')
-      .map((name) => name.trim())
-      .filter(Boolean),
-  );
-  const env: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(base)) {
-    if (value === undefined || DENIED_ENV.test(key)) continue;
-    if (ALLOWED_ENV.test(key) || extra.has(key)) env[key] = value;
-  }
-  return env;
+  const extra = (base.SYNC_AGENT_ENV_PASS ?? '')
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean);
+
+  return buildAllowedEnv(base, { allow: ALLOWED_ENV, deny: DENIED_ENV, extra });
 }
 
 function defaultTimeoutMs(): number {
@@ -52,65 +46,39 @@ function defaultTimeoutMs(): number {
 }
 
 // A hung CLI would otherwise block `--watch` forever, so the run has a
-// deadline: SIGTERM, then SIGKILL after `killGraceMs`, then a rejection.
+// deadline: SIGTERM, then SIGKILL after `killGraceMs`, then a rejection. The CLI leads its own process group
+// (spawnWithDeadline), so the dev servers and test watchers it started die with it.
 // `output` keeps only the last 64 KB of stdout (everything is still streamed).
-export function runClaude(
+export async function runClaude(
   cwd: string,
   prompt: string,
   model?: string,
   timeoutMs: number = defaultTimeoutMs(),
   killGraceMs = 10_000,
 ): Promise<{ exitCode: number; output: string }> {
-  return new Promise((resolve, reject) => {
-    const args = ['-p', prompt, '--dangerously-skip-permissions'];
-    if (model) args.push('--model', model);
+  const args = ['-p', prompt, '--dangerously-skip-permissions'];
+  if (model) args.push('--model', model);
 
-    const child = spawn('claude', args, {
+  try {
+    const { code, stdout } = await spawnWithDeadline('claude', args, {
       cwd,
       env: buildAgentEnv(process.env),
-      stdio: ['ignore', 'pipe', 'pipe'],
+      timeoutMs,
+      killGraceMs,
+      maxOutputChars: OUTPUT_TAIL_BYTES,
+      label: 'claude',
+      onStdout: (text) => process.stdout.write(text),
+      onStderr: (text) => process.stderr.write(text),
     });
 
-    let output = '';
-    child.stdout?.on('data', (chunk: Buffer) => {
-      output += chunk.toString('utf-8');
-      if (output.length > OUTPUT_TAIL_BYTES) output = output.slice(-OUTPUT_TAIL_BYTES);
-      process.stdout.write(chunk);
-    });
-    child.stderr?.on('data', (chunk: Buffer) => {
-      process.stderr.write(chunk);
-    });
+    return { exitCode: code ?? 1, output: stdout };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new Error('"claude" binary not found on PATH — install Claude Code on this server first.');
+    }
 
-    let timedOut = false;
-    let killTimer: NodeJS.Timeout | undefined;
-    const timeoutTimer = setTimeout(() => {
-      timedOut = true;
-      child.kill('SIGTERM');
-      killTimer = setTimeout(() => child.kill('SIGKILL'), killGraceMs);
-    }, timeoutMs);
-    const clearTimers = () => {
-      clearTimeout(timeoutTimer);
-      clearTimeout(killTimer);
-    };
-
-    child.on('error', (error) => {
-      clearTimers();
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        reject(new Error('"claude" binary not found on PATH — install Claude Code on this server first.'));
-        return;
-      }
-      reject(error);
-    });
-
-    child.on('close', (code) => {
-      clearTimers();
-      if (timedOut) {
-        reject(new Error(`claude timed out after ${Math.round(timeoutMs / 1000)}s and was killed`));
-        return;
-      }
-      resolve({ exitCode: code ?? 1, output });
-    });
-  });
+    throw error;
+  }
 }
 
 export function buildIssuePrompt(title: string, description: string): string {

@@ -1,0 +1,19 @@
+# Install: cp pipe-leader-gate.service /etc/systemd/system/ && cp leader-gate.sh /usr/local/bin/pipe-leader-gate
+#          echo 'SITE_ID=vm' > /etc/pipe-leader-gate.env && systemctl daemon-reload && systemctl enable pipe-leader-gate
+# It runs at boot BEFORE docker starts the bridge stack; a refusal (exit 3) leaves the unit failed and the stack down.
+[Unit]
+Description=pipe-leader-gate: do not start bridge when another site is the leader
+After=network-online.target
+Wants=network-online.target
+Before=docker.service
+# docker.service (and so the stack) is not started when this fails
+RequiredBy=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=/etc/pipe-leader-gate.env
+ExecStart=/usr/local/bin/pipe-leader-gate
+
+[Install]
+WantedBy=multi-user.target

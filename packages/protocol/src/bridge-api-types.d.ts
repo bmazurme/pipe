@@ -36,6 +36,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/health/leader": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AppController_getLeader"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/check": {
         parameters: {
             query?: never;
@@ -1033,6 +1049,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/worker/jobs/{id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["WorkerController_reportReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/worker/jobs/{id}/logs": {
         parameters: {
             query?: never;
@@ -1111,6 +1143,54 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["ClaudeCredentialsController_replaceToken"];
+        trace?: never;
+    };
+    "/api/v1/worker/codex-credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CodexCredentialsController_list"];
+        put?: never;
+        post: operations["CodexCredentialsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/worker/codex-credentials/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["CodexCredentialsController_replace"];
+        post?: never;
+        delete: operations["CodexCredentialsController_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/worker/codex-credentials/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CodexCredentialsController_release"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/worker/provider-credentials": {
@@ -1401,6 +1481,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/boards/agent/vpn-pool": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VpnAgentController_pool"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vpn/connections": {
         parameters: {
             query?: never;
@@ -1539,6 +1635,22 @@ export interface paths {
         get: operations["VpnProfileController_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/boards/agent/alert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["BoardsAgentController_alert"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2052,6 +2164,38 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/improve/quality/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ImproveController_proposalsView"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/improve/quality/prs/{number}/close-reason": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ImproveController_closeReason"];
+        delete: operations["ImproveController_clearCloseReason"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3921,14 +4065,15 @@ export interface components {
             name: string;
             /** @enum {string} */
             scope?: "boards" | "readonly" | "reports-sync";
-            /** @enum {number} */
-            expiresInDays?: 30 | 90 | 365;
+            /** @enum {number|null} */
+            expiresInDays?: 30 | 90 | 365 | null;
         };
         CreatedApiKeyResponseDto: {
             id: number;
             name: string;
             prefix: string;
-            scope: Record<string, never> | null;
+            /** @enum {string|null} */
+            scope: "boards" | "readonly" | "reports-sync" | null;
             token: string;
             /** Format: date-time */
             expiresAt: string | null;
@@ -3939,7 +4084,8 @@ export interface components {
             id: number;
             name: string;
             prefix: string;
-            scope: Record<string, never> | null;
+            /** @enum {string|null} */
+            scope: "boards" | "readonly" | "reports-sync" | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -4007,7 +4153,7 @@ export interface components {
         ChatResponseDto: {
             id: number;
             /** @enum {string} */
-            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom";
+            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             providerCredentialId: number | null;
             title: string | null;
             contextName: string | null;
@@ -4018,14 +4164,16 @@ export interface components {
         };
         CreateChatDto: {
             /** @enum {string} */
-            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom";
+            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             providerCredentialId?: number;
             contextId?: number;
+            /** @enum {string} */
+            requiredCapability?: "fusion";
         };
         UpdateChatDto: {
             title?: string;
             /** @enum {string} */
-            model?: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom";
+            model?: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             providerCredentialId?: number;
         };
         AttachRunResultDto: {
@@ -4130,13 +4278,20 @@ export interface components {
             sourceFileId: number | null;
             resultFileId: number | null;
             /** @enum {string} */
-            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom";
+            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             claudeCredentialId: number | null;
             usedClaudeCredentialName: string | null;
             providerCredentialId: number | null;
             workerId: number | null;
             targetWorkerId: number | null;
             requiredCapability: string | null;
+            /** @enum {string|null} */
+            reviewModel: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex" | null;
+            reviewMaxRounds: number | null;
+            /** @enum {string|null} */
+            reviewState: "passed" | "unresolved" | "unavailable" | null;
+            reviewRounds: number | null;
+            reviewSummary: string | null;
             contextName: string | null;
             historyCount: number | null;
             taskKey: string | null;
@@ -4167,7 +4322,7 @@ export interface components {
         CreateJobDto: {
             sourceFileId: number;
             /** @enum {string} */
-            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom";
+            model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             claudeCredentialId?: number;
             providerCredentialId?: number;
             targetWorkerId?: number;
@@ -4178,13 +4333,16 @@ export interface components {
             /** Format: date-time */
             notBefore?: string;
             timeoutSec?: number;
+            /** @enum {string} */
+            reviewModel?: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
+            reviewProviderCredentialId?: number;
+            reviewMaxRounds?: number;
             notifyOnFinish?: boolean;
             resultPublicKey?: string;
         };
         ClaimJobDto: {
             workerName?: string;
-            /** @enum {string} */
-            unavailableCapabilities?: "fusion";
+            unavailableCapabilities?: "fusion"[];
         };
         HeartbeatDto: {
             workerName: string;
@@ -4210,7 +4368,7 @@ export interface components {
             /** Format: date-time */
             notBefore?: string;
             /** @enum {string} */
-            model?: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom";
+            model?: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             claudeCredentialId?: number;
             providerCredentialId?: number;
             contextId?: number;
@@ -4226,6 +4384,12 @@ export interface components {
         };
         ReportQuestionsDto: {
             questions: string[];
+        };
+        ReportReviewDto: {
+            /** @enum {string} */
+            state: "passed" | "unresolved" | "unavailable";
+            rounds: number;
+            summary: string;
         };
         AppendJobLogDto: {
             chunk: string;
@@ -4254,15 +4418,46 @@ export interface components {
         UpdateClaudeCredentialDto: {
             token: string;
         };
+        CodexCredentialResponseDto: {
+            id: number;
+            name: string;
+            /** Format: date-time */
+            createdAt: string;
+            accountEmail: string | null;
+            plan: string | null;
+            /** Format: date-time */
+            leaseUntil: string | null;
+            leaseHolder: string | null;
+            /** Format: date-time */
+            lastUsedAt: string | null;
+            /** Format: date-time */
+            authFailedAt: string | null;
+            authFailedReason: string | null;
+        };
+        CreateCodexCredentialDto: {
+            name: string;
+            authJson: string;
+        };
+        ReplaceCodexCredentialDto: {
+            authJson: string;
+        };
+        ReleaseCodexLeaseDto: {
+            leaseToken: string;
+            authJson?: string;
+            failure?: string;
+        };
         ProviderCredentialResponseDto: {
             id: number;
-            provider: Record<string, never>;
+            /** @enum {string} */
+            provider: "gpt" | "deepseek" | "qwen" | "custom";
             name: string;
             keyHint: string;
             baseUrl: string | null;
             model: string | null;
-            route: Record<string, never>;
-            authScheme: Record<string, never>;
+            /** @enum {string} */
+            route: "auto" | "vpn" | "direct";
+            /** @enum {string} */
+            authScheme: "none" | "api-key" | "bearer";
             extraHeaderNames: string[];
             timeoutSec: number | null;
             supportsTools: boolean;
@@ -4285,7 +4480,9 @@ export interface components {
             route?: "auto" | "vpn" | "direct";
             /** @enum {string} */
             authScheme?: "bearer" | "api-key" | "none";
-            extraHeaders?: Record<string, never>;
+            extraHeaders?: {
+                [key: string]: string;
+            };
             timeoutSec?: number;
             supportsTools?: boolean;
             stream?: boolean;
@@ -4305,7 +4502,7 @@ export interface components {
             workers: components["schemas"]["WorkerHeartbeatStatusDto"][];
         };
         WorkerResponseDto: {
-            models: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom")[] | null;
+            models: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex")[] | null;
             /** @enum {string} */
             vpnSource: "active" | "link" | "connection" | "none";
             capabilities: "fusion"[];
@@ -4314,8 +4511,10 @@ export interface components {
             } | null;
             id: number | null;
             name: string;
-            kind: Record<string, never>;
-            state: Record<string, never>;
+            /** @enum {string} */
+            kind: "legacy" | "managed";
+            /** @enum {string} */
+            state: "pending" | "offline" | "idle" | "busy" | "paused";
             enabled: boolean;
             /** Format: date-time */
             lastSeenAt: string | null;
@@ -4342,14 +4541,13 @@ export interface components {
             createdAt: string | null;
         };
         CreateWorkerDto: {
-            models?: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom")[] | null;
+            models?: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex")[] | null;
             claudeCredentialId?: number | null;
             vpnLink?: string | null;
             /** @enum {string} */
             vpnSource?: "active" | "link" | "connection" | "none";
             vpnConnectionId?: number | null;
-            /** @enum {array} */
-            capabilities?: "fusion";
+            capabilities?: "fusion"[];
             name: string;
             pollIntervalSec?: number;
             jobTimeoutSec?: number;
@@ -4375,7 +4573,7 @@ export interface components {
             key: string;
         };
         WorkerConfigResponseDto: {
-            models: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom")[] | null;
+            models: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex")[] | null;
             capabilities: "fusion"[];
             id: number;
             name: string;
@@ -4391,18 +4589,17 @@ export interface components {
             /** Format: date-time */
             limitsRefreshRequestedAt: string | null;
             limitProbe: {
-                claudeToken?: string;
+                claudeToken: string;
             };
         };
         UpdateWorkerDto: {
-            models?: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom")[] | null;
+            models?: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex")[] | null;
             claudeCredentialId?: number | null;
             vpnLink?: string | null;
             /** @enum {string} */
             vpnSource?: "active" | "link" | "connection" | "none";
             vpnConnectionId?: number | null;
-            /** @enum {array} */
-            capabilities?: "fusion";
+            capabilities?: "fusion"[];
             name?: string;
             enabled?: boolean;
             pollIntervalSec?: number;
@@ -4452,11 +4649,18 @@ export interface components {
             sshPassword: string;
             confirm: boolean;
         };
+        VpnPoolResponseDto: {
+            /** @description vless:// links of the active connection (a subscription is already expanded), at most MAX_POOL_LINKS */
+            links: string[];
+            /** @description links of the connections marked «Резерв» that are not already in `links` — a client uses them only when `links` is empty */
+            standby: string[];
+        };
         VpnConnectionResponseDto: {
             id: number;
             name: string;
             serverAddress: string;
-            kind: Record<string, never>;
+            /** @enum {string} */
+            kind: "panel" | "subscription";
             isActive: boolean;
             standby: boolean;
             /** Format: date-time */
@@ -4465,6 +4669,7 @@ export interface components {
         CreateVpnConnectionDto: {
             name: string;
             subscriptionUrl?: string;
+            /** Format: uri */
             panelUrl?: string;
             panelApiToken?: string;
             serverAddress?: string;
@@ -4475,7 +4680,8 @@ export interface components {
         VpnProfileResponseDto: {
             id: number;
             label: string;
-            audience: Record<string, never>;
+            /** @enum {string} */
+            audience: "phone" | "laptop" | "server";
             tokenPrefix: string;
             /** Format: date-time */
             createdAt: string;
@@ -4492,7 +4698,8 @@ export interface components {
         CreatedVpnProfileDto: {
             id: number;
             label: string;
-            audience: Record<string, never>;
+            /** @enum {string} */
+            audience: "phone" | "laptop" | "server";
             tokenPrefix: string;
             /** Format: date-time */
             createdAt: string;
@@ -4505,6 +4712,11 @@ export interface components {
         };
         UpdateVpnProfileDto: {
             label: string;
+        };
+        BoardAlertDto: {
+            host: string;
+            text: string;
+            urgent?: boolean;
         };
         BoardMetricsDto: {
             host: string;
@@ -4565,7 +4777,9 @@ export interface components {
             restoreSeconds?: number | null;
             tables?: number | null;
             rows?: number | null;
-            counts?: Record<string, never> | null;
+            counts?: {
+                [key: string]: number;
+            } | null;
             lastMigration?: string | null;
             error?: string | null;
         };
@@ -4583,8 +4797,8 @@ export interface components {
             name: string;
             desired: number;
             running: number;
-            /** @enum {string} */
-            health?: "healthy" | "unhealthy" | "starting" | "none";
+            /** @enum {string|null} */
+            health?: "healthy" | "unhealthy" | "starting" | "none" | null;
             restarts24h?: number | null;
             memMb?: number | null;
             critical: boolean;
@@ -4599,6 +4813,7 @@ export interface components {
         CloudLeaderDto: {
             site: string;
             epoch: number;
+            active?: boolean;
         };
         CloudReplicationDto: {
             connected: boolean;
@@ -4700,6 +4915,7 @@ export interface components {
         };
         SaveAutoUpdateDto: {
             enabled: boolean;
+            scripts?: boolean;
             window: string;
             timezone: string;
         };
@@ -4717,14 +4933,20 @@ export interface components {
             model?: string;
             start?: boolean;
         };
+        DeclineItemDto: {
+            /** @enum {string} */
+            reason: "too-small" | "wrong" | "duplicate" | "not-now" | "already-done";
+        };
         ImproveRun: {
             userId: number;
-            kind: Record<string, never>;
+            /** @enum {string} */
+            kind: "analysis" | "issue" | "repair";
             issueNumber: number | null;
             issueTitle: string;
             model: string;
             routing: Record<string, never> | null;
-            trigger: Record<string, never>;
+            /** @enum {string} */
+            trigger: "manual" | "chat" | "schedule" | "ci" | "conflict" | "escalation";
             scheduleId: number | null;
             /** @enum {string} */
             status: "preparing" | "queued" | "running" | "publishing" | "pr_open" | "no_changes" | "failed" | "cancelled" | "analyzed" | "pr_updated" | "clarifying" | "awaiting_answer" | "planning" | "awaiting_plan";
@@ -4738,14 +4960,15 @@ export interface components {
             note: string | null;
             error: string | null;
             ciHandled: {
-                sha?: string;
-                actions?: string[];
+                sha: string;
+                actions: string[];
             };
             contextId: number | null;
             plan: Record<string, never> | null;
             gateRetries: number;
             escalatedFromRunId: number | null;
-            failureCause: Record<string, never> | null;
+            /** @enum {string|null} */
+            failureCause: "task" | "task-handled" | null;
             /** Format: date-time */
             finishedAt: string | null;
             id: number;
@@ -4791,10 +5014,6 @@ export interface components {
             model: string;
             indices?: number[];
         };
-        DeclineItemDto: {
-            /** @enum {string} */
-            reason: "too-small" | "wrong" | "duplicate" | "not-now" | "already-done";
-        };
         CreateIssuesDto: {
             indices?: number[];
         };
@@ -4806,7 +5025,8 @@ export interface components {
             minute: number;
             timezone: string;
             weekdays: number[] | null;
-            kind: Record<string, never>;
+            /** @enum {string} */
+            kind: "issues" | "analysis";
             categories: string | null;
             autoCreateIssues: boolean;
             autoStartIssues: boolean;
@@ -4850,6 +5070,7 @@ export interface components {
             /** @enum {string} */
             clarifyBeforeRun?: "off" | "costly" | "always";
             planBeforeRun?: boolean;
+            reviewModel?: string | null;
             escalateOnFailure?: boolean;
             escalationCapTaskUsd?: number;
             escalationCapDayUsd?: number;
@@ -4880,7 +5101,9 @@ export interface components {
             enabled: boolean;
         };
         RouterSettingsDto: {
-            tierModels: Record<string, never>;
+            tierModels: {
+                [key: string]: string;
+            };
             rules: components["schemas"]["RouterRuleDto"][];
         };
         RouterPreviewDto: {
@@ -4913,7 +5136,9 @@ export interface components {
             weekdays: number[] | null;
             onlyOnNewCommits: boolean;
             model: string;
-            executor: Record<string, never>;
+            reviewModel: string | null;
+            /** @enum {string} */
+            executor: "any" | "fusion";
             task: string;
             contextId: number | null;
             lastRunOn: string | null;
@@ -4929,6 +5154,7 @@ export interface components {
         SaveLabScheduleDto: {
             weekdays?: number[] | null;
             onlyOnNewCommits?: boolean;
+            reviewModel?: string | null;
             contextId?: number | null;
             /** @enum {string} */
             executor?: "any" | "fusion";
@@ -4946,12 +5172,15 @@ export interface components {
             projectId: number | null;
             repo: string;
             scheduleId: number | null;
-            trigger: Record<string, never>;
+            /** @enum {string} */
+            trigger: "manual" | "schedule";
             title: string;
             task: string;
             model: string;
+            reviewModel: string | null;
             routing: Record<string, never> | null;
-            executor: Record<string, never>;
+            /** @enum {string} */
+            executor: "any" | "fusion";
             /** @enum {string} */
             status: "preparing" | "queued" | "running" | "publishing" | "pr_open" | "pr_merged" | "pr_closed" | "issue_open" | "no_changes" | "failed" | "cancelled";
             jobId: number | null;
@@ -4975,6 +5204,7 @@ export interface components {
             updatedAt: string;
         };
         StartLabRunDto: {
+            reviewModel?: string | null;
             contextId?: number | null;
             /** @enum {string} */
             executor?: "any" | "fusion";
@@ -5059,8 +5289,10 @@ export interface components {
             error?: string | null;
         };
         AppLog: {
-            level: Record<string, never>;
-            source: Record<string, never>;
+            /** @enum {string} */
+            level: "info" | "warn" | "error";
+            /** @enum {string} */
+            source: "http" | "job" | "loop" | "integration" | "system";
             event: string;
             message: string;
             meta: string | null;
@@ -5072,8 +5304,10 @@ export interface components {
         };
         SecurityEvent: {
             userId: number | null;
-            kind: Record<string, never>;
-            severity: Record<string, never>;
+            /** @enum {string} */
+            kind: "burst" | "login" | "login.new_device" | "login.denied" | "login.emergency" | "session.revoked" | "key.created" | "key.rotated" | "key.revoked" | "key.rejected" | "key.new_ip" | "action" | "stepup.enabled" | "stepup.disabled" | "stepup.failed" | "stepup.locked" | "stepup.recovery_used";
+            /** @enum {string} */
+            severity: "info" | "notice" | "alert";
             ip: string | null;
             userAgent: string | null;
             subject: string | null;
@@ -5109,15 +5343,18 @@ export interface components {
         };
         PromoPostResponseDto: {
             id: number;
-            channel: Record<string, never>;
+            /** @enum {string} */
+            channel: "telegram" | "youtube" | "instagram";
             title: string;
             textRu: string;
             textEn: string;
             assetIds: number[];
-            mode: Record<string, never>;
+            /** @enum {string} */
+            mode: "auto" | "reminder";
             /** Format: date-time */
             scheduledAt: string | null;
-            status: Record<string, never>;
+            /** @enum {string} */
+            status: "failed" | "draft" | "publishing" | "approved" | "published" | "reminded";
             externalUrl: string | null;
             error: string | null;
             /** Format: date-time */
@@ -5146,6 +5383,7 @@ export interface components {
         };
         UpdatePromoPostDto: Record<string, never>;
         MarkPublishedDto: {
+            /** Format: uri */
             externalUrl?: string;
         };
         BindTargetDto: {
@@ -5306,6 +5544,25 @@ export interface operations {
         };
     };
     AppController_getHealthStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+        };
+    };
+    AppController_getLeader: {
         parameters: {
             query?: never;
             header?: never;
@@ -5598,7 +5855,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                provider: string;
+                provider: "yandex" | "github";
             };
             cookie?: never;
         };
@@ -5617,7 +5874,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                provider: string;
+                provider: "yandex" | "github";
             };
             cookie?: never;
         };
@@ -5636,7 +5893,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                provider: string;
+                provider: "yandex" | "github";
             };
             cookie?: never;
         };
@@ -5994,8 +6251,8 @@ export interface operations {
     };
     ChatController_listMessages: {
         parameters: {
-            query: {
-                updatedAfter: string;
+            query?: {
+                updatedAfter?: string;
             };
             header?: never;
             path: {
@@ -6891,6 +7148,29 @@ export interface operations {
             };
         };
     };
+    WorkerController_reportReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportReviewDto"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     WorkerController_appendLog: {
         parameters: {
             query?: never;
@@ -7037,6 +7317,115 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ClaudeCredentialResponseDto"];
                 };
+            };
+        };
+    };
+    CodexCredentialsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodexCredentialResponseDto"][];
+                };
+            };
+        };
+    };
+    CodexCredentialsController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCodexCredentialDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodexCredentialResponseDto"];
+                };
+            };
+        };
+    };
+    CodexCredentialsController_replace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceCodexCredentialDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodexCredentialResponseDto"];
+                };
+            };
+        };
+    };
+    CodexCredentialsController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CodexCredentialsController_release: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseCodexLeaseDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -7313,8 +7702,8 @@ export interface operations {
     };
     QuestionsController_list: {
         parameters: {
-            query: {
-                archived: string;
+            query?: {
+                archived?: string;
             };
             header?: never;
             path?: never;
@@ -7496,6 +7885,25 @@ export interface operations {
             };
         };
     };
+    VpnAgentController_pool: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VpnPoolResponseDto"];
+                };
+            };
+        };
+    };
     VpnConnectionsController_list: {
         parameters: {
             query?: never;
@@ -7603,8 +8011,8 @@ export interface operations {
     };
     VpnConnectionsController_getStatus: {
         parameters: {
-            query: {
-                force: string;
+            query?: {
+                force?: string;
             };
             header?: never;
             path: {
@@ -7766,6 +8174,27 @@ export interface operations {
                 content: {
                     "application/json": string;
                 };
+            };
+        };
+    };
+    BoardsAgentController_alert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardAlertDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -8394,10 +8823,10 @@ export interface operations {
     };
     ImproveController_issues: {
         parameters: {
-            query: {
-                label: string;
-                all: string;
-                fresh: string;
+            query?: {
+                label?: string;
+                all?: string;
+                fresh?: string;
             };
             header?: never;
             path?: never;
@@ -8462,6 +8891,73 @@ export interface operations {
             };
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+        };
+    };
+    ImproveController_proposalsView: {
+        parameters: {
+            query: {
+                days: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+        };
+    };
+    ImproveController_closeReason: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeclineItemDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+        };
+    };
+    ImproveController_clearCloseReason: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -10352,8 +10848,8 @@ export interface operations {
     };
     PromoController_landingStats: {
         parameters: {
-            query: {
-                days: string;
+            query?: {
+                days?: string;
             };
             header?: never;
             path?: never;
@@ -10373,9 +10869,9 @@ export interface operations {
     };
     PromoController_listPosts: {
         parameters: {
-            query: {
-                channel: string;
-                status: string;
+            query?: {
+                channel?: string;
+                status?: string;
             };
             header?: never;
             path?: never;

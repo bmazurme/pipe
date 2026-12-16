@@ -41,10 +41,20 @@ export function configFor(baseConfig: WorkerConfig, session: Session, remote: Re
     : base;
 }
 
+// A VPN is part of this worker's settings (a pool, a single link, cold standby links, or its tunnel was reported down): a job taken without
+// the tunnel would reach the model provider directly.
+function usesVpn(remote: RemoteWorkerConfig): boolean {
+  return Boolean(remote.vpnDown || remote.vpnLink || (remote.vpnLinks?.length ?? 0) > 0 || (remote.vpnStandbyLinks?.length ?? 0) > 0);
+}
+
 export async function runLoop(deps: LoopDeps): Promise<void> {
   const { baseConfig, signal, log } = deps;
   let session = deps.initialSession;
   let vpnDownLogged = false;
+  let staleSettingsLogged = false;
+  // The last settings that were fetched successfully. A failed fetch leaves `remote` empty, but the safety gates below (paused, VPN) must still
+  // be judged on what bridge last said — not waved through because the question could not be asked.
+  let lastRemote: RemoteWorkerConfig | null = null;
   let config = session ? configFor(baseConfig, session, null) : baseConfig;
   let clients = session ? deps.makeClients(session) : undefined;
 
@@ -54,10 +64,12 @@ export async function runLoop(deps: LoopDeps): Promise<void> {
 
   while (!signal.aborted && session && clients) {
     let remote: RemoteWorkerConfig | null = null;
+    let fetchFailed = false;
 
     if (session.mode === 'managed') {
       try {
         remote = await deps.fetchRemoteConfig(session.key);
+        lastRemote = remote;
         config = configFor(baseConfig, session, remote);
       } catch (error) {
         if (error instanceof WorkerRevokedError) {
@@ -68,17 +80,42 @@ export async function runLoop(deps: LoopDeps): Promise<void> {
           if (session) {
             config = configFor(baseConfig, session, null);
             clients = deps.makeClients(session);
+            lastRemote = null;
           }
           continue;
         }
 
-        // bridge unreachable for a moment: carry on with the last settings
+        // bridge unreachable (or just slow) for a moment: carry on with the last settings — but only where that is safe, see below
+        fetchFailed = true;
         log.warn({ err: error }, 'could not fetch settings from bridge — using the last ones');
       }
     }
 
-    // Paused on the Worker page: stays connected (the settings fetch above is its sign of life), takes nothing.
-    if (remote && !remote.enabled) {
+    // What this pass is judged on: the settings just fetched, else the last good ones.
+    const settings = remote ?? lastRemote;
+
+    if (fetchFailed) {
+      // The pause and VPN gates below only exist for settings that were read. After a failed fetch a claim could still go through (bridge slow,
+      // not down), so a worker the owner paused or whose tunnel is needed would take a job it must not. Fail closed:
+      //  - never fetched yet (first pass, or just enrolled again): nothing is known about the pause or the VPN — take nothing until a fetch works;
+      //  - a VPN is set: its state cannot be re-checked without the fetch (vpnDown is worked out inside it) — take nothing;
+      //  - otherwise (no VPN, not paused) carry on with the last settings, as before.
+      if (!settings || usesVpn(settings)) {
+        if (!staleSettingsLogged) {
+          staleSettingsLogged = true;
+          log.warn({}, settings ? 'settings could not be fetched and a VPN is set — taking no jobs until they can be' : 'settings could not be fetched yet — taking no jobs until they can be');
+        }
+        await deps.sleep(config.pollIntervalSec * 1000);
+        continue;
+      }
+    } else if (staleSettingsLogged) {
+      staleSettingsLogged = false;
+      log.info({}, 'settings fetched again — taking jobs again');
+    }
+
+    // Paused on the Worker page: stays connected (the settings fetch above is its sign of life), takes nothing. Judged on the last good
+    // settings too, so a failed fetch does not un-pause a worker.
+    if (settings && !settings.enabled) {
       await deps.sleep(config.pollIntervalSec * 1000);
       continue;
     }
@@ -121,7 +158,7 @@ export async function runLoop(deps: LoopDeps): Promise<void> {
 
     let turn: ClaimedChatTurn | null = null;
 
-    if (!remote || remote.chatEnabled) {
+    if (!settings || settings.chatEnabled) {
       try {
         turn = await clients.chatClient.claim();
       } catch (error) {

@@ -131,6 +131,26 @@ describe('LabSchedulesService.fire', () => {
 
   const settle = () => new Promise((resolve) => setImmediate(resolve));
 
+  it("starts every scheduled run with the schedule's reviewer, or none", async () => {
+    const launch = jest.fn<
+      Promise<{ run: { id: number }; prepared: Promise<void> }>,
+      [number, Record<string, unknown>]
+    >(async () => ({ run: { id: 11 }, prepared: Promise.resolve() }));
+    const { service } = build(launch);
+
+    await service.fire({
+      ...schedule,
+      reviewModel: 'deepseek',
+    } as unknown as LabSchedule);
+    await service.fire({
+      ...schedule,
+      reviewModel: null,
+    } as unknown as LabSchedule);
+
+    expect(launch.mock.calls[0][1]).toMatchObject({ reviewModel: 'deepseek' });
+    expect(launch.mock.calls[1][1]).toMatchObject({ reviewModel: null });
+  });
+
   it('answers with the run before its preparation settles', async () => {
     let finish!: () => void;
     const prepared = new Promise<void>((resolve) => (finish = resolve));

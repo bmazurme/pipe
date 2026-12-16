@@ -377,6 +377,57 @@ describe('handlePushSubscriptionIssue', () => {
     expect(archive.assets.map((asset) => asset.relPath)).toEqual(['issue-images/shot.png']);
   });
 
+  describe('.env files of the project', () => {
+    // The project's own include (`**/*.ts`) says nothing about them, and a dotfile never matches a wildcard: they must travel anyway.
+    async function pushedFiles(exclude?: string[]): Promise<Record<string, string>> {
+      const { dir } = initTrackedProject('173');
+      writeFileSync(path.join(dir, '.env'), 'DB_HOST=ClearingIdentifier\nPORT=5432\n');
+      mkdirSync(path.join(dir, 'api'), { recursive: true });
+      writeFileSync(path.join(dir, 'api', '.env.local'), 'DEBUG=1\n');
+      setSubscriptionConfig({
+        ...defaultConfig,
+        trackedProjects: [{ gitlabProjectId: '173', path: dir, baseBranch: 'master', include: ['**/*.ts'], ...(exclude ? { exclude } : {}) }],
+        dictionary: [{ key: 'ClearingIdentifier', value: 'SANITIZED_HOST' }],
+      } as unknown as Parameters<typeof setSubscriptionConfig>[0]);
+      setIssueState('173', '6', { step: 'init', branch: 'task/173-6' });
+      git(dir, ['checkout', '-b', 'task/173-6']);
+
+      let uploaded: Buffer | undefined;
+      globalThis.fetch = (async (url: string, init?: RequestInit) => {
+        if (url.includes('/issues/6/notes')) return Response.json([]);
+        if (url.includes('/issues/6')) return Response.json({ id: 1, iid: 6, project_id: 173, title: 't', description: '' });
+        if (url.includes('/api/v1/storage')) {
+          const form = init!.body as unknown as { get(name: string): unknown };
+          uploaded = Buffer.from(await (form.get('file') as Blob).arrayBuffer());
+          return Response.json({ id: 42, originalName: '173-6.subscription.zip', mimeType: 'application/zip', size: 10, createdAt: new Date().toISOString(), channel: 'issue', taskKey: '173:6', direction: 'outbound' }, { status: 201 });
+        }
+        throw new Error(`unexpected URL: ${url}`);
+      }) as typeof fetch;
+
+      const { res, events } = makeRes();
+      await handlePushSubscriptionIssue(makeReq({ projectId: '173', iid: '6' }, { issueId: '1', title: 't', description: 'd' }), res);
+
+      expect(events()[0].type).toBe('message');
+      const archive = extractArchive<BaseManifest>(uploaded!, '__subscription_manifest__.json');
+
+      return Object.fromEntries(archive.files.map((file) => [file.relPath, file.content]));
+    }
+
+    it('go into the parcel with the project, and through the dictionary like any other file', async () => {
+      const files = await pushedFiles();
+
+      expect(Object.keys(files).sort()).toEqual(['.env', 'a.ts', 'api/.env.local']);
+      expect(files['.env']).toBe('DB_HOST=SANITIZED_HOST\nPORT=5432\n');
+      expect(JSON.stringify(files)).not.toContain('ClearingIdentifier');
+    });
+
+    it('stay at home when the project excludes them in Settings', async () => {
+      const files = await pushedFiles(['**/.env', '**/.env.*']);
+
+      expect(Object.keys(files)).toEqual(['a.ts']);
+    });
+  });
+
   it('puts files attached by hand into the parcel — pictures as images, anything else as attachments', async () => {
     const { dir } = initTrackedProject('173');
     setIssueState('173', '6', { step: 'init', branch: 'task/173-6' });
@@ -495,16 +546,24 @@ describe('handlePushSubscriptionIssue', () => {
     expect(step).toBe('init');
   });
 
-  it('names a password in a URL by its address, not by «http***», so a line like ${TOKEN} can be recognised as a false alarm', async () => {
-    const { events } = await pushWith({}, 'git clone https://oauth2:${CI_JOB_TOKEN}@gitlab.example/g/r.git');
+  it('names a password in a URL by its address, not by «http***», so the person can find the line — and never prints the password', async () => {
+    const { events } = await pushWith({}, 'git clone https://oauth2:s3cr3tPassw0rd@gitlab.example/g/r.git');
 
     expect(String(aborted(events)?.data)).toMatch(/пароль в адресе \(https:\/\/oauth2:\*\*\*@\)/);
-    expect(JSON.stringify(events)).not.toContain('CI_JOB_TOKEN');
+    expect(JSON.stringify(events)).not.toContain('s3cr3tPassw0rd');
+  });
+
+  it('does not stop a parcel for a placeholder in a URL — «https://bot:***@host», ${VAR}, {{ var }}, <password> hold no secret', async () => {
+    const doc = ['curl https://deploy-bot:***@registry.example/', 'git clone https://oauth2:${CI_JOB_TOKEN}@gitlab.example/g/r.git', 'postgres://app:{{ db_password }}@db/app'].join('\n');
+    const { events, storageCalled } = await pushWith({}, doc);
+
+    expect(aborted(events)).toBeUndefined();
+    expect(storageCalled).toBe(true);
   });
 
   it('the push is only stopped, not forbidden: with the confirmation («Всё равно отправить») the same parcel goes', async () => {
-    const stopped = await pushWith({}, 'git clone https://oauth2:${CI_JOB_TOKEN}@gitlab.example/g/r.git');
-    const sent = await pushWith({}, 'git clone https://oauth2:${CI_JOB_TOKEN}@gitlab.example/g/r.git', { confirmLeaks: true });
+    const stopped = await pushWith({}, 'git clone https://oauth2:s3cr3tPassw0rd@gitlab.example/g/r.git');
+    const sent = await pushWith({}, 'git clone https://oauth2:s3cr3tPassw0rd@gitlab.example/g/r.git', { confirmLeaks: true });
 
     expect(String(aborted(stopped.events)?.data)).toMatch(/^leakScanStrict: found 1 key/);
     expect(stopped.storageCalled).toBe(false);

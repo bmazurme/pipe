@@ -13,7 +13,10 @@ import { TelegramService } from '../telegram/telegram.service';
 import { LoopControlService } from './loop-control.service';
 import { LoopService } from './loop.service';
 import { MergeService } from './merge.service';
-import { TelegramCallbackRegistry } from './telegram-callbacks';
+import {
+  TelegramCallbackRegistry,
+  TelegramCommandRegistry,
+} from './telegram-callbacks';
 
 export interface TelegramUpdate extends ObservedUpdate {
   update_id?: number;
@@ -21,6 +24,7 @@ export interface TelegramUpdate extends ObservedUpdate {
   callback_query?: {
     id?: string;
     data?: string;
+    from?: { id?: number };
     message?: { chat?: { id?: number } };
   };
 }
@@ -53,6 +57,8 @@ export class TelegramCommandsService {
     @Optional() private readonly access?: DeploymentAccessService,
     // Buttons other modules own (A13: `plan:ok:<run>` / `plan:no:<run>`).
     @Optional() private readonly callbacks?: TelegramCallbackRegistry,
+    // Commands other modules own (`/habr…`).
+    @Optional() private readonly commands?: TelegramCommandRegistry,
   ) {}
 
   // The one destructive action waiting for a code. In memory on purpose: a restart cancels it, which is the safe way to forget.
@@ -171,7 +177,18 @@ export class TelegramCommandsService {
     } else if (command === '/confirm') {
       await this.confirm(text.trim().split(/\s+/).slice(1).join(' '));
     } else if (command === '/help' || command === '/start') {
-      await this.telegram.send(HELP_TEXT);
+      const owned = this.commands?.list() ?? [];
+
+      await this.telegram.send(
+        owned.length > 0 ? `${HELP_TEXT}\nЕщё: ${owned.join(' ')}` : HELP_TEXT,
+      );
+    } else {
+      const args = text.trim().split(/\s+/).slice(1).join(' ');
+      const owned = await this.commands?.dispatch(command, args);
+
+      if (owned !== null && owned !== undefined) {
+        await this.telegram.send(owned);
+      }
     }
   }
 
@@ -181,6 +198,24 @@ export class TelegramCommandsService {
     query: NonNullable<TelegramUpdate['callback_query']>,
   ): Promise<void> {
     const chatId = query.message?.chat?.id;
+
+    // The 👍/👎 under the Habr digest: the digest may live in a group of its own, so these are also taken from there — but only from the owner (their user
+    // id is their private chat's id). The answer is a toast on the button, not a message. Every other button still needs the owner chat.
+    if (query.id && chatId !== undefined && query.data?.startsWith('habr:')) {
+      const owner = this.telegram.chatId();
+
+      if (
+        owner &&
+        (String(chatId) === owner ||
+          (query.from?.id !== undefined && String(query.from.id) === owner))
+      ) {
+        const text = await this.callbacks?.dispatch(query.data);
+
+        await this.telegram.answerCallback(query.id, text ?? undefined);
+      }
+
+      return;
+    }
 
     if (
       !query.id ||

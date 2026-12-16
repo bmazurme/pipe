@@ -29,7 +29,7 @@ for tool in curl python3 flock; do command -v "$tool" >/dev/null || { echo "$too
 
 install -d -m 755 "$LIB"
 install -m 755 "$SRC/board-agent.sh" "$LIB/board-agent.sh"
-install -m 755 "$SRC/rollback.sh" "$LIB/rollback.sh"   # never replaced by an update: it restores a broken one
+install -m 755 "$SRC/rollback.sh" "$LIB/rollback.sh"   # a new one comes through the agent's self-update, and only after its own --selftest passed
 install -m 644 "$SRC/manifest.txt" "$LIB/manifest.txt"
 
 if [ ! -f /etc/pipe-boardagent.env ]; then
@@ -41,6 +41,7 @@ BRIDGE_API_URL=https://api.bridge.ntlstl.dev
 BRIDGE_API_KEY=
 # BOARD_HOST=ubuntu-red      # the name shown in bridge; default is the hostname
 # BRIDGE_PI_DIR=/home/pi/bridge-pi
+# BRIDGE_PI_OWNER=1000:1000   # who the scripts in BRIDGE_PI_DIR belong to after an update; default: the owner of that directory (pi)
 ENV
   chmod 600 /etc/pipe-boardagent.env
 fi

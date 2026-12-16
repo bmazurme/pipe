@@ -54,6 +54,7 @@ describe('ChatService context snapshot', () => {
       providerCredentialId: null,
       title: null,
       purpose: null,
+      requiredCapability: null,
       contextName: 'Rules',
       contextText: 'Use tabs',
     });
