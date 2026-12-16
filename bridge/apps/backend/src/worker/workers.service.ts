@@ -35,10 +35,8 @@ import { Job, JobStatus } from './entities/job.entity';
 import { Worker } from './entities/worker.entity';
 import type { WorkerVpnSource } from './capabilities';
 import type { VpnConnection } from '../vpn/entities/vpn-connection.entity';
-import {
-  STALE_AFTER_MS,
-  WorkerHeartbeatService,
-} from './worker-heartbeat.service';
+import { WorkerHeartbeatService } from './worker-heartbeat.service';
+import { isWorkerOnline } from './worker-online';
 
 // How long a freshly issued enrollment code can be redeemed.
 export const ENROLL_TTL_MS = 30 * 60 * 1000;
@@ -174,10 +172,6 @@ export class WorkersService implements OnModuleInit {
     return worker?.claudeCredentialId ?? null;
   }
 
-  private isOnline(lastSeenAt: Date | null, now = Date.now()): boolean {
-    return lastSeenAt !== null && now - lastSeenAt.getTime() < STALE_AFTER_MS;
-  }
-
   private async activeJobCounts(
     userId: number,
   ): Promise<{ byId: Map<number, number>; byName: Map<string, number> }> {
@@ -228,7 +222,7 @@ export class WorkersService implements OnModuleInit {
         WorkerResponseDto.fromWorker(
           worker,
           counts.byId.get(worker.id) ?? 0,
-          this.isOnline(worker.lastSeenAt, now.getTime()),
+          isWorkerOnline(worker.lastSeenAt, now.getTime()),
           now,
           this.vpnConnectionOf(worker, connections),
         ),
@@ -278,7 +272,7 @@ export class WorkersService implements OnModuleInit {
                 isUp:
                   worker.keyHash !== null &&
                   worker.enabled &&
-                  this.isOnline(worker.lastSeenAt, now),
+                  isWorkerOnline(worker.lastSeenAt, now),
               },
             ]
           : [],
@@ -420,7 +414,7 @@ export class WorkersService implements OnModuleInit {
     return WorkerResponseDto.fromWorker(
       saved,
       counts.byId.get(saved.id) ?? 0,
-      this.isOnline(saved.lastSeenAt),
+      isWorkerOnline(saved.lastSeenAt),
       new Date(),
       this.vpnConnectionOf(saved, connections),
     );

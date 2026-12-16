@@ -12,7 +12,7 @@ import { LoopControlService } from '../loop/loop-control.service';
 import { QuestionsService } from '../questions/questions.service';
 import { Job, JobStatus } from '../worker/entities/job.entity';
 import { Worker } from '../worker/entities/worker.entity';
-import { STALE_AFTER_MS } from '../worker/worker-heartbeat.service';
+import { isWorkerOnline } from '../worker/worker-online';
 import {
   buildInbox,
   InboxFacts,
@@ -262,9 +262,7 @@ export class InboxService {
       return {
         name: worker.name,
         enabled: worker.enabled,
-        online:
-          worker.lastSeenAt !== null &&
-          now.getTime() - worker.lastSeenAt.getTime() < STALE_AFTER_MS,
+        online: isWorkerOnline(worker.lastSeenAt, now.getTime()),
         lastSeenAt: worker.lastSeenAt?.toISOString() ?? null,
         limitUtilization: live.length
           ? Math.max(...live.map((window) => window.utilization))

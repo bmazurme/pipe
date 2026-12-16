@@ -12,6 +12,7 @@ function setup(
     run?: object | null;
     job?: object | null;
     linkedJob?: object | null;
+    workers?: object[];
   } = {},
 ) {
   const runs = {
@@ -57,11 +58,13 @@ function setup(
       ),
   };
   const workers = {
-    find: jest.fn().mockResolvedValue([
-      { name: 'red', enabled: true, lastSeenAt: minutesAgo(1) },
-      { name: 'green', enabled: true, lastSeenAt: minutesAgo(60) },
-      { name: 'off', enabled: false, lastSeenAt: null },
-    ]),
+    find: jest.fn().mockResolvedValue(
+      over.workers ?? [
+        { name: 'red', enabled: true, lastSeenAt: minutesAgo(0.1) },
+        { name: 'green', enabled: true, lastSeenAt: minutesAgo(60) },
+        { name: 'off', enabled: false, lastSeenAt: null },
+      ],
+    ),
   };
   const dataSource = {
     query: jest.fn().mockResolvedValue([]),
@@ -135,6 +138,18 @@ describe('ChatSystemFactsService.forMessage', () => {
 
     expect(await service.forMessage(1, 'напиши функцию сортировки')).toBeNull();
     expect(runs.find).not.toHaveBeenCalled();
+  });
+
+  it('lists a worker last seen 2 minutes ago as offline, the same as the Worker page', async () => {
+    const { service } = setup({
+      workers: [
+        { name: 'fresh', enabled: true, lastSeenAt: minutesAgo(0.25) },
+        { name: 'two-min', enabled: true, lastSeenAt: minutesAgo(2) },
+      ],
+    });
+    const text = (await service.forMessage(1, 'что сломалось?')) as string;
+
+    expect(text).toContain('Online: fresh. Not seen recently: two-min.');
   });
 
   it('gives nothing to anyone but the owner, and does not even look', async () => {
