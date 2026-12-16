@@ -30,17 +30,61 @@ const ISSUES_PER_PAGE = 100;
 // A hard stop (2 000 issues) so a server that never reports the last page cannot loop forever.
 const MAX_ISSUE_PAGES = 20;
 
+// One retry for a read that hit a passing fault: GitLab answers 429 under rate limiting and 502/503/504 during its own deploys, and a fetch
+// can fail on the network (a TypeError). Only reads are retried (GET/HEAD): a repeated POST can log time twice or post a note twice. A timeout
+// (AbortSignal.timeout) is not retried: the wait was already as long as the caller allowed.
+const RETRYABLE_STATUSES = new Set([429, 502, 503, 504]);
+const DEFAULT_RETRY_DELAY_MS = 1000;
+const MAX_RETRY_DELAY_MS = 10_000;
+
+export interface GitlabFetchOptions {
+  /** Waits between the first attempt and the retry; replaced in tests so they do not sleep. */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+// `Retry-After: <seconds>` (an HTTP date is not parsed: the default applies), capped, so a server cannot park a caller for minutes.
+function retryDelayMs(response: Response): number {
+  const seconds = Number(response.headers.get('Retry-After'));
+
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, MAX_RETRY_DELAY_MS) : DEFAULT_RETRY_DELAY_MS;
+}
+
+const isReadMethod = (init: RequestInit) => ['GET', 'HEAD'].includes((init.method ?? 'GET').toUpperCase());
+
 export async function gitlabFetch(
   url: string,
   privateToken: string,
   init: RequestInit = {},
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
+  options: GitlabFetchOptions = {},
 ): Promise<Response> {
-  const response = await fetch(url, {
-    ...init,
-    headers: { 'Private-Token': privateToken, ...(init.headers ?? {}) },
-    signal: AbortSignal.timeout(timeoutMs),
-  });
+  const attempt = () =>
+    fetch(url, {
+      ...init,
+      headers: { 'Private-Token': privateToken, ...(init.headers ?? {}) },
+      // each attempt has its own deadline: the retry is not left with what the first one did not use
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  const sleep = options.sleep ?? realSleep;
+  const mayRetry = isReadMethod(init);
+
+  let response: Response;
+  try {
+    response = await attempt();
+  } catch (error) {
+    if (!mayRetry || !(error instanceof TypeError)) throw error;
+    await sleep(DEFAULT_RETRY_DELAY_MS);
+    response = await attempt();
+  }
+
+  if (mayRetry && RETRYABLE_STATUSES.has(response.status)) {
+    // the body of the answer being thrown away is released, not waited for
+    void response.body?.cancel().catch(() => undefined);
+    await sleep(retryDelayMs(response));
+    response = await attempt();
+  }
 
   if (!response.ok) {
     const body = await response.text().catch(() => '');
