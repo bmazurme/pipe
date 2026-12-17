@@ -176,6 +176,15 @@ export class ImproveController {
     return this.quality.failures(user.id, Math.min(Math.max(days, 1), 365));
   }
 
+  // What the runs cost over the period: by kind, model, week and failure cause, and how much of it went to runs that ended with nothing.
+  @Get('quality/cost')
+  costView(
+    @Query('days', new DefaultValuePipe(30), ParseIntPipe) days: number,
+    @CurrentUser() user: { id: number },
+  ) {
+    return this.quality.cost(user.id, Math.min(Math.max(days, 1), 365));
+  }
+
   // A5: one click — why this pull request was closed without a merge. The next analysis is told. DELETE takes it back.
   @Post('quality/prs/:number/close-reason')
   @HttpCode(HttpStatus.OK)

@@ -2201,6 +2201,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/improve/quality/cost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ImproveController_costView"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/improve/quality/prs/{number}/close-reason": {
         parameters: {
             query?: never;
@@ -8968,6 +8984,27 @@ export interface operations {
         };
     };
     ImproveController_failuresView: {
+        parameters: {
+            query: {
+                days: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+        };
+    };
+    ImproveController_costView: {
         parameters: {
             query: {
                 days: number;

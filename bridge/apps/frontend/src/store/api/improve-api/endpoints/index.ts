@@ -358,6 +358,24 @@ export interface FailuresView {
   repeating: string[];
 }
 
+/** What the runs of the period cost (the worker job's own figure — an API-price equivalent) and how much of it bought nothing. */
+export interface CostView {
+  days: number;
+  runs: number;
+  /** Runs that reported a cost; the rest are not in the sums. */
+  priced: number;
+  totalUsd: number;
+  wastedUsd: number;
+  wastedShare: number | null;
+  byKind: { kind: string; runs: number; usd: number }[];
+  byModel: { model: string; runs: number; priced: number; usd: number; wastedUsd: number; avgUsd: number | null }[];
+  wastedByCause: { category: FailureCategory; label: string; runs: number; usd: number }[];
+  byWeek: { weekStart: string; usd: number; wastedUsd: number }[];
+  lastWeekUsd: number;
+  previousWeekUsd: number;
+  priciest: { runId: number; issueNumber: number | null; kind: string; model: string; status: string; usd: number; at: string }[];
+}
+
 export type CardVerdict = 'solid' | 'weak' | 'thin';
 
 /** A10: what one model closes at one size tier, from the pull requests that were started on it. */
@@ -450,6 +468,12 @@ const improveApiEndpoints = improveApi.injectEndpoints({
       query: (days) => `improve/quality/failures?days=${days}`,
       providesTags: ['ImproveRuns'],
       transformErrorResponse: errorMessage('Не удалось загрузить причины сбоев'),
+    }),
+    // What the runs cost over the period, by kind, model, week and failure cause, and how much of it went to runs that ended with nothing.
+    getImproveCost: builder.query<CostView, number>({
+      query: (days) => `improve/quality/cost?days=${days}`,
+      providesTags: ['ImproveRuns'],
+      transformErrorResponse: errorMessage('Не удалось загрузить расход'),
     }),
     // One click: why this pull request was closed without a merge (the next analysis is told), or the answer taken back.
     setImproveCloseReason: builder.mutation<ClosedPrView, { prNumber: number; reason: DeclineReason | null }>({
@@ -600,6 +624,7 @@ export const {
   useGetImproveQualityQuery,
   useGetImproveProposalsQuery,
   useGetImproveFailuresQuery,
+  useGetImproveCostQuery,
   useSetImproveCloseReasonMutation,
   useGetImproveModelCardsQuery,
   useSaveKnowledgeMutation,

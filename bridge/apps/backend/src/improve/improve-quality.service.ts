@@ -25,6 +25,7 @@ import {
   summarizeClosed,
   summarizeProposals,
 } from './proposal-stats';
+import { type CostView, summarizeCost } from './cost';
 import { type FailuresView, summarizeFailures } from './failures';
 import { buildModelCards, type ModelCards } from './model-cards';
 import {
@@ -180,6 +181,57 @@ export class ImproveQualityService {
     });
 
     return summarizeFailures(rows, days);
+  }
+
+  // What the runs of the period cost (the worker job's own figure), by kind, model, week and failure cause, and how much of it was spent on runs that
+  // ended with nothing — the number the quality tab was missing.
+  async cost(userId: number, days: number): Promise<CostView> {
+    const since = new Date(Date.now() - days * 24 * 60 * 60_000);
+    const rows = await this.runs.find({
+      where: { userId, createdAt: MoreThan(since) },
+      select: {
+        id: true,
+        kind: true,
+        issueNumber: true,
+        model: true,
+        status: true,
+        error: true,
+        jobId: true,
+        createdAt: true,
+      },
+    });
+    const jobIds = rows
+      .map((row) => row.jobId)
+      .filter((id): id is number => id !== null);
+    const costs = new Map<number, number>();
+
+    // In slices: a period of a year may hold thousands of jobs, and one IN list that long is slow and may hit the driver's parameter limit.
+    for (let start = 0; start < jobIds.length; start += 500) {
+      const jobs = await this.jobs.find({
+        where: { id: In(jobIds.slice(start, start + 500)) },
+        select: { id: true, usage: true },
+      });
+
+      for (const job of jobs) {
+        if (typeof job.usage?.costUsd === 'number') {
+          costs.set(job.id, job.usage.costUsd);
+        }
+      }
+    }
+
+    return summarizeCost(
+      rows.map((row) => ({
+        id: row.id,
+        kind: row.kind,
+        issueNumber: row.issueNumber,
+        model: row.model,
+        status: row.status,
+        error: row.error,
+        createdAt: row.createdAt,
+        costUsd: row.jobId !== null ? (costs.get(row.jobId) ?? null) : null,
+      })),
+      days,
+    );
   }
 
   // A5: the owner says why a pull request was closed without a merge (or takes it back with `null`). Only a closed one has a reason to give.
