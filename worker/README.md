@@ -46,8 +46,31 @@
   (`npm install -g @anthropic-ai/claude-code`, затем `claude login`), под
   тем же пользователем ОС, от которого будет запущен worker.
 - Для GPT/DeepSeek/Qwen: API-ключ соответствующего провайдера.
+- Для Codex: `codex` CLI (`npm install -g @openai/codex@0.175.0` — версия из
+  `CODEX_CLI_VERSION`, как в `worker/Dockerfile`; вне образа он должен быть в
+  `PATH`, иначе задачи и чаты Codex падают). Вход ChatGPT загружается на
+  странице Worker в bridge, а не на воркере. Нужен воркер ≥ 0.3.0 — более
+  старым Codex не выдаётся.
 - Персональный API-ключ bridge (Профиль → API-ключи в bridge UI) — тот же
   механизм, что уже используют `sync-cli` и `reports`.
+
+### Codex
+
+- Вход ChatGPT (`auth.json` от `codex login`) отдаётся в аренду одному запуску
+  за раз: CLI обновляет его, а refresh-токен одноразовый, поэтому два запуска
+  не делят одну копию. После запуска воркер возвращает обновлённый вход в
+  bridge (release) — при любом исходе запуска.
+- CLI видит только свой временный `CODEX_HOME` с арендованным `auth.json` и
+  env по белому списку (`PATH`, `HOME`, `LANG`, `TMPDIR`, `TERM`, `USER`,
+  `SHELL`, `*_PROXY`, `LC_*`, `XDG_*`); `BRIDGE_API_KEY`, ключи провайдеров
+  (`OPENAI_*`, `DEEPSEEK_*`, `QWEN_*`) и `*_FILE` не передаются. С
+  `WORKER_RUN_AS` каталог доступен группе на запись, чтобы CLI мог обновить вход.
+- OpenAI не обслуживает запросы из России: CLI ходит через прокси VPN воркера
+  (`HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`), если он задан.
+- Песочница: задача — `--sandbox danger-full-access` (изоляция — контейнер и
+  пользователь задачи), чат — `read-only`.
+- Подробности на стороне bridge: [docs/components.md](../docs/components.md)
+  (раздел «Codex»).
 
 ## Установка
 
