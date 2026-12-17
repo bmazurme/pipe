@@ -53,7 +53,7 @@ import {
 } from './milestones/handler';
 import { handleUndertime } from './timesheet/handler';
 import { startAutopilot } from './subscription/autopilot';
-import { handleApplyUpdate, handleForceStopUpdate, handleUpdateProgress, handleUpdateStatus } from './updates/handler';
+import { handleApplyUpdate, handleForceStopUpdate, handleRollbackUpdate, handleUpdateProgress, handleUpdateStatus } from './updates/handler';
 import { corsOrigin, localOnly } from './security/local-only';
 import { setupProxy } from '@pipe/protocol/proxy';
 import { codeStatus } from './utils/stale-code';
@@ -106,6 +106,7 @@ app.get('/api/update/status', handleUpdateStatus);
 app.get('/api/update/progress', handleUpdateProgress);
 app.post('/api/update/apply', handleApplyUpdate);
 app.post('/api/update/force', handleForceStopUpdate);
+app.post('/api/update/rollback', handleRollbackUpdate);
 
 app.get('/api/counts/:id', handleCounts);
 app.post('/api/counts/:id/off-days', handleAddOffDay);

@@ -154,6 +154,76 @@ export function rollbackFromJournal({ installRoot, run = defaultRun, log = conso
   return { restored: journal.touched.length, removed: journal.created.length };
 }
 
+// ---- going back to the version before the last update ---------------------------------------------------------------------------------
+// A finished update leaves `.update/last-update.json` (which release it came from and went to, and the files it touched or created) next to its
+// backup folder, which stays until the next update replaces it. That is all «back to the previous version» needs — no download, no network.
+export const LAST_UPDATE_FILE = 'last-update.json';
+
+const asStrings = (value) => (Array.isArray(value) ? value.filter((item) => typeof item === 'string' && isSafeReleasePath(item)) : []);
+
+export function readLastUpdate(installRoot) {
+  try {
+    const raw = JSON.parse(readFileSync(join(installRoot, STATE_DIR, LAST_UPDATE_FILE), 'utf-8'));
+
+    if (typeof raw?.to !== 'string' || !raw.to) return null;
+
+    return {
+      from: typeof raw.from === 'string' ? raw.from : null,
+      fromVersion: typeof raw.fromVersion === 'string' ? raw.fromVersion : null,
+      to: raw.to,
+      toVersion: typeof raw.toVersion === 'string' ? raw.toVersion : null,
+      at: typeof raw.at === 'string' ? raw.at : null,
+      touched: asStrings(raw.touched),
+      created: asStrings(raw.created),
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Can the install go back, and to what? Only while the files on disk are still the ones that update left (the release it went to) and every
+// file it changed still has its backup — otherwise a rollback would mix two versions.
+export function rollbackAvailability(installRoot) {
+  const last = readLastUpdate(installRoot);
+
+  if (!last) return { available: false, reason: 'Предыдущего обновления нет — откатываться некуда.', last: null };
+
+  if (readManifest(join(installRoot, RELEASE_FILE))?.releaseId !== last.to) {
+    return { available: false, reason: 'Сейчас стоит не та версия, которую поставило последнее обновление, — откат невозможен.', last };
+  }
+
+  const backupDir = join(installRoot, STATE_DIR, 'backup');
+
+  if (last.touched.some((rel) => !existsSync(join(backupDir, rel)))) {
+    return { available: false, reason: 'Резервная копия прежней версии неполна — откат невозможен.', last };
+  }
+
+  return { available: true, reason: null, last };
+}
+
+/** Puts the files of the version before the last update back, rebuilds, and forgets that update (one step back, not a history). */
+export function rollbackToPrevious({ installRoot, run = defaultRun, log = console.log, setStatus = () => {} }) {
+  const { available, reason, last } = rollbackAvailability(installRoot);
+
+  if (!available) throw new Error(reason);
+
+  const backupDir = join(installRoot, STATE_DIR, 'backup');
+
+  setStatus('rolling-back', 'Возвращаю файлы прошлой версии…');
+
+  for (const rel of last.touched) {
+    mkdirSync(dirname(join(installRoot, rel)), { recursive: true });
+    copyFileSync(join(backupDir, rel), join(installRoot, rel));
+  }
+  for (const rel of last.created) rmSync(join(installRoot, rel), { force: true });
+
+  rmSync(join(installRoot, STATE_DIR, LAST_UPDATE_FILE), { force: true });
+  setStatus('building', 'Пересобираю прошлую версию…');
+  rebuildAfterRollback({ installRoot, run, log, reinstall: [...last.touched, ...last.created].some(isPackageManifest) });
+
+  return { restored: last.touched.length, removed: last.created.length, toVersion: last.fromVersion, to: last.from };
+}
+
 /**
  * `installRoot` holds reports/ and packages/protocol/; `stagingDir/files/` holds the release laid out the same way.
  * `run(command, args, cwd)` throws on failure. Returns a summary; throws only when even the rollback could not finish.
@@ -291,6 +361,23 @@ export function applyUpdate({
   }
 
   rmSync(journalPath, { force: true });
+  // Kept for «back to the previous version»; failing to write it must never fail an update that already succeeded.
+  try {
+    writeFileSync(
+      join(installRoot, STATE_DIR, LAST_UPDATE_FILE),
+      JSON.stringify({
+        from: oldManifest?.releaseId ?? null,
+        fromVersion: oldManifest?.version ?? null,
+        to: newManifest.releaseId,
+        toVersion: newManifest.version ?? null,
+        at: new Date().toISOString(),
+        touched,
+        created,
+      }),
+    );
+  } catch (error) {
+    log(`не удалось сохранить данные для отката: ${error instanceof Error ? error.message : String(error)}`);
+  }
   restart();
 
   return { releaseId: newManifest.releaseId, ...summary };
@@ -316,7 +403,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const setStatus = (phase, message) => {
     mkdirSync(dirname(statusPath), { recursive: true });
     // pid: lets the server stop this process when the owner asks to («stop and start again»).
-    writeFileSync(statusPath, JSON.stringify({ phase, message, releaseId, startedAt, updatedAt: new Date().toISOString(), pid: process.pid }));
+    writeFileSync(statusPath, JSON.stringify({ phase, message, releaseId, startedAt, updatedAt: new Date().toISOString(), pid: process.pid, ...(args['rollback-previous'] ? { action: 'rollback' } : {}) }));
     log(`${phase}: ${message}`);
   };
 
@@ -340,6 +427,21 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       setStatus('rolled-back', done ? `Остановлено вручную, прежняя версия возвращена (файлов восстановлено: ${done.restored}, убрано: ${done.removed}).` : 'Остановлено вручную: файлы не менялись.');
     } catch (error) {
       setStatus('failed', `Не удалось вернуть прежнюю версию: ${error instanceof Error ? error.message : String(error)}`);
+      process.exit(1);
+    }
+
+    process.exit(0);
+  }
+
+  // `--rollback-previous 1`: the owner asked to go back to the version before the last update.
+  if (args['rollback-previous']) {
+    try {
+      const done = rollbackToPrevious({ installRoot, log, setStatus });
+
+      setStatus('rolled-back', `Возвращена прошлая версия${done.toVersion ? ` ${done.toVersion}` : ''} (файлов восстановлено: ${done.restored}, убрано: ${done.removed}). Настройки и .env не тронуты.`);
+      restart();
+    } catch (error) {
+      setStatus('failed', `Не удалось вернуться на прошлую версию: ${error instanceof Error ? error.message : String(error)}`);
       process.exit(1);
     }
 

@@ -7,8 +7,10 @@ import {
   useGetUpdateProgressQuery,
   useGetUpdateStatusQuery,
   useLazyGetUpdateStatusQuery,
+  useRollbackUpdateMutation,
 } from '../../store/api';
 import { describeError } from '../../utils/describe-error';
+import { ROLLBACK_CONFIRM } from './rollback-confirm';
 
 import { bannerState } from './banner-state';
 import { describeRelease } from './describe-release';
@@ -27,8 +29,10 @@ function UpdateBanner() {
   // Asked only while there is something to follow: an update is on offer (one started in another tab or by hand stays on offer
   // until it is applied) or this tab started one. Otherwise every open tab would poll for a banner that renders nothing.
   const [startedHere, setStartedHere] = useState(false);
+  // The same cache key as Settings' button: a rollback started there is followed here too.
+  const [rollback, { isLoading: isRollingBack, isSuccess: rollbackStarted }] = useRollbackUpdateMutation({ fixedCacheKey: 'rollback-update' });
   const { data: progress } = useGetUpdateProgressQuery(undefined, {
-    skip: !status?.updateAvailable && !startedHere,
+    skip: !status?.updateAvailable && !startedHere && !rollbackStarted,
     pollingInterval: PROGRESS_POLL_MS,
     skipPollingIfUnfocused: true,
   });
@@ -93,6 +97,19 @@ function UpdateBanner() {
     }
   };
 
+  const handleRollback = async () => {
+    if (!window.confirm(ROLLBACK_CONFIRM)) return;
+
+    setStartError(null);
+
+    try {
+      await rollback().unwrap();
+      setStartedHere(true);
+    } catch (error) {
+      setStartError(describeError(error, 'Не удалось вернуться на прошлую версию'));
+    }
+  };
+
   if (state.kind === 'none') return null;
 
   if (state.kind === 'running') {
@@ -101,7 +118,7 @@ function UpdateBanner() {
         <Alert
           theme="info"
           view="filled"
-          title="Обновляю reports"
+          title={state.action === 'rollback' ? 'Возвращаю прежнюю версию reports' : 'Обновляю reports'}
           message={(
             <span className={style.running}>
               <Loader size="s" />
@@ -110,7 +127,7 @@ function UpdateBanner() {
               {startError && <span className={style.error}> {startError}</span>}
             </span>
           )}
-          actions={(
+          actions={state.action === 'rollback' ? undefined : (
             <Button view="outlined-danger" size="s" loading={isStopping} onClick={() => void handleForce()}>
               Остановить и начать заново
             </Button>
@@ -127,7 +144,37 @@ function UpdateBanner() {
           theme="success"
           view="filled"
           title="reports обновлён"
-          message={`${state.message} Ваши настройки и .env не тронуты.`}
+          message={(
+            <>
+              {state.message} Ваши настройки и .env не тронуты.
+              {startError && <span className={style.error}> {startError}</span>}
+            </>
+          )}
+          actions={(
+            <div className={style.actions}>
+              <Button view="outlined" size="s" onClick={() => window.location.reload()}>
+                Обновить страницу
+              </Button>
+              {status?.rollback?.available && (
+                <Button view="outlined-danger" size="s" loading={isRollingBack} onClick={() => void handleRollback()}>
+                  Вернуться на прошлую версию
+                </Button>
+              )}
+            </div>
+          )}
+        />
+      </div>
+    );
+  }
+
+  if (state.kind === 'rolled-back-previous') {
+    return (
+      <div className={style.banner}>
+        <Alert
+          theme="success"
+          view="filled"
+          title="reports возвращён на прошлую версию"
+          message={state.message}
           actions={(
             <Button view="outlined" size="s" onClick={() => window.location.reload()}>
               Обновить страницу

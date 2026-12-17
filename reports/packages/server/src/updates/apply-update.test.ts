@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { describe, expect, it } from 'vitest';
 
-import { applyUpdate, isPreserved, isSafeReleasePath, readJournal, rollbackFromJournal } from '../../../../scripts/apply-update.mjs';
+import { applyUpdate, isPreserved, isSafeReleasePath, readJournal, readLastUpdate, rollbackAvailability, rollbackFromJournal, rollbackToPrevious } from '../../../../scripts/apply-update.mjs';
 
 type Files = Record<string, string>;
 
@@ -305,5 +305,85 @@ describe('the journal of an update (what lets a stopped update be undone)', () =
     const installRoot = mkdtempSync(join(tmpdir(), 'reports-install-'));
 
     expect(rollbackFromJournal({ installRoot, run: () => {}, log: () => {} })).toBeNull();
+  });
+});
+
+describe('back to the previous version', () => {
+  const OLD = { 'reports/a.ts': 'old a', 'reports/gone.ts': 'old gone', 'reports/package.json': '{"v":1}', 'packages/protocol/package.json': '{}' };
+  const NEW = { 'reports/a.ts': 'new a', 'reports/b.ts': 'new b' };
+  const oldManifest = { releaseId: 'r1', version: '1.0.0', files: ['reports/a.ts', 'reports/gone.ts', 'reports/package.json', 'packages/protocol/package.json'] };
+  const newManifest = { releaseId: 'r2', version: '1.1.0', files: ['reports/a.ts', 'reports/b.ts', 'reports/package.json', 'packages/protocol/package.json'] };
+
+  const updated = () => {
+    const { installRoot, stagingDir } = setup({ ...OLD, 'reports/package.json': '{"version":"1.0.0"}' }, { ...NEW, 'reports/package.json': '{"version":"1.1.0"}' }, newManifest, oldManifest);
+
+    applyUpdate({ installRoot, stagingDir, run: () => {}, log: () => {} });
+
+    return installRoot;
+  };
+
+  it('is remembered by a finished update: where it came from, where it went, which files it touched', () => {
+    const installRoot = updated();
+
+    expect(readLastUpdate(installRoot)).toMatchObject({ from: 'r1', to: 'r2', fromVersion: '1.0.0', toVersion: '1.1.0', created: expect.arrayContaining(['reports/b.ts']) });
+    expect(readLastUpdate(installRoot)?.touched).toEqual(expect.arrayContaining(['reports/a.ts', 'reports/gone.ts']));
+    expect(rollbackAvailability(installRoot)).toMatchObject({ available: true, reason: null });
+  });
+
+  it('puts the previous files back (including a removed one), removes the created ones, rebuilds and forgets that update', () => {
+    const installRoot = updated();
+    const settings = '{"privateToken":"user-secret"}';
+
+    write(installRoot, { 'reports/packages/server/src/settings/settings.json': settings, 'reports/packages/server/.env': 'PORT=4100' });
+
+    const { calls, run } = commands();
+    const result = rollbackToPrevious({ installRoot, run, log: () => {} });
+
+    expect(result).toMatchObject({ toVersion: '1.0.0', to: 'r1' });
+    expect(read(installRoot, 'reports/a.ts')).toBe('old a');
+    expect(read(installRoot, 'reports/gone.ts')).toBe('old gone');
+    expect(existsSync(join(installRoot, 'reports/b.ts'))).toBe(false);
+    expect(JSON.parse(read(installRoot, 'reports/release.json')).releaseId).toBe('r1');
+    expect(read(installRoot, 'reports/packages/server/src/settings/settings.json')).toBe(settings);
+    expect(read(installRoot, 'reports/packages/server/.env')).toBe('PORT=4100');
+    expect(calls.some((call) => call.includes('run build'))).toBe(true);
+    // one step back, not a history
+    expect(readLastUpdate(installRoot)).toBeNull();
+    expect(rollbackAvailability(installRoot).available).toBe(false);
+  });
+
+  it('refuses when there was no update, when the files are not the ones that update left, or when a backup file is gone', () => {
+    const bare = mkdtempSync(join(tmpdir(), 'reports-install-'));
+
+    expect(rollbackAvailability(bare)).toMatchObject({ available: false, last: null });
+    expect(() => rollbackToPrevious({ installRoot: bare, run: () => {}, log: () => {} })).toThrow('откатываться некуда');
+
+    const other = updated();
+
+    write(other, { 'reports/release.json': JSON.stringify({ releaseId: 'r3', files: [] }) });
+    expect(rollbackAvailability(other)).toMatchObject({ available: false, reason: expect.stringContaining('не та версия') });
+
+    const broken = updated();
+
+    rmSync(join(broken, '.update', 'backup', 'reports/a.ts'));
+    expect(rollbackAvailability(broken)).toMatchObject({ available: false, reason: expect.stringContaining('неполна') });
+    expect(() => rollbackToPrevious({ installRoot: broken, run: () => {}, log: () => {} })).toThrow('неполна');
+    // nothing was touched
+    expect(read(broken, 'reports/a.ts')).toBe('new a');
+  });
+
+  it('ignores paths that leave the code folders in a damaged record', () => {
+    const installRoot = updated();
+
+    write(installRoot, { '.update/last-update.json': JSON.stringify({ from: 'r1', to: 'r2', touched: ['../../etc/passwd', 'reports/a.ts'], created: ['/abs'] }) });
+
+    expect(readLastUpdate(installRoot)).toMatchObject({ touched: ['reports/a.ts'], created: [] });
+  });
+
+  it('a failed update does not leave a record to go back to', () => {
+    const { installRoot, stagingDir } = setup(OLD, NEW, newManifest, oldManifest);
+
+    expect(() => applyUpdate({ installRoot, stagingDir, run: () => { throw new Error('boom'); }, log: () => {} })).toThrow('boom');
+    expect(readLastUpdate(installRoot)).toBeNull();
   });
 });

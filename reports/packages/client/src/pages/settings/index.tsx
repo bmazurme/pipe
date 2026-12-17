@@ -18,6 +18,7 @@ import DictionarySection from './dictionary-section';
 import CommentTemplatesSection from './comment-templates-section';
 import EncryptionSection from './encryption-section';
 import SettingsTransferSection from './settings-transfer-section';
+import RollbackSection from './rollback-section';
 import ConnectionCheckPanel from './connection-check-panel';
 import { Field } from './field';
 import { useConnectionChecks } from './use-connection-checks';
@@ -201,6 +202,7 @@ function Settings() {
           )}
         />
         <SettingsTransferSection />
+        <RollbackSection />
         <TabProvider value={activeTab} onUpdate={setActiveTab}>
           <TabList className={style.tabs}>
             <Tab value="general" icon={<Icon data={Gear} size={16} />}>Основные</Tab>
