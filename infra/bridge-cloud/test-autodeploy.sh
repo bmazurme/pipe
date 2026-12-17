@@ -46,6 +46,7 @@ case "\$url" in
   */compare/*|*/commits/*) cat "$T/commits.json" 2>/dev/null || echo '{"commits":[]}' ;;
   */issues/7) echo '{"labels":[{"name":"loop"},{"name":"risk:high"}]}' ;;
   http://127.0.0.1:3300/api/v1/health) [ -n "\${FAKE_UNHEALTHY:-}" ] && exit 22; echo '{"database":true}' ;;
+  http://127.0.0.1:3300/api/v1/reports-release/signing) [ -f "$T/signing" ] || exit 22; cat "$T/signing" ;;
   http://127.0.0.1:3300/api/v1/health/leader) if [ -n "\${FAKE_LEADER_TRUE:-}" ]; then echo '{"leader":true}'; else echo '{"leader":false}'; fi ;;
   http://127.0.0.1:3305/) : ;;
 esac
@@ -56,7 +57,7 @@ chmod +x "$BIN/flock" "$BIN/docker" "$BIN/curl"
 mkdir -p "$T/lib" "$T/svc" "$T/state"; printf '#!/usr/bin/env bash\ncat "%s/term"\n' "$T" > "$T/lib/bridge-pg.sh"; chmod +x "$T/lib/bridge-pg.sh"; echo "0|vm" > "$T/term"
 SHA8=abcdef01
 digests() { echo "sha256:pipe-bridge-backend-$(cat "$T/ver")" "sha256:pipe-bridge-frontend-$(cat "$T/ver")"; }
-reset() { rm -rf "$T/state"; rm -f "$T/posts" "$T/reports" "$T/last_stdin"; mkdir -p "$T/state"; rm -f "$T/svc/none" "$T/commits.json"; echo "0|vm" > "$T/term"; echo v1 > "$T/ver"; printf 'ghcr.io/o/pipe-bridge-backend:stable@sha256:old-b' > "$T/svc/img_b"; printf 'ghcr.io/o/pipe-bridge-frontend:stable@sha256:old-f' > "$T/svc/img_f"; echo 1 > "$T/svc/wanted_b"; echo 1 > "$T/svc/running_b"; : > "$LOG"; }
+reset() { rm -rf "$T/state"; rm -f "$T/signing" "$T/posts" "$T/reports" "$T/last_stdin"; mkdir -p "$T/state"; rm -f "$T/svc/none" "$T/commits.json"; echo "0|vm" > "$T/term"; echo v1 > "$T/ver"; printf 'ghcr.io/o/pipe-bridge-backend:stable@sha256:old-b' > "$T/svc/img_b"; printf 'ghcr.io/o/pipe-bridge-frontend:stable@sha256:old-f' > "$T/svc/img_f"; echo 1 > "$T/svc/wanted_b"; echo 1 > "$T/svc/running_b"; : > "$LOG"; }
 AD() { STATE_DIR="$T/state" LIB="$T/lib" MAX_WAIT_SECONDS=2 POLL_SECONDS=1 SETTLE_SECONDS=0 VERIFY_SIGNATURES="${VERIFY_SIGNATURES:-off}" SOAK_MINUTES="${SOAK_MINUTES:-0}" bash "$HERE/vm-autodeploy.sh" "$@" > "$T/out" 2> "$T/err" < /dev/null; }
 updates() { grep -c 'docker service update' "$LOG" | tr -d ' '; }
 
@@ -133,6 +134,22 @@ reset; FAKE_LEADER_TRUE=1 BRIDGE_API_KEY=$KEY AD; code=$?
 reset; echo "4|vm" > "$T/term"; BRIDGE_API_KEY=$KEY AD
 grep -q 'deployed (leader, healthy)' "$T/state/alerts.log" && ! grep -q 'still fenced' "$T/state/alerts.log"; check "on a leading VM the alert no longer says «still fenced»" $?
 reset; BRIDGE_API_KEY=$KEY SITE_ID=vm2 AD; rep 1 | grep -q '"site": "vm2"'; check "the site name is a setting (SITE_ID), not code" $?
+
+# ---- the signing of reports releases (signing_check)
+sig() { printf '{"enabled":%s,"keyIds":[%s],"invalid":%s}' "$1" "$2" "${3:-0}" > "$T/signing"; }
+reset; sig true '"7caf9990"'; AD; [ "$?" = 0 ] && [ "$(cat "$T/state/signing-seen")" = 7caf9990 ] && ! grep -q 'signing' "$T/state/alerts.log"; check "signing on: the key ids are remembered as the reference, nothing is said" $?
+reset; sig false ''; AD; [ "$?" = 0 ] && ! grep -qi 'signing' "$T/state/alerts.log" && [ ! -e "$T/state/signing-seen" ]; check "a bridge that never signed: silent (not a fault)" $?
+rm -f "$T/sent"; reset; echo 7caf9990 > "$T/state/signing-seen"; sig false ''; NOTIFY_CMD="$T/notify" AD
+grep -q 'OFF' "$T/state/alerts.log" && grep -q 'ЧТО СДЕЛАТЬ' "$T/sent" && grep -q 'deploy-cloud.sh set REPORTS_RELEASE_SIGNING_KEYS' "$T/sent" && [ "$(updates)" = 2 ] && grep -q "$SHA8" "$T/state/deployed.txt"; check "signing was on and is off: the owner is told with the commands — and the deploy still stands (a missing key never rolls a release back)" $?
+AD; [ "$(grep -c 'OFF' "$T/state/alerts.log")" = 1 ]; check "…told once, not on every pass" $?
+sig true '"7caf9990"'; AD; grep -q 'in order again' "$T/state/alerts.log" && [ ! -e "$T/state/signing-told" ]; check "…and when it is back, once: it is in order again" $?
+reset; echo 7caf9990 > "$T/state/signing-seen"; sig true '"7caf9990"' 1; AD; grep -q '1 key(s)' "$T/state/alerts.log" && grep -q 'working: 7caf9990' "$T/state/alerts.log"; check "a key that does not read: told, with the keys that work" $?
+reset; echo 7caf9990,895ad03f > "$T/state/signing-seen"; sig true '"7caf9990"'; AD; grep -q 'is gone from REPORTS_RELEASE_SIGNING_KEYS (895ad03f)' "$T/state/alerts.log" && [ "$(cat "$T/state/signing-seen")" = 7caf9990 ]; check "a key of the pool is gone: told once, and what works now becomes the reference" $?
+AD; [ "$(grep -c 'is gone' "$T/state/alerts.log")" = 1 ]; check "…and not repeated" $?
+reset; AD; ! grep -qi 'signing' "$T/state/alerts.log" && [ ! -e "$T/state/signing-seen" ]; check "an older backend (the route is unknown) or no answer: nothing is said" $?
+reset; echo 7caf9990 > "$T/state/signing-seen"; sig true '"7caf9990"'; set -- $(digests); printf 'ghcr.io/o/pipe-bridge-backend:stable@%s' "$1" > "$T/svc/img_b"; printf 'ghcr.io/o/pipe-bridge-frontend:stable@%s' "$2" > "$T/svc/img_f"; AD; sig false ''; AD
+grep -q 'OFF' "$T/state/alerts.log"; check "it is also checked on a pass where the VM is already up to date (no deploy needed)" $?
+reset; sig true '"7caf9990"'; AD; ! grep -rq '7caf9990' "$T/out" "$T/err"; check "key ids are not printed to the pass's output" $?
 
 # ---- the installer
 mkdir -p "$T/ins/lib" "$T/ins/etc" "$T/ins/units"
