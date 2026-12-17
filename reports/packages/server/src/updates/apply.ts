@@ -10,7 +10,9 @@ import { isSafeReleasePath } from '../../../../scripts/apply-update.mjs';
 import { describeFetchError } from '../utils/describe-fetch-error';
 import { getSettings } from '../settings/props';
 import { updateChecker } from './check';
+import { verifyReleaseSignature } from './release-signature';
 import { REPORTS_ROOT } from './release';
+import { TRUSTED_RELEASE_KEYS } from './trusted-keys';
 
 export const DOWNLOAD_TIMEOUT_MS = 180_000;
 const STATE_DIR = '.update';
@@ -103,6 +105,8 @@ export interface ReleaseDownload {
   bytes: Buffer;
   releaseId: string | null;
   sha256: string | null;
+  // `keyId:base64` entries bridge signed the release with (X-Release-Signatures); empty from a bridge that does not sign.
+  signatures?: string[];
 }
 
 export async function downloadRelease(cancel?: AbortSignal): Promise<ReleaseDownload> {
@@ -125,6 +129,7 @@ export async function downloadRelease(cancel?: AbortSignal): Promise<ReleaseDown
     })),
     releaseId: response.headers.get('x-release-id'),
     sha256: response.headers.get('x-release-sha256'),
+    signatures: (response.headers.get('x-release-signatures') ?? '').split(',').map((entry) => entry.trim()).filter(Boolean),
   };
 }
 
@@ -153,6 +158,8 @@ export interface StartUpdateDeps {
   mode: 'launcher' | 'other';
   pid: number;
   now: () => number;
+  // Public keys a release may be signed with; none = no signature is required (trusted-keys.ts).
+  trustedKeys: readonly string[];
 }
 
 // The download of this server process (there is at most one: startUpdate refuses to start a second).
@@ -178,6 +185,7 @@ const defaultDeps = (): StartUpdateDeps => ({
   mode: process.env.REPORTS_LAUNCHER === '1' ? 'launcher' : 'other',
   pid: process.pid,
   now: Date.now,
+  trustedKeys: TRUSTED_RELEASE_KEYS,
 });
 
 // Downloads the newest release, checks it, unpacks it next to the install (outside src/, so no watcher notices) and hands
@@ -231,6 +239,12 @@ export async function startUpdate(overrides: Partial<StartUpdateDeps> = {}): Pro
 
     if (!entries.has(RELEASE_FILE)) throw new Error('В архиве нет reports/release.json — не обновляю');
     if (computeReleaseId(entries) !== releaseId) throw new Error('Содержимое архива не соответствует идентификатору релиза — не обновляю');
+
+    // Who made this release: checked against the keys of the version that is RUNNING now, never against keys the download itself brings.
+    const verdict = verifyReleaseSignature({ releaseId, manifestBytes: entries.get(RELEASE_FILE)!, signatures: download.signatures ?? [], trustedKeys: deps.trustedKeys });
+
+    if (!verdict.ok) throw new Error(verdict.reason);
+    if (!verdict.signed) console.warn('Update: no trusted release keys are configured — the release was installed without a signature check (reports/packages/server/src/updates/trusted-keys.ts)');
 
     const stagingDir = join(stateDir, 'staging');
 
