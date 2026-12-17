@@ -11,7 +11,7 @@ import type { BridgeClient } from '../bridgeClient.js';
 import type { ProjectConfig } from '../types.js';
 import { buildArchive, SYNC_MANIFEST_ENTRY } from '@pipe/protocol';
 import { buildIssueArchive } from '../issuePack.js';
-import { findCandidates, processCandidate, resultIsFreeOfOwnCredentials } from './agentRunner.js';
+import { findCandidates, processCandidate, resultIsFreeOfOwnCredentials, runAgentOnce } from './agentRunner.js';
 
 function file(overrides: Partial<StoredFileResponse> = {}): StoredFileResponse {
   return {
@@ -90,6 +90,85 @@ describe('findCandidates', () => {
 
     assert.equal(candidates.length, 1);
     assert.equal(candidates[0]?.file.id, 2);
+  });
+});
+
+describe('findCandidates direction handling', () => {
+  it('ignores a direction "result" file even when its name matches', () => {
+    const candidates = findCandidates(
+      [file({ id: 3, originalName: '402-6.subscription.zip', direction: 'result' })],
+      undefined,
+    );
+
+    assert.deepEqual(candidates, []);
+  });
+
+  it('still returns an outbound parcel and a legacy direction-null parcel', () => {
+    const outbound = findCandidates(
+      [file({ id: 4, originalName: '402-6.subscription.zip', direction: 'outbound' })],
+      undefined,
+    );
+    const legacy = findCandidates([file({ id: 5, originalName: '402-6.subscription.zip', direction: null })], undefined);
+
+    assert.equal(outbound[0]?.file.id, 4);
+    assert.equal(legacy[0]?.file.id, 5);
+  });
+
+  it('picks the newest outbound parcel when a result for the same issue is newer', () => {
+    const outbound = file({
+      id: 10,
+      originalName: '402-6.subscription.zip',
+      direction: 'outbound',
+      createdAt: '2026-09-30T00:00:00.000Z',
+    });
+    const result = file({
+      id: 11,
+      originalName: '402-6.subscription.zip',
+      direction: 'result',
+      createdAt: '2026-09-30T02:00:00.000Z',
+    });
+
+    const candidates = findCandidates([result, outbound], undefined);
+
+    assert.equal(candidates.length, 1);
+    assert.equal(candidates[0]?.file.id, 10);
+  });
+});
+
+describe('runAgentOnce with only the agent\'s own result on bridge', () => {
+  it('makes no peek and no delete call', async () => {
+    const resultFile = file({
+      id: 20,
+      originalName: '402-6.subscription.zip',
+      direction: 'result',
+      channel: 'issue',
+      taskKey: '402:6',
+    });
+    const peeked: number[] = [];
+    const deleted: number[] = [];
+    const client = {
+      listFiles: async () => [resultFile],
+      peek: async (id: number) => {
+        peeked.push(id);
+        return Buffer.alloc(0);
+      },
+      delete: async (id: number) => {
+        deleted.push(id);
+      },
+    } as unknown as BridgeClient;
+    const project: ProjectConfig = { name: 'p', path: '/nonexistent' };
+    const info = mock.method(log, 'info', () => {});
+
+    try {
+      await runAgentOnce('p', false, { client, project });
+      const logged = info.mock.calls.map((c) => String(c.arguments[0])).join('\n');
+      assert.match(logged, /No pending parcels for "p"/);
+    } finally {
+      info.mock.restore();
+    }
+
+    assert.deepEqual(peeked, []);
+    assert.deepEqual(deleted, []);
   });
 });
 

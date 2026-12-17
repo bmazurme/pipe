@@ -125,11 +125,13 @@ behaves exactly as before. Both the writing and the reading side now use it:
   one relevant candidate (the filter already excludes everything else) to
   check.
 
-**Deliberately not touched**: `agentRunner.ts`'s own *incoming*-candidate
-matching (`findCandidates`, matching by filename regex to recover
-`projectId`/`iid`/`encrypted` from the name) still doesn't filter by
-`direction: 'outbound'` server-side. It already has a separate, narrower
-safety net for the adjacent risk (reprocessing its own prior result) — a
-content-hash check against `agentState.ts`'s `lastOwnOutputHash` — and
-widening it to use addressing too was out of this item's stated scope
-(`pull-issue`/`gitlab-worker`/reports' Subscription specifically).
+**agent-runner's incoming matching**: `agentRunner.ts`'s `findCandidates`
+(matching by filename regex to recover `projectId`/`iid`/`encrypted` from the
+name) now skips any file with `direction: 'result'`. Before this, a result the
+agent had just uploaded was picked up again on the next `--watch` tick,
+peeked, matched against `lastOwnOutputHash` and deleted — so `pull-issue`
+could only fetch it if it ran within one watch interval. Files with
+`direction: null` (pre-addressing parcels) are still matched by name, and the
+own-output hash check stays as their safety net. It does not yet *require*
+`direction: 'outbound'`: `listFiles()` is still unfiltered, so legacy
+unaddressed parcels keep being picked up.
