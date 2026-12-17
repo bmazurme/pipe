@@ -4,6 +4,7 @@ import Report from '../../components/report/report';
 import Details from '../../components/details/details';
 import PageHeader from '../../components/page-header';
 import PeriodPicker from '../../components/period-picker';
+import Undertime from '../../components/undertime/undertime';
 import { months } from '../../constants';
 import { useDocumentTitle } from '../../hooks/use-document-title';
 import type { RowData } from '../../hocs/with-table-sorting';
@@ -53,6 +54,7 @@ function Home({ month, year, total, data, issues, closed, report }: HomeProps) {
         issues={issues}
         closed={closed}
       />
+      <Undertime year={year} month={month} />
       <Report report={report} offDays={offDays} />
     </div>
   )

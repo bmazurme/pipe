@@ -51,6 +51,7 @@ import {
   handleListMilestones,
   handleUpdateMilestone,
 } from './milestones/handler';
+import { handleUndertime } from './timesheet/handler';
 import { startAutopilot } from './subscription/autopilot';
 import { handleApplyUpdate, handleForceStopUpdate, handleUpdateProgress, handleUpdateStatus } from './updates/handler';
 import { corsOrigin, localOnly } from './security/local-only';
@@ -157,6 +158,7 @@ app.get('/api/subscription/analysis/:projectId/:iid/backlog', handleGetBacklog);
 app.post('/api/subscription/analysis/:projectId/:iid/issues', handleCreateBacklogIssues);
 app.post('/api/subscription/purge/apply', handlePurgeApply);
 
+app.get('/api/timesheet/undertime', handleUndertime);
 app.get('/api/gitlab/groups', handleListGroups);
 app.get('/api/gitlab/groups/:groupId/milestones', handleListMilestones);
 app.post('/api/gitlab/groups/:groupId/milestones', handleCreateMilestone);

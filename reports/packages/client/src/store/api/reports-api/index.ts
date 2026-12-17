@@ -40,6 +40,7 @@ import type {
   MilestoneUpdateType,
   YearMilestonesResultType,
   UpdateForceResultType,
+  UndertimeType,
 } from '@reports/shared';
 
 import baseQuery from '../../base-query';
@@ -394,6 +395,11 @@ const reportsApi = createApi({
       transformResponse: unwrap<PurgeApplyResultType>('Не удалось применить словарь'),
     }),
     // The groups the token's user belongs to; re-read when the GitLab URL/token change (the 'Settings' tag).
+    // What GitLab says was logged day by day, against the norm of the production calendar.
+    getUndertime: builder.query<UndertimeType, { year: string; month: string }>({
+      query: ({ year, month }) => `timesheet/undertime?year=${year}&month=${month}`,
+      transformResponse: unwrap<UndertimeType>('Не удалось получить списанное время из GitLab'),
+    }),
     getGitlabGroups: builder.query<GitlabGroupType[], void>({
       query: () => 'gitlab/groups',
       transformResponse: unwrap<GitlabGroupType[]>('Не удалось загрузить группы GitLab'),
@@ -424,6 +430,7 @@ const reportsApi = createApi({
 });
 
 export const {
+  useGetUndertimeQuery,
   useForceStopUpdateMutation,
   useGetGitlabGroupsQuery,
   useGetGitlabMilestonesQuery,

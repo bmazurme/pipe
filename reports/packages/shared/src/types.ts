@@ -445,3 +445,44 @@ export type YearMilestonesResultType = {
   skipped: string[];
   failed: { title: string; reason: string }[];
 };
+
+// «Недосписанное время»: what GitLab says was logged day by day against the norm of the production calendar.
+export type UndertimeDayType = {
+  date: string;
+  /** Hours the calendar expects that day (0 on a day off). */
+  expected: number;
+  /** Hours logged that day. */
+  logged: number;
+  deficit: number;
+  /** The day is over (it is before today). */
+  past: boolean;
+};
+
+export type UndertimeWeekType = {
+  /** Monday of the week, YYYY-MM-DD. */
+  start: string;
+  expected: number;
+  logged: number;
+  /** Hours short on the days of this week that are already over. */
+  deficit: number;
+};
+
+export type UndertimeType = {
+  year: number;
+  month: number;
+  norm: number;
+  logged: number;
+  /** norm − logged for the whole month, never below 0. */
+  deficit: number;
+  /** Hours short on the days that are over, each day on its own. */
+  missed: number;
+  missedDays: string[];
+  weeks: UndertimeWeekType[];
+  remainingWorkDays: number;
+  /** Hours a remaining working day has to carry to close the month at the norm; null when no working day is left. */
+  perDayToCatchUp: number | null;
+  /** The month is nearly over and the norm is not reached. */
+  reminder: boolean;
+  days: UndertimeDayType[];
+};
+
