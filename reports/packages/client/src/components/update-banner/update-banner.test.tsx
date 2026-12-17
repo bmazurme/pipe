@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
 import { ThemeProvider } from '@gravity-ui/uikit';
@@ -23,12 +23,14 @@ let requests: { path: string; search: string; method: string; body: string }[];
 let statusReply: () => UpdateStatusType;
 let progressReply: () => UpdateProgressType | null;
 let applyReply: () => { type: string; data: unknown };
+let forceReply: () => { type: string; data: unknown };
 
 beforeEach(() => {
   store.dispatch(reportsApi.util.resetApiState());
   requests = [];
   progressReply = () => null;
   applyReply = () => ({ type: 'message', data: { releaseId: 'b'.repeat(64) } });
+  forceReply = () => ({ type: 'message', data: { stopped: ['скачивание'], rollingBack: false } });
   vi.stubGlobal(
     'fetch',
     vi.fn(async (request: Request) => {
@@ -37,6 +39,7 @@ beforeEach(() => {
       requests.push({ path: url.pathname, search: url.search, method: request.method, body: await request.clone().text() });
       if (url.pathname.endsWith('/update/progress')) return Response.json({ type: 'message', data: progressReply() });
       if (url.pathname.endsWith('/update/apply')) return Response.json(applyReply());
+      if (url.pathname.endsWith('/update/force')) return Response.json(forceReply());
 
       return Response.json({ type: 'message', data: statusReply() });
     }),
@@ -196,5 +199,88 @@ describe('UpdateBanner', () => {
     await user.click(screen.getByRole('button', { name: /закрыть|close/i }));
 
     expect(screen.queryByText('Доступна новая версия reports')).not.toBeInTheDocument();
+  });
+
+  describe('«Остановить и начать заново»', () => {
+    const progressAt = (phase: UpdateProgressType['phase'], startedAgoMs: number, message = 'Скачиваю новую версию…'): UpdateProgressType => ({
+      phase,
+      message,
+      releaseId: 'b'.repeat(64),
+      startedAt: new Date(Date.now() - startedAgoMs).toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    it('shows how long the update has been going on, and offers to stop it', async () => {
+      statusReply = () => status();
+      progressReply = () => progressAt('downloading', 2 * 60 * 1000 + 5000);
+      renderBanner();
+
+      expect(await screen.findByText(/Идёт 2 мин 0\d с/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Остановить и начать заново' })).toBeInTheDocument();
+    });
+
+    it('asks first, and does nothing when the owner says no', async () => {
+      statusReply = () => status();
+      progressReply = () => progressAt('downloading', 60 * 1000);
+      vi.stubGlobal('confirm', vi.fn(() => false));
+      renderBanner();
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Остановить и начать заново' }));
+
+      expect(called('/update/force')).toHaveLength(0);
+      expect(called('/update/apply')).toHaveLength(0);
+    });
+
+    it('stops the update, and starts a new one as soon as the old one is over', async () => {
+      statusReply = () => status();
+      progressReply = () => progressAt('downloading', 5 * 60 * 1000);
+      forceReply = () => {
+        // what the server does: the status becomes final at once
+        progressReply = () => progressAt('failed', 5 * 60 * 1000, 'Обновление остановлено вручную.');
+
+        return { type: 'message', data: { stopped: ['скачивание'], rollingBack: false } };
+      };
+      vi.stubGlobal('confirm', vi.fn(() => true));
+      renderBanner();
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Остановить и начать заново' }));
+
+      await waitFor(() => expect(called('/update/apply')).toHaveLength(1), { timeout: 6000 });
+      expect(called('/update/force')).toHaveLength(1);
+      expect(requests.findIndex((r) => r.path.endsWith('/update/force'))).toBeLessThan(requests.findIndex((r) => r.path.endsWith('/update/apply')));
+    });
+
+    it('waits while the old files are being put back, and only then starts the new update', async () => {
+      statusReply = () => status();
+      progressReply = () => progressAt('installing', 5 * 60 * 1000, 'Устанавливаю зависимости reports…');
+      forceReply = () => {
+        progressReply = () => progressAt('rolling-back', 5 * 60 * 1000, 'Остановлено вручную — возвращаю файлы прежней версии…');
+
+        return { type: 'message', data: { stopped: ['процесс обновления'], rollingBack: true } };
+      };
+      vi.stubGlobal('confirm', vi.fn(() => true));
+      renderBanner();
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Остановить и начать заново' }));
+      expect(await screen.findByText(/возвращаю файлы прежней версии/)).toBeInTheDocument();
+      expect(called('/update/apply')).toHaveLength(0);
+
+      progressReply = () => progressAt('rolled-back', 5 * 60 * 1000, 'Остановлено вручную, прежняя версия возвращена.');
+
+      await waitFor(() => expect(called('/update/apply')).toHaveLength(1), { timeout: 8000 });
+    });
+
+    it('says why it could not stop, and does not start a new update', async () => {
+      statusReply = () => status();
+      progressReply = () => progressAt('downloading', 60 * 1000);
+      forceReply = () => ({ type: 'error', data: 'Это git-репозиторий — reports обновляется через git pull' });
+      vi.stubGlobal('confirm', vi.fn(() => true));
+      renderBanner();
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Остановить и начать заново' }));
+
+      expect(await screen.findByText(/Это git-репозиторий/)).toBeInTheDocument();
+      expect(called('/update/apply')).toHaveLength(0);
+    });
   });
 });

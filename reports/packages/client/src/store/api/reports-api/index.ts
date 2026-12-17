@@ -39,6 +39,7 @@ import type {
   MilestoneInputType,
   MilestoneUpdateType,
   YearMilestonesResultType,
+  UpdateForceResultType,
 } from '@reports/shared';
 
 import baseQuery from '../../base-query';
@@ -62,7 +63,7 @@ const unwrap = <T>(fallbackMessage: string) => (response: StreamEvent): T => {
 const reportsApi = createApi({
   reducerPath: 'reportsApi',
   baseQuery: baseQueryWithRetry,
-  tagTypes: ['Counts', 'Reports', 'Settings', 'ProjectDict', 'SubscriptionIssues', 'SubscriptionConfig', 'GitlabMilestones'],
+  tagTypes: ['Counts', 'Reports', 'Settings', 'ProjectDict', 'SubscriptionIssues', 'SubscriptionConfig', 'GitlabMilestones', 'UpdateProgress'],
   endpoints: (builder) => ({
     getCounts: builder.query<DateType, string>({
       query: (year) => `counts/${year}`,
@@ -235,6 +236,13 @@ const reportsApi = createApi({
     getUpdateProgress: builder.query<UpdateProgressType | null, void>({
       query: () => 'update/progress',
       transformResponse: unwrap<UpdateProgressType | null>('Не удалось получить ход обновления'),
+      providesTags: ['UpdateProgress'],
+    }),
+    // «Stop and start again»: stops a running or hung update and undoes what it changed; the next update is started by the caller.
+    forceStopUpdate: builder.mutation<UpdateForceResultType, void>({
+      query: () => ({ url: 'update/force', method: 'POST', body: {} }),
+      transformResponse: unwrap<UpdateForceResultType>('Не удалось остановить обновление'),
+      invalidatesTags: ['UpdateProgress'],
     }),
     // Downloads, checks and starts the update of this install; answers as soon as the update process is running.
     applyUpdate: builder.mutation<{ releaseId: string }, void>({
@@ -416,6 +424,7 @@ const reportsApi = createApi({
 });
 
 export const {
+  useForceStopUpdateMutation,
   useGetGitlabGroupsQuery,
   useGetGitlabMilestonesQuery,
   useCreateGitlabMilestoneMutation,

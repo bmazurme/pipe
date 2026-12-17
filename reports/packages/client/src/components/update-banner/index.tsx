@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Loader } from '@gravity-ui/uikit';
 
 import {
   useApplyUpdateMutation,
+  useForceStopUpdateMutation,
   useGetUpdateProgressQuery,
   useGetUpdateStatusQuery,
   useLazyGetUpdateStatusQuery,
@@ -11,6 +12,7 @@ import { describeError } from '../../utils/describe-error';
 
 import { bannerState } from './banner-state';
 import { describeRelease } from './describe-release';
+import { formatElapsed } from './elapsed';
 
 import style from './update-banner.module.css';
 
@@ -32,6 +34,10 @@ function UpdateBanner() {
   });
   const [check, { isFetching }] = useLazyGetUpdateStatusQuery();
   const [apply, { isLoading: isStarting }] = useApplyUpdateMutation();
+  const [forceStop, { isLoading: isStopping }] = useForceStopUpdateMutation();
+  // «Stop and start again» was pressed: the new update starts as soon as the old one is really over (a rollback may still be going on).
+  // When «stop» was pressed, or null: a status written before that belongs to the update that was stopped, not to its end.
+  const restartPending = useRef<number | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   // The banner depends on how long ago the update last moved, so the clock has to tick for it to notice a stalled one.
@@ -61,6 +67,32 @@ function UpdateBanner() {
     }
   };
 
+  // The restart waits for the stopped update to end: a rollback of already replaced files takes a while, and the server refuses a second update meanwhile.
+  useEffect(() => {
+    if (restartPending.current == null || isStopping || progress == null || ACTIVE_PHASES.includes(progress.phase)) return;
+    // The server wrote the stopped status after the press; the clocks are the same machine's (a few seconds of slack for the rest).
+    if (new Date(progress.updatedAt).getTime() < restartPending.current - 5000) return;
+
+    restartPending.current = null;
+    void handleUpdate();
+    // handleUpdate only reads the mutation hooks above, which are stable
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isStopping, progress]);
+
+  const handleForce = async () => {
+    if (!window.confirm('Остановить текущее обновление, вернуть изменённые файлы и начать заново? Настройки и .env не затрагиваются.')) return;
+
+    setStartError(null);
+
+    try {
+      await forceStop().unwrap();
+      setStartedHere(true);
+      restartPending.current = Date.now();
+    } catch (error) {
+      setStartError(describeError(error, 'Не удалось остановить обновление'));
+    }
+  };
+
   if (state.kind === 'none') return null;
 
   if (state.kind === 'running') {
@@ -74,8 +106,14 @@ function UpdateBanner() {
             <span className={style.running}>
               <Loader size="s" />
               {state.message}
-              {' '}Не закрывайте это окно: сервер может перезапуститься.
+              {' '}Идёт {formatElapsed(now - new Date(state.startedAt).getTime())}. Не закрывайте это окно: сервер может перезапуститься.
+              {startError && <span className={style.error}> {startError}</span>}
             </span>
+          )}
+          actions={(
+            <Button view="outlined-danger" size="s" loading={isStopping} onClick={() => void handleForce()}>
+              Остановить и начать заново
+            </Button>
           )}
         />
       </div>

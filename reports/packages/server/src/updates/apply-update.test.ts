@@ -3,7 +3,7 @@ import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { describe, expect, it } from 'vitest';
 
-import { applyUpdate, isPreserved, isSafeReleasePath } from '../../../../scripts/apply-update.mjs';
+import { applyUpdate, isPreserved, isSafeReleasePath, readJournal, rollbackFromJournal } from '../../../../scripts/apply-update.mjs';
 
 type Files = Record<string, string>;
 
@@ -231,5 +231,79 @@ describe('applyUpdate', () => {
 
     expect(summary.changed).toEqual([]);
     expect(summary.created).toEqual([]);
+  });
+});
+
+
+describe('the journal of an update (what lets a stopped update be undone)', () => {
+  const OLD = { 'reports/a.ts': 'old a', 'reports/package.json': '{"v":1}', 'packages/protocol/package.json': '{}' };
+  const NEW = { 'reports/a.ts': 'new a', 'reports/b.ts': 'new b' };
+  const manifest = { releaseId: 'r2', files: ['reports/a.ts', 'reports/b.ts', 'reports/package.json', 'packages/protocol/package.json'] };
+
+  it('is written before the files are touched, kept while the update runs, and gone when it ends well', () => {
+    const { installRoot, stagingDir } = setup(OLD, NEW, manifest);
+    const seen: string[] = [];
+
+    applyUpdate({
+      installRoot,
+      stagingDir,
+      run: () => void seen.push(readFileSync(join(installRoot, '.update', 'journal.log'), 'utf-8')),
+      log: () => {},
+    });
+
+    expect(seen[0]).toContain('T\treports/a.ts');
+    expect(seen[0]).toContain('C\treports/b.ts');
+    expect(readJournal(installRoot)).toBeNull();
+  });
+
+  it('is gone after the update rolled itself back as well', () => {
+    const { installRoot, stagingDir } = setup(OLD, NEW, manifest);
+
+    expect(() => applyUpdate({ installRoot, stagingDir, run: () => { throw new Error('boom'); }, log: () => {} })).toThrow('boom');
+    expect(readJournal(installRoot)).toBeNull();
+  });
+
+  it('restores the changed files, removes the created ones and rebuilds — from a journal left by a killed update', () => {
+    const installRoot = mkdtempSync(join(tmpdir(), 'reports-install-'));
+
+    // the state a killed update leaves: a.ts is new (its old text is in the backup), b.ts was created, c.ts was never listed
+    write(installRoot, { 'reports/a.ts': 'new a', 'reports/b.ts': 'new b', 'reports/c.ts': 'mine' });
+    write(join(installRoot, '.update', 'backup'), { 'reports/a.ts': 'old a' });
+    write(installRoot, { '.update/journal.log': 'T\treports/a.ts\nC\treports/b.ts\nC\t../../etc/passwd\n' });
+
+    const { calls, run } = commands();
+    const statuses: string[] = [];
+    const result = rollbackFromJournal({ installRoot, run, log: () => {}, setStatus: (phase: string) => void statuses.push(phase) });
+
+    expect(result).toEqual({ restored: 1, removed: 1 });
+    expect(read(installRoot, 'reports/a.ts')).toBe('old a');
+    expect(existsSync(join(installRoot, 'reports/b.ts'))).toBe(false);
+    expect(read(installRoot, 'reports/c.ts')).toBe('mine');
+    expect(statuses).toEqual(['rolling-back']);
+    expect(calls.some((call) => call.includes('run build'))).toBe(true);
+    // no package manifest was involved: no npm install
+    expect(calls.some((call) => call.includes('npm install'))).toBe(false);
+    expect(readJournal(installRoot)).toBeNull();
+  });
+
+  it('reinstalls dependencies when the stopped update had changed a package manifest', () => {
+    const installRoot = mkdtempSync(join(tmpdir(), 'reports-install-'));
+
+    write(installRoot, { 'reports/package.json': '{"v":2}' });
+    write(join(installRoot, '.update', 'backup'), { 'reports/package.json': '{"v":1}' });
+    write(installRoot, { '.update/journal.log': 'T\treports/package.json\n' });
+
+    const { calls, run } = commands();
+
+    rollbackFromJournal({ installRoot, run, log: () => {} });
+
+    expect(read(installRoot, 'reports/package.json')).toBe('{"v":1}');
+    expect(calls.filter((call) => call.includes('npm install'))).toHaveLength(2);
+  });
+
+  it('has nothing to undo without a journal', () => {
+    const installRoot = mkdtempSync(join(tmpdir(), 'reports-install-'));
+
+    expect(rollbackFromJournal({ installRoot, run: () => {}, log: () => {} })).toBeNull();
   });
 });
