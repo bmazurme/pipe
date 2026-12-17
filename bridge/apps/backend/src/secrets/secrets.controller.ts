@@ -66,6 +66,8 @@ export class SecretsController {
     return SecretResponseDto.fromEntity(secret);
   }
 
+  // Overwrites the stored value, which destroys it as surely as a delete does.
+  @RequireStepUp()
   @Patch(':id')
   async update(
     @Param('id', ParseIntPipe) id: number,

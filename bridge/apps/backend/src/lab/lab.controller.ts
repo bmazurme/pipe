@@ -17,6 +17,7 @@ import { ApiQuery } from '@nestjs/swagger';
 
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtGuard } from '../auth/guards/jwt.guard';
+import { RequireStepUp } from '../auth/step-up/require-step-up.decorator';
 import {
   AskLabKnowledgeDto,
   CreateLabProjectDto,
@@ -47,6 +48,7 @@ export class LabController {
     return this.projects.list(user.id);
   }
 
+  @RequireStepUp()
   @Post('projects')
   createProject(
     @Body() dto: CreateLabProjectDto,
@@ -55,6 +57,7 @@ export class LabController {
     return this.projects.create(user.id, dto);
   }
 
+  @RequireStepUp()
   @Patch('projects/:id')
   updateProject(
     @Param('id', ParseIntPipe) id: number,
@@ -81,6 +84,7 @@ export class LabController {
     return this.projects.listIssues(id, user.id);
   }
 
+  @RequireStepUp()
   @Delete('projects/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
   async removeProject(

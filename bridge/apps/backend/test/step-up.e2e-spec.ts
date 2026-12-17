@@ -354,4 +354,74 @@ describe('Step-up confirmation (e2e)', () => {
     // 404 (no such file) — not 403 STEP_UP_REQUIRED.
     expect(res.status).toBe(404);
   });
+
+  // Lab project tokens (a GitHub PAT that pushes branches and opens PRs) and secret overwrites destroy or hand out
+  // credentials, so they are guarded the same way as the routes above.
+  it('asks for the code before a Lab project token is added, replaced or the project deleted', async () => {
+    const user = await enrolled();
+    const body = {
+      name: 'e2e-lab',
+      repo: 'owner/e2e-lab',
+      token: 'github_pat_e2e',
+    };
+
+    const created = await authed(
+      http().post('/api/v1/lab/projects').send(body),
+      user.accessToken,
+    ).expect(403);
+    expect(created.body.code).toBe('STEP_UP_REQUIRED');
+
+    await authed(
+      http().patch('/api/v1/lab/projects/999999').send({ token: 'x' }),
+      user.accessToken,
+    ).expect(403);
+    await authed(
+      http().delete('/api/v1/lab/projects/999999'),
+      user.accessToken,
+    ).expect(403);
+
+    // With a grant the guard lets the request through: the service then answers (here the project does not exist, or
+    // GitHub is not reachable from the test), but never 403 STEP_UP_REQUIRED.
+    const token = await grant(user);
+    const patched = await authed(
+      http()
+        .patch('/api/v1/lab/projects/999999')
+        .set('X-Step-Up', token)
+        .send({ token: 'x' }),
+      user.accessToken,
+    );
+    expect(patched.status).not.toBe(403);
+
+    const deleted = await authed(
+      http().delete('/api/v1/lab/projects/999999').set('X-Step-Up', token),
+      user.accessToken,
+    );
+    expect(deleted.status).toBe(404);
+  });
+
+  it('asks for the code before a secret value is overwritten, and lets a grant through', async () => {
+    const user = await enrolled();
+    const id = await createSecret(user.accessToken);
+
+    const refused = await authed(
+      http().patch(`/api/v1/secrets/${id}`).send({ value: 'replaced' }),
+      user.accessToken,
+    ).expect(403);
+    expect(refused.body.code).toBe('STEP_UP_REQUIRED');
+
+    const token = await grant(user);
+    await authed(
+      http()
+        .patch(`/api/v1/secrets/${id}`)
+        .set('X-Step-Up', token)
+        .send({ value: 'replaced' }),
+      user.accessToken,
+    ).expect(200);
+
+    const revealed = await authed(
+      http().get(`/api/v1/secrets/${id}/value`).set('X-Step-Up', token),
+      user.accessToken,
+    ).expect(200);
+    expect(revealed.body.value).toBe('replaced');
+  });
 });
