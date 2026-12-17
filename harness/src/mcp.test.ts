@@ -81,13 +81,80 @@ describe('pipe-mcp', () => {
     assert.equal(result.content[0].text, expected);
   });
 
-  it('lists all ten tools', async () => {
+  it('lists all eleven tools', async () => {
     const c = await connect();
     const { tools } = await c.listTools();
     assert.deepEqual(
       tools.map((t) => t.name).sort(),
-      ['brief', 'log_time', 'next', 'publish', 'pull', 'pull_ready', 'recall', 'rerun_job', 'retry', 'status', 'task_log'],
+      ['brief', 'job_log', 'log_time', 'next', 'publish', 'pull', 'pull_ready', 'recall', 'rerun_job', 'retry', 'status', 'task_log'],
     );
+  });
+
+  it('lists job_log as read-only', async () => {
+    const c = await connect();
+    const tool = (await c.listTools()).tools.find((t) => t.name === 'job_log');
+    assert.equal(tool?.annotations?.readOnlyHint, true);
+    assert.equal(tool?.annotations?.destructiveHint, undefined);
+  });
+
+  it('job_log returns the latest job and only the tail of its log, from a fake bridge', async () => {
+    const bridgeDir = mkdtempSync(path.join(tmpdir(), 'harness-mcp-bridge-'));
+    const bridgePaths = { syncCredentials: path.join(bridgeDir, 'credentials.json'), syncConfig: path.join(bridgeDir, 'config.json') };
+    writeFileSync(bridgePaths.syncCredentials, JSON.stringify({ apiKey: 'brk_test' }));
+    writeFileSync(bridgePaths.syncConfig, JSON.stringify({ bridge: { apiUrl: 'https://api.example' } }));
+    const originalFetch = globalThis.fetch;
+    try {
+      const logLines = Array.from({ length: 50 }, (_, i) => `step ${i + 1}`).join('\n');
+      globalThis.fetch = (async (url: string) => {
+        if (url.endsWith('/api/v1/worker/status')) return Response.json({ isUp: true, workers: [] });
+        if (url.endsWith('/api/v1/storage')) return Response.json([{ id: 1, taskKey: '402:6', direction: 'outbound' }]);
+        if (url.endsWith('/api/v1/worker/claude-credentials')) return Response.json([]);
+        if (url.endsWith('/api/v1/worker/jobs')) {
+          return Response.json([
+            { id: 42, sourceFileId: 1, resultFileId: null, model: 'gpt', status: 'failed', errorMessage: 'boom', createdAt: '2026-10-04T08:00:00.000Z', finishedAt: null },
+          ]);
+        }
+        if (url.endsWith('/api/v1/worker/jobs/42?logsFrom=0')) return Response.json({ id: 42, logs: logLines, logsLength: logLines.length });
+        throw new Error(`unexpected URL: ${url}`);
+      }) as typeof fetch;
+
+      const c = await connect({ bridgePaths });
+      const result = await c.callTool({ name: 'job_log', arguments: { key: '402:6', lines: 2 } });
+      const content = result.content as { type: string; text: string }[];
+
+      assert.equal(result.isError, false);
+      assert.equal(content[0].text, 'Worker job #42 for 402:6 — gpt, failed, not finished\nError: boom\nLog: last 2 of 50 lines\nstep 49\nstep 50');
+    } finally {
+      globalThis.fetch = originalFetch;
+      rmSync(bridgeDir, { recursive: true, force: true });
+    }
+  });
+
+  it('job_log is an error result, not a crash, when the task has no worker job', async () => {
+    const bridgeDir = mkdtempSync(path.join(tmpdir(), 'harness-mcp-bridge-'));
+    const bridgePaths = { syncCredentials: path.join(bridgeDir, 'credentials.json'), syncConfig: path.join(bridgeDir, 'config.json') };
+    writeFileSync(bridgePaths.syncCredentials, JSON.stringify({ apiKey: 'brk_test' }));
+    writeFileSync(bridgePaths.syncConfig, JSON.stringify({ bridge: { apiUrl: 'https://api.example' } }));
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = (async (url: string) => {
+        if (url.endsWith('/api/v1/worker/status')) return Response.json({ isUp: true, workers: [] });
+        if (url.endsWith('/api/v1/storage')) return Response.json([]);
+        if (url.endsWith('/api/v1/worker/claude-credentials')) return Response.json([]);
+        if (url.endsWith('/api/v1/worker/jobs')) return Response.json([]);
+        throw new Error(`unexpected URL: ${url}`);
+      }) as typeof fetch;
+
+      const c = await connect({ bridgePaths });
+      const result = await c.callTool({ name: 'job_log', arguments: { key: '402:6' } });
+      const content = result.content as { type: string; text: string }[];
+
+      assert.equal(result.isError, true);
+      assert.equal(content[0].text, 'no worker job for 402:6');
+    } finally {
+      globalThis.fetch = originalFetch;
+      rmSync(bridgeDir, { recursive: true, force: true });
+    }
   });
 
   it('status reflects a real task from the fixture state files', async () => {

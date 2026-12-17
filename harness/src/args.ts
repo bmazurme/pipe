@@ -14,6 +14,8 @@ export interface CliOptions {
   live: boolean;
   logKey?: string;
   logTimeKey?: string;
+  jobLogKey?: string;
+  jobLogLines?: number;
   notify: boolean;
   next: boolean;
   brief: boolean;
@@ -93,6 +95,12 @@ Options:
                               worker job from its stored parcel via bridge
                               (always checks bridge; refused if there is no
                               job or it is still queued/running), then exit
+  --job-log <projectId:iid>  print the latest worker job for this task from
+                              bridge (status, error, the last lines of its
+                              log), then exit — read-only, always checks
+                              bridge; see harness/README.md
+  --lines <n>                with --job-log, how many log lines to show
+                              (default: 80, max: 400)
   --log-time <projectId:iid> propose and log actual time spent (GitLab's
                               own time tracking, from the last completed
                               push→pull cycle in reports' own
@@ -133,6 +141,8 @@ export function parseArgs(argv: string[]): CliOptions {
   let live = false;
   let logKey: string | undefined;
   let logTimeKey: string | undefined;
+  let jobLogKey: string | undefined;
+  let jobLogLines: number | undefined;
   let notify = false;
   let next = false;
   let brief = false;
@@ -255,6 +265,26 @@ export function parseArgs(argv: string[]): CliOptions {
       continue;
     }
 
+    if (arg === '--job-log') {
+      const value = argv[i + 1];
+      if (value === undefined) throw new Error('--job-log expects a task key (projectId:iid)');
+      jobLogKey = value;
+      i++;
+      continue;
+    }
+
+    if (arg === '--lines') {
+      const value = argv[i + 1];
+      if (value === undefined) throw new Error('--lines expects a number of lines');
+      const lines = Number(value);
+      if (!Number.isInteger(lines) || lines <= 0) {
+        throw new Error(`--lines expects a positive whole number of lines, got "${value}"`);
+      }
+      jobLogLines = lines;
+      i++;
+      continue;
+    }
+
     if (arg === '--filter') {
       const value = argv[i + 1];
       if (value === undefined) throw new Error('--filter expects a value');
@@ -303,5 +333,31 @@ export function parseArgs(argv: string[]): CliOptions {
     throw new Error('--pull-ready cannot be combined with --pull/--retry/--publish');
   }
 
-  return { paths, json, filter, watchSeconds, staleHours, live, logKey, logTimeKey, notify, next, brief, pullReady, recentHours, action, yes, dryRun, project, reportsUrl, help };
+  if (jobLogLines !== undefined && jobLogKey === undefined) {
+    throw new Error('--lines only applies together with --job-log');
+  }
+
+  return {
+    paths,
+    json,
+    filter,
+    watchSeconds,
+    staleHours,
+    live,
+    logKey,
+    logTimeKey,
+    jobLogKey,
+    jobLogLines,
+    notify,
+    next,
+    brief,
+    pullReady,
+    recentHours,
+    action,
+    yes,
+    dryRun,
+    project,
+    reportsUrl,
+    help,
+  };
 }
