@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Button, Flex, Select, Text, TextArea, TextInput } from '@gravity-ui/uikit';
 import { Dialog } from '../../shared/ui/Dialog';
 
@@ -15,6 +15,8 @@ export function NewIssueDialog({
   onModelChange,
   contextId,
   onContextChange,
+  initialTitle,
+  initialBody,
 }: {
   open: boolean;
   onClose: () => void;
@@ -22,11 +24,20 @@ export function NewIssueDialog({
   onModelChange: (value: string) => void;
   contextId: number | null;
   onContextChange: (contextId: number | null) => void;
+  initialTitle?: string;
+  initialBody?: string;
 }) {
   const { options: modelOptions } = useModelOptions(true);
   const [create, { isLoading }] = useCreateImproveIssueMutation();
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
+
+  // Seed from a hand-off (e.g. a Tasks board card) each time the dialog opens with initial values.
+  useEffect(() => {
+    if (!open || initialTitle === undefined) return;
+    setTitle(initialTitle);
+    setBody(initialBody ?? '');
+  }, [open, initialTitle, initialBody]);
   // Which of the two buttons was pressed, so only that one spins.
   const [pending, setPending] = useState<'create' | 'start' | null>(null);
   const [error, setError] = useState<string | null>(null);
