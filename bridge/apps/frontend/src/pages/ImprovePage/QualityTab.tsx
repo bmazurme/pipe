@@ -6,6 +6,7 @@ import { type EscalationFigures, getErrorMessage, type QualityFigures, type Qual
 import { EmptyState } from '../../widgets/EmptyState';
 import { SectionHeader } from '../../widgets/SectionHeader';
 import { ModelCards } from './ModelCards';
+import { FailuresSection } from './FailuresSection';
 import { ProposalsSection } from './ProposalsSection';
 import styles from './QualityTab.module.css';
 
@@ -185,6 +186,7 @@ export function QualityTab() {
       )}
       {/* A5: independent of the pull-request figures above — a proposal can be turned down before any pull request exists */}
       <ProposalsSection days={Number(days)} />
+      <FailuresSection days={Number(days)} />
     </Card>
   );
 }

@@ -25,6 +25,7 @@ import {
   summarizeClosed,
   summarizeProposals,
 } from './proposal-stats';
+import { type FailuresView, summarizeFailures } from './failures';
 import { buildModelCards, type ModelCards } from './model-cards';
 import {
   needsRefresh,
@@ -159,6 +160,26 @@ export class ImproveQualityService {
         })),
       ),
     };
+  }
+
+  // Why runs fail: every failed run of the period sorted into a cause the owner can act on (failures.ts), with the newest examples and the failure rate per model.
+  async failures(userId: number, days: number): Promise<FailuresView> {
+    const since = new Date(Date.now() - days * 24 * 60 * 60_000);
+    const rows = await this.runs.find({
+      where: { userId, createdAt: MoreThan(since) },
+      select: {
+        id: true,
+        kind: true,
+        issueNumber: true,
+        model: true,
+        status: true,
+        error: true,
+        createdAt: true,
+      },
+      order: { createdAt: 'DESC' },
+    });
+
+    return summarizeFailures(rows, days);
   }
 
   // A5: the owner says why a pull request was closed without a merge (or takes it back with `null`). Only a closed one has a reason to give.

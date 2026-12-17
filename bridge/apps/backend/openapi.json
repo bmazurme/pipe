@@ -4454,6 +4454,36 @@
         ]
       }
     },
+    "/api/v1/improve/quality/failures": {
+      "get": {
+        "operationId": "ImproveController_failuresView",
+        "parameters": [
+          {
+            "name": "days",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Improve"
+        ]
+      }
+    },
     "/api/v1/improve/quality/prs/{number}/close-reason": {
       "post": {
         "operationId": "ImproveController_closeReason",

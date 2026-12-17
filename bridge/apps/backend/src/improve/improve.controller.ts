@@ -167,6 +167,15 @@ export class ImproveController {
     return this.quality.proposals(user.id, Math.min(Math.max(days, 1), 365));
   }
 
+  // Why runs fail: the failed runs of the period by cause, with examples, the failure rate per model and the causes that keep repeating.
+  @Get('quality/failures')
+  failuresView(
+    @Query('days', new DefaultValuePipe(90), ParseIntPipe) days: number,
+    @CurrentUser() user: { id: number },
+  ) {
+    return this.quality.failures(user.id, Math.min(Math.max(days, 1), 365));
+  }
+
   // A5: one click — why this pull request was closed without a merge. The next analysis is told. DELETE takes it back.
   @Post('quality/prs/:number/close-reason')
   @HttpCode(HttpStatus.OK)
