@@ -22,6 +22,7 @@
 #     the home bridge when the home leads) and this VM's own backend (127.0.0.1:3300, when the public name does not answer from here). A report bridge cannot take is kept in STATE_DIR/deploy-report.pending and sent on a later pass.
 #     The «Облако (VM)» tile (infra/cloudagent) shows the running commit (VERSION_FILE) and the age of `last-current` — touched on every pass where the VM is up to date, so a VM that has fallen behind (a failed or held release,
 #     a stuck timer) turns into a remark after 26 h and a problem after 50 h.
+#   - it asks this VM's own backend whether reports releases are still signed (SIGNING_URL, no key needed) after every deploy and on every up-to-date pass, and tells the owner once when signing vanished, a key does not read or a key is gone (signing_check);
 # Settings (/etc/pipe-vm-autodeploy.env): OWNER, REPO, STATE_DIR (/var/lib/pipe-vm-autodeploy), MAX_WAIT_SECONDS (420; POLL_SECONDS 10 and SETTLE_SECONDS 8 are test hooks), SOAK_MINUTES (30), VERIFY_SIGNATURES (off|warn|enforce, default warn; needs cosign), NOTIFY_CMD (optional), BRIDGE_API_KEY (optional, see above), SITE_ID (vm), API_URLS (space-separated, tried in order), LIB.
 set -euo pipefail
 
@@ -37,6 +38,7 @@ VERIFY_SIGNATURES="${VERIFY_SIGNATURES:-warn}"
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:3300/api/v1/health}"
 LEADER_URL="${LEADER_URL:-http://127.0.0.1:3300/api/v1/health/leader}"
 FRONT_URL="${FRONT_URL:-http://127.0.0.1:3305/}"
+SIGNING_URL="${SIGNING_URL:-http://127.0.0.1:3300/api/v1/reports-release/signing}"
 SIGN_IDENTITY="${SIGN_IDENTITY:-https://github.com/$OWNER/$REPO/.github/workflows/publish-images.yml@refs/heads/main}"
 SIGN_ISSUER="${SIGN_ISSUER:-https://token.actions.githubusercontent.com}"
 IMAGES=(pipe-bridge-backend pipe-bridge-frontend pipe-worker)
@@ -165,6 +167,54 @@ write_version() { # sha release_id
 }
 current() { touch "$STATE_DIR/last-current"; }   # the VM is up to date with what is published — the age of this file is the drift the Dashboard shows
 
+# The signing of reports releases (bridge/apps/backend/src/reports-release): right after a release is deployed — and on every pass where the VM is up to date — this VM's own backend is asked, without a key, whether
+# it still signs (`GET /api/v1/reports-release/signing` → {enabled, keyIds, invalid}). What the owner is told, once per change (STATE_DIR/signing-seen holds the key ids last seen working, signing-told what was said):
+#   - signing was on and is now off (typically a deploy or a move without REPORTS_RELEASE_SIGNING_KEYS: reports with trusted keys would refuse every unsigned release);
+#   - a configured key does not read;
+#   - a key that signed is gone from the pool.
+# It never fails or rolls back a deploy (a release without signing still runs), never prints a key (the answer holds key ids only), says nothing on a backend that does not know the route (an older image) or does not answer.
+signing_check() {
+  local body parsed enabled ids invalid seen told cur missing k
+  body="$(curl -fsS --max-time 10 "$SIGNING_URL" 2>/dev/null)" || return 0
+  parsed="$(printf '%s' "$body" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+ids = d["keyIds"]
+if not isinstance(d["enabled"], bool) or not isinstance(ids, list) or not all(isinstance(i, str) and i.isalnum() for i in ids):
+    raise SystemExit(1)
+print("1" if d["enabled"] else "0", ",".join(sorted(ids)) or "-", int(d.get("invalid", 0)))
+' 2>/dev/null)" || return 0
+  read -r enabled ids invalid <<<"$parsed"
+  [ -n "${enabled:-}" ] || return 0
+  seen="$(cat "$STATE_DIR/signing-seen" 2>/dev/null || true)"
+  told="$(cat "$STATE_DIR/signing-told" 2>/dev/null || true)"
+  cur=ok; missing=""
+  if [ "$invalid" -gt 0 ]; then cur="invalid:$invalid:$ids"
+  elif [ "$enabled" = 0 ]; then [ -n "$seen" ] && cur=off || return 0
+  else
+    for k in ${seen//,/ }; do case ",$ids," in *",$k,"*) ;; *) missing="$missing $k";; esac; done
+    [ -z "$missing" ] || cur="lost:${missing# }"
+  fi
+  case "$cur" in
+    ok)
+      printf '%s' "$ids" > "$STATE_DIR/signing-seen"
+      if [ -n "$told" ]; then rm -f "$STATE_DIR/signing-told"; alert "VM: the signing of reports releases is in order again (keys: $ids)" "ничего."; fi ;;
+    lost:*)
+      # told once: what is working now becomes the reference, so the next pass is «ok»
+      printf '%s' "$ids" > "$STATE_DIR/signing-seen"
+      alert "VM: a key that signed reports releases is gone from REPORTS_RELEASE_SIGNING_KEYS (${cur#lost:}); still signing with: $ids" "если ключ убрали намеренно (ротация) — ничего. Если нет: верните его — sudo /usr/local/lib/pipe-bridge-cloud/deploy-cloud.sh set REPORTS_RELEASE_SIGNING_KEYS (значения через запятую, со stdin; приватные строки — в менеджере паролей или ~/.pipe-release-keys/*.private на Mac), затем deploy-cloud.sh up --as-leader с теми же образами." ;;
+    *)
+      [ "$cur" != "$told" ] || return 0
+      printf '%s' "$cur" > "$STATE_DIR/signing-told"
+      if [ "$cur" = off ]; then
+        alert "VM: the signing of reports releases was on (keys: ${seen:-?}) and is now OFF — bridge has no readable key in REPORTS_RELEASE_SIGNING_KEYS; reports with trusted keys will refuse unsigned releases" "1) возьмите active.private из менеджера паролей (или ~/.pipe-release-keys/active.private на Mac); 2) на VM: sudo /usr/local/lib/pipe-bridge-cloud/deploy-cloud.sh set REPORTS_RELEASE_SIGNING_KEYS (значение со stdin), затем deploy-cloud.sh up --as-leader с теми же образами; 3) проверьте: curl -s http://127.0.0.1:3300/api/v1/reports-release/signing — enabled должен стать true."
+      else
+        alert "VM: ${invalid} key(s) in REPORTS_RELEASE_SIGNING_KEYS do not read (Ed25519, PKCS#8 DER in base64 is needed); working: $ids" "исправьте строку: sudo /usr/local/lib/pipe-bridge-cloud/deploy-cloud.sh set REPORTS_RELEASE_SIGNING_KEYS (значения через запятую, со stdin), затем deploy-cloud.sh up --as-leader; проверьте curl -s http://127.0.0.1:3300/api/v1/reports-release/signing — invalid должен стать 0."
+      fi ;;
+  esac
+  return 0
+}
+
 if [ "${1:-}" = status ]; then
   echo "deployed:  $(cat "$STATE_DIR/deployed.txt" 2>/dev/null || echo '<nothing recorded>')"
   echo "failed:    $(cat "$STATE_DIR/failed.txt" 2>/dev/null || echo '<none>')"
@@ -200,11 +250,11 @@ release_id="$(printf '%s %s' "$sha" "$digests" | sha256sum | cut -c1-16)"
 # shellcheck disable=SC2086
 set -- $digests; backend_d="$1"; frontend_d="$2"
 
-if [ "$release_id" = "$(cut -d' ' -f1 "$STATE_DIR/deployed.txt" 2>/dev/null || true)" ]; then current; exit 0; fi
+if [ "$release_id" = "$(cut -d' ' -f1 "$STATE_DIR/deployed.txt" 2>/dev/null || true)" ]; then current; signing_check; exit 0; fi
 # what runs is already this release (deployed by hand, or by cloud-stack.sh from white's digests): record it, no change
 if running_matches_release "$backend_d" "$frontend_d" 2>/dev/null; then
   echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/deployed.txt"; write_version "${sha:0:8}" "$release_id"; current
-  log "the VM already runs release $release_id (${sha:0:8}) — recorded"; exit 0
+  log "the VM already runs release $release_id (${sha:0:8}) — recorded"; signing_check; exit 0
 fi
 if [ "$release_id" = "$(cut -d' ' -f1 "$STATE_DIR/failed.txt" 2>/dev/null || true)" ]; then log "release $release_id (${sha:0:8}) already failed here — waiting for a newer one"; exit 0; fi
 
@@ -255,6 +305,7 @@ if [ "$deploy_failed" = 0 ] && wait_healthy; then
   write_version "${sha:0:8}" "$release_id"; current
   report_deploy deployed "$sha"
   if fenced_by_term; then alert "VM: release ${sha:0:8} deployed (still fenced, healthy)" "ничего."; else alert "VM: release ${sha:0:8} deployed (leader, healthy)" "ничего."; fi
+  signing_check
   exit 0
 fi
 
