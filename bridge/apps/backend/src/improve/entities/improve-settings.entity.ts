@@ -81,6 +81,15 @@ export class ImproveSettings {
   @Column({ type: 'varchar', length: 10, nullable: true })
   lastWeeklyDigestWeek: string | null;
 
+  // A cause of failures that repeated three times in a week gets a diagnosis issue on GitHub (what repeats, examples, what to do). Off by default: it
+  // writes to the repository's issue list on its own.
+  @Column({ type: 'boolean', default: false })
+  autoFileFailureIssues: boolean;
+
+  // When each cause (FailureCategory) was last filed, so a closed issue that did not fix it is not reopened by a robot every day.
+  @Column({ type: 'jsonb', nullable: true })
+  failureIssuesFiledAt: Record<string, string> | null;
+
   @CreateDateColumn({ type: 'timestamp' })
   createdAt: Date;
 

@@ -195,6 +195,31 @@ function PlanCard() {
   );
 }
 
+// A diagnosis issue for a failure cause that keeps repeating.
+function FailureIssuesCard() {
+  const { data } = useGetImproveSettingsQuery();
+  const [save, { isLoading }] = useSaveImproveSettingsMutation();
+
+  return (
+    <Card view="outlined" className={styles.card}>
+      <SectionHeader title="Задачи по повторяющимся сбоям" />
+      <Text color="secondary" variant="body-2">
+        Когда одна и та же причина падений («Проверка перед PR не прошла», лимит, ключ отклонён, слишком большой результат…) повторилась три раза за неделю, Improve заводит на GitHub задачу
+        с диагнозом: что повторяется, примеры запусков и что делать. Ярлыка <code>loop</code> у неё нет — Improve её сам не возьмёт, её читает человек. На одну причину — одна задача, пока она
+        открыта; после закрытия новая появится не раньше чем через 14 дней. Сбои провайдера модели (5xx, перегрузка) не считаются: они проходят сами.
+      </Text>
+      <div className={styles.toolbar}>
+        <Switch
+          checked={data?.autoFileFailureIssues ?? false}
+          disabled={isLoading || !data}
+          onUpdate={(autoFileFailureIssues) => void save({ autoFileFailureIssues })}
+          content="Заводить задачу на GitHub, когда причина сбоев повторяется"
+        />
+      </div>
+    </Card>
+  );
+}
+
 // A9: the money limit is typed in dollars; an empty or negative value is not saved.
 function UsdField({ label, value, disabled, onSave }: { label: string; value: number | undefined; disabled: boolean; onSave: (usd: number) => void }) {
   const [text, setText] = useState<string | null>(null);
@@ -447,6 +472,7 @@ export function SchedulesTab() {
 
       <ClarifyCard />
       <PlanCard />
+      <FailureIssuesCard />
       <EscalationCard />
       <FilingLimitsCard />
 

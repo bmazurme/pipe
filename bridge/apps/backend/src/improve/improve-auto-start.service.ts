@@ -69,6 +69,20 @@ export class ImproveAutoStartService {
     });
   }
 
+  // Diagnosis issues for repeating failure causes; a missing value keeps what is stored.
+  async saveAutoFileFailureIssues(
+    userId: number,
+    enabled: boolean | undefined,
+  ): Promise<boolean> {
+    if (enabled === undefined) {
+      return (await this.getSettings(userId))?.autoFileFailureIssues ?? false;
+    }
+
+    await this.settings.save({ userId, autoFileFailureIssues: enabled });
+
+    return enabled;
+  }
+
   // The model that checks the result of the runs (worker/src/review.ts); null switches the check off.
   async saveReviewModel(
     userId: number,

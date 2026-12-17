@@ -432,6 +432,7 @@ export class ImproveController {
       autoRedoConflicts: settings?.autoRedoConflicts ?? false,
       clarifyBeforeRun: settings?.clarifyBeforeRun ?? 'off',
       planBeforeRun: settings?.planBeforeRun ?? false,
+      autoFileFailureIssues: settings?.autoFileFailureIssues ?? false,
       reviewModel: settings?.reviewModel ?? null,
       ...(await this.escalationView(user.id, escalationFromSettings(settings))),
       ...(await this.autoStart.getFilingLimits(user.id)),
@@ -460,6 +461,11 @@ export class ImproveController {
       dto.reviewModel === undefined
         ? (current?.reviewModel ?? null)
         : await this.autoStart.saveReviewModel(user.id, dto.reviewModel);
+    const autoFileFailureIssues =
+      await this.autoStart.saveAutoFileFailureIssues(
+        user.id,
+        dto.autoFileFailureIssues,
+      );
     const escalation = await this.autoStart.saveEscalation(user.id, {
       enabled: dto.escalateOnFailure,
       capTaskUsd: dto.escalationCapTaskUsd,
@@ -477,6 +483,7 @@ export class ImproveController {
       autoRedoConflicts: saved.autoRedoConflicts,
       clarifyBeforeRun: saved.clarifyBeforeRun,
       planBeforeRun: saved.planBeforeRun,
+      autoFileFailureIssues,
       reviewModel,
       ...(await this.escalationView(user.id, escalation)),
       ...limits,

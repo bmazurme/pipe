@@ -24,6 +24,7 @@ import { ImproveScheduleService } from './improve-schedule.service';
 import { ImproveCiService } from './improve-ci.service';
 import { ImproveDeclineDigestService } from './improve-decline-digest.service';
 import { ImproveWeeklyDigestService } from './improve-weekly-digest.service';
+import { ImproveFailureIssuesService } from './improve-failure-issues.service';
 import { ImproveEscalationService } from './improve-escalation.service';
 import { ImproveQualityService } from './improve-quality.service';
 import { ImproveController } from './improve.controller';
@@ -61,6 +62,7 @@ import { ImproveService } from './improve.service';
     ImproveQualityService,
     ImproveDeclineDigestService,
     ImproveWeeklyDigestService,
+    ImproveFailureIssuesService,
     ImproveKnowledgeService,
   ],
 })
