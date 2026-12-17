@@ -77,6 +77,10 @@ export class ImproveSettings {
   @Column({ type: 'varchar', length: 10, nullable: true })
   lastDeclineDigestWeek: string | null;
 
+  // The Monday (Moscow, YYYY-MM-DD) of the week the «итоги недели» message was last handled for, so it goes out once a week.
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  lastWeeklyDigestWeek: string | null;
+
   @CreateDateColumn({ type: 'timestamp' })
   createdAt: Date;
 
