@@ -486,6 +486,42 @@ export type UndertimeWeekType = {
   deficit: number;
 };
 
+// A draft of the time to log for one day, made from what GitLab says was done that day (pushes, merge requests, issues, comments). Only a suggestion:
+// nothing is logged until the person has seen the hours and confirmed.
+export type TimesheetDraftItemType = {
+  projectId: number;
+  kind: 'Issue' | 'MergeRequest';
+  iid: number;
+  title: string;
+  /** Suggested hours, in quarters. */
+  hours: number;
+  /** What was done there, in words («коммитов: 3», «MR: accepted»). */
+  reasons: string[];
+};
+
+export type TimesheetDraftType = {
+  date: string;
+  expected: number;
+  logged: number;
+  /** What the day is short by (expected − logged, never below 0). */
+  missing: number;
+  /** How many events of that day were recognised as work on an issue or a merge request. */
+  activities: number;
+  items: TimesheetDraftItemType[];
+};
+
+export type TimesheetApplyEntryType = {
+  projectId: number;
+  kind: 'Issue' | 'MergeRequest';
+  iid: number;
+  hours: number;
+};
+
+export type TimesheetApplyResultType = {
+  date: string;
+  results: { projectId: number; kind: 'Issue' | 'MergeRequest'; iid: number; hours: number; ok: boolean; error?: string }[];
+};
+
 export type UndertimeType = {
   year: number;
   month: number;

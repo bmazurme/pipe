@@ -27,5 +27,39 @@
 }
 
 .item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-variant-numeric: tabular-nums;
+}
+
+.dialogBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.draftList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.draftRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px;
+  align-items: center;
+  gap: 2px 12px;
+}
+
+.hours {
+  width: 72px;
+}
+
+.reasons {
+  grid-column: 1 / -1;
+  padding-left: 24px;
 }

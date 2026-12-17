@@ -29,9 +29,16 @@ const query = vi.fn((arg: { year: string; month: string }) => {
   return result;
 });
 
+const draftQuery = vi.fn((arg: { date: string }) => {
+  void arg;
+  return { data: undefined, isFetching: true, refetch: vi.fn() };
+});
+
 vi.mock('../../store/api', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useGetUndertimeQuery: (arg: { year: string; month: string }) => query(arg),
+  useGetTimesheetDraftQuery: (arg: { date: string }) => draftQuery(arg),
+  useApplyTimesheetDraftMutation: () => [vi.fn(), { isLoading: false }],
 }));
 
 const renderCard = () =>
@@ -43,6 +50,7 @@ const renderCard = () =>
 
 beforeEach(() => {
   query.mockClear();
+  draftQuery.mockClear();
   result = { data: VIEW, isFetching: false, refetch: vi.fn() };
 });
 
@@ -65,6 +73,16 @@ describe('Undertime', () => {
     expect(items[0]).toHaveTextContent('6 ч из 8 ч');
     expect(items[1]).toHaveTextContent('0 ч из 8 ч');
     expect(screen.getByText(/неделя с 30 нояб\. — 10 ч/)).toBeInTheDocument();
+  });
+
+  it('offers a draft for each missed day, and opens it for that day only when asked', async () => {
+    renderCard();
+
+    expect(draftQuery).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: /Черновик списания: .*3/ }));
+
+    expect(draftQuery).toHaveBeenCalledWith({ date: '2026-12-03' });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('reminds near the end of the month with what each remaining day has to carry', () => {
