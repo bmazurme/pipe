@@ -35,6 +35,8 @@ export interface ImproveSettings {
   clarifyBeforeRun: 'off' | 'costly' | 'always';
   /** A13: a task of tier 3–4 is planned first, and waits for the owner's yes before the work is done. */
   planBeforeRun: boolean;
+  /** A cause of failures that repeated three times in a week gets a diagnosis issue on GitHub (no `loop` label — a person reads it). */
+  autoFileFailureIssues: boolean;
   /** A9: when a run on a cheap model fails, or CI stays red after the automatic repairs, try once more on the model a step up. */
   escalateOnFailure: boolean;
   /** A9: no step up for a task that has already cost this much (USD, all its runs)… */

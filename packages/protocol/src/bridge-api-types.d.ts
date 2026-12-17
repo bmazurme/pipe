@@ -5086,6 +5086,7 @@ export interface components {
             /** @enum {string} */
             clarifyBeforeRun?: "off" | "costly" | "always";
             planBeforeRun?: boolean;
+            autoFileFailureIssues?: boolean;
             reviewModel?: string | null;
             escalateOnFailure?: boolean;
             escalationCapTaskUsd?: number;

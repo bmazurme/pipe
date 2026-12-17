@@ -12993,6 +12993,9 @@
           "planBeforeRun": {
             "type": "boolean"
           },
+          "autoFileFailureIssues": {
+            "type": "boolean"
+          },
           "reviewModel": {
             "type": "string",
             "nullable": true,

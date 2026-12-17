@@ -39,6 +39,7 @@ describe('ImproveController', () => {
     saveFilingLimits: jest.Mock;
     saveEscalation: jest.Mock;
     saveReviewModel: jest.Mock;
+    saveAutoFileFailureIssues: jest.Mock;
   };
   let controller: ImproveController;
   let contexts: { findOwned: jest.Mock };
@@ -76,6 +77,9 @@ describe('ImproveController', () => {
       }),
       saveReviewModel: jest.fn(
         async (_id: number, model: string | null) => model,
+      ),
+      saveAutoFileFailureIssues: jest.fn(
+        async (_id: number, enabled?: boolean) => enabled ?? false,
       ),
     };
     // schedules live in their own service now (#287); none of the flows under test here touches them
@@ -249,6 +253,7 @@ describe('ImproveController', () => {
         autoRedoConflicts: false,
         clarifyBeforeRun: 'off',
         planBeforeRun: false,
+        autoFileFailureIssues: false,
         reviewModel: null,
         escalateOnFailure: false,
         escalationCapTaskUsd: 5,
@@ -305,6 +310,18 @@ describe('ImproveController', () => {
   });
 
   describe('saveSettings', () => {
+    it('saves the switch for diagnosis issues of repeating failures, and reports it', async () => {
+      await expect(
+        controller.saveSettings({ autoFileFailureIssues: true }, user),
+      ).resolves.toEqual(
+        expect.objectContaining({ autoFileFailureIssues: true }),
+      );
+      expect(autoStart.saveAutoFileFailureIssues).toHaveBeenCalledWith(
+        user.id,
+        true,
+      );
+    });
+
     it('keeps the stored model when only autoRepairCi is sent', async () => {
       autoStart.getSettings.mockResolvedValue({
         autoStartModel: 'opus',

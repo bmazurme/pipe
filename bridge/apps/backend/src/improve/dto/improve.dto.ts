@@ -296,6 +296,11 @@ export class SaveSettingsDto {
   @IsBoolean()
   planBeforeRun?: boolean;
 
+  // File a diagnosis issue on GitHub for a failure cause that repeats three times in a week (no `loop` label — a person reads it).
+  @IsOptional()
+  @IsBoolean()
+  autoFileFailureIssues?: boolean;
+
   // The model that checks the result of every run that changes the repository (worker/src/review.ts); null = no check; a missing field keeps what is stored.
   @IsOptional()
   @IsString()

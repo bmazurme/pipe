@@ -376,6 +376,29 @@ describe('only on new commits', () => {
     });
   });
 
+  describe('issues for repeating failures', () => {
+    it('explains what it does and starts off', async () => {
+      renderTab();
+
+      expect(await screen.findByText('Задачи по повторяющимся сбоям')).toBeInTheDocument();
+      expect(screen.getByText(/повторилась три раза за неделю/)).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole('switch', { name: /Заводить задачу на GitHub/ })).toBeEnabled());
+      expect(screen.getByRole('switch', { name: /Заводить задачу на GitHub/ })).not.toBeChecked();
+    });
+
+    it('saves the switch', async () => {
+      const user = userEvent.setup();
+
+      renderTab();
+      await screen.findByText('Задачи по повторяющимся сбоям');
+      await waitFor(() => expect(screen.getByRole('switch', { name: /Заводить задачу на GitHub/ })).toBeEnabled());
+
+      await user.click(screen.getByRole('switch', { name: /Заводить задачу на GitHub/ }));
+
+      await waitFor(() => expect(sent).toContainEqual({ method: 'PUT', path: 'improve/settings', body: { autoFileFailureIssues: true } }));
+    });
+  });
+
   describe('the ladder of models (A9)', () => {
     it('explains what it does, starts off, and shows what the last day cost', async () => {
       renderTab();
