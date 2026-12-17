@@ -8056,6 +8056,27 @@
         ]
       }
     },
+    "/api/v1/reports-release/signing": {
+      "get": {
+        "operationId": "ReportsReleaseSigningController_signing",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportsReleaseSigningStatusDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "ReportsReleaseSigning"
+        ]
+      }
+    },
     "/api/v1/reports-settings": {
       "get": {
         "operationId": "ReportsSettingsController_status",
@@ -14426,6 +14447,31 @@
       "UpdatePurgeEntryDto": {
         "type": "object",
         "properties": {}
+      },
+      "ReportsReleaseSigningStatusDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Releases are signed: at least one readable key is configured (REPORTS_RELEASE_SIGNING_KEYS)"
+          },
+          "keyIds": {
+            "description": "Ids of the keys that sign every release — compare them with the ones in reports/packages/server/src/updates/trusted-keys.ts",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "invalid": {
+            "type": "number",
+            "description": "How many configured entries could not be read (the key itself is never shown)"
+          }
+        },
+        "required": [
+          "enabled",
+          "keyIds",
+          "invalid"
+        ]
       },
       "UpsertReportsSettingsBackupDto": {
         "type": "object",
