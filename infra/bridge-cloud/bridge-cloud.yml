@@ -49,6 +49,8 @@ services:
       ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
       ALERT_EMAIL_FROM: ${ALERT_EMAIL_FROM:-}
       LOOP_GITHUB_TOKEN: ${LOOP_GITHUB_TOKEN:-}
+      # Signs the reports releases (Ed25519, comma-separated; every key signs). Empty = unsigned. See bridge/apps/backend/.env.example.
+      REPORTS_RELEASE_SIGNING_KEYS: ${REPORTS_RELEASE_SIGNING_KEYS:-}
       GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
       STORAGE_DRIVER: local
       BRIDGE_YANDEX_REDIRECT: https://${API_HOST:-api.bridge.ntlstl.dev}/api/v1/oauth/yandex/redirect

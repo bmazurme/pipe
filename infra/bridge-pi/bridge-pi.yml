@@ -132,6 +132,8 @@ services:
       GITHUB_REPO: ${GITHUB_REPO:-bmazurme/pipe}
       GITHUB_BASE_BRANCH: ${GITHUB_BASE_BRANCH:-main}
       LOOP_GITHUB_TOKEN: ${LOOP_GITHUB_TOKEN:-}
+      # Signs the reports releases (Ed25519, comma-separated; every key signs). Empty = unsigned. See bridge/apps/backend/.env.example.
+      REPORTS_RELEASE_SIGNING_KEYS: ${REPORTS_RELEASE_SIGNING_KEYS:-}
       # The repo's webhook (pull_request + workflow_run -> POST /api/v1/github/webhook) is verified with this secret (HMAC).
       # Empty = every delivery gets 503 (what the webhook's "Recent deliveries" showed). Set the SAME value in the webhook's settings.
       GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}

@@ -207,6 +207,7 @@ Improve (issue → worker → PR, CI repairs) and the repo webhook need a token 
 
 ```bash
 ./secrets.sh set LOOP_GITHUB_TOKEN        # fine-grained, this repo only — permissions: bridge/README.md (LOOP_GITHUB_TOKEN row)
+./secrets.sh set REPORTS_RELEASE_SIGNING_KEYS   # Ed25519 private key(s), base64 PKCS#8, comma-separated — signs the reports releases (reports/README.md, «Подпись релиза»); the same value goes on the VM, it is carried by switch-to-vm.sh
 openssl rand -hex 32                       # copy the output …
 ./secrets.sh set GITHUB_WEBHOOK_SECRET    # … and paste it here
 ```
