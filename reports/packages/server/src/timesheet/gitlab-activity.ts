@@ -5,6 +5,7 @@ import { describeFetchError } from '../utils/describe-fetch-error';
 import { getSettings } from '../settings/props';
 import type { GitlabEvent } from './activity-draft';
 import { type GraphqlCall, realGraphql } from './gitlab-timelogs';
+import { rememberTimelog } from './undo';
 
 const PAGE_SIZE = 100;
 const MAX_PAGES = 10;
@@ -148,12 +149,16 @@ export async function applyTimesheetDraft(
           spentAt: `${date}T12:00:00Z`,
           summary: 'reports: по активности за день',
         },
-      })) as { timelogCreate?: { errors?: string[] } | null } | undefined;
+      })) as { timelogCreate?: { errors?: string[]; timelog?: { id?: string } | null } | null } | undefined;
       const errors = data?.timelogCreate?.errors ?? [];
 
       if (errors.length > 0) throw new Error(errors.join('; '));
 
-      results.push({ ...base, ok: true });
+      const timelogId = data?.timelogCreate?.timelog?.id;
+
+      if (timelogId) rememberTimelog(timelogId);
+
+      results.push({ ...base, ok: true, ...(timelogId ? { timelogId } : {}) });
     } catch (error) {
       results.push({ ...base, ok: false, error: error instanceof Error ? error.message : String(error) });
     }

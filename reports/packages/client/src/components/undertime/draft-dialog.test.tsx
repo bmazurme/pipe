@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from '@gravity-ui/uikit';
-import type { TimesheetApplyResultType, TimesheetDraftType } from '@reports/shared';
+import type { TimesheetApplyResultType, TimesheetDraftType, TimesheetUndoResultType } from '@reports/shared';
 
 import DraftDialog from './draft-dialog';
 import { parseHours } from './parse-hours';
@@ -21,12 +21,15 @@ const DRAFT: TimesheetDraftType = {
 
 let draftResult: { data?: TimesheetDraftType; error?: unknown; isFetching: boolean; refetch: () => void };
 const apply = vi.fn();
+const undo = vi.fn();
 let applyState: { isLoading: boolean; error?: unknown };
+let undoState: { isLoading: boolean; error?: unknown };
 
 vi.mock('../../store/api', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useGetTimesheetDraftQuery: () => draftResult,
   useApplyTimesheetDraftMutation: () => [apply, applyState],
+  useUndoTimesheetDraftMutation: () => [undo, undoState],
 }));
 
 const renderDialog = (onClose = vi.fn()) =>
@@ -40,7 +43,9 @@ const answer = (result: TimesheetApplyResultType) => apply.mockReturnValue({ unw
 
 beforeEach(() => {
   apply.mockReset();
+  undo.mockReset();
   applyState = { isLoading: false };
+  undoState = { isLoading: false };
   draftResult = { data: DRAFT, isFetching: false, refetch: vi.fn() };
 });
 
@@ -179,5 +184,69 @@ describe('DraftDialog', () => {
 
     expect(screen.getByText('Не удалось списать')).toBeInTheDocument();
     expect(screen.getByLabelText('Часы: #15 Починить вход')).toBeInTheDocument();
+  });
+
+  describe('taking the logging back', () => {
+    const logged: TimesheetApplyResultType = {
+      date: '2026-12-03',
+      results: [
+        { projectId: 1, kind: 'Issue', iid: 15, hours: 4, ok: true, timelogId: 'gid://gitlab/Timelog/1' },
+        { projectId: 1, kind: 'MergeRequest', iid: 9, hours: 2, ok: true, timelogId: 'gid://gitlab/Timelog/2' },
+        { projectId: 1, kind: 'Issue', iid: 3, hours: 1, ok: false, error: 'нет доступа' },
+      ],
+    };
+    const logAll = async () => {
+      answer(logged);
+      renderDialog();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Списать выбранное' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Подтверждаю, списать' }));
+      await screen.findByText(/Списано 6 ч/);
+    };
+    const undoAnswer = (result: TimesheetUndoResultType) => undo.mockReturnValue({ unwrap: () => Promise.resolve(result) });
+
+    it('offers it only when GitLab gave back what to take back, and asks for exactly those entries', async () => {
+      await logAll();
+      undoAnswer({ results: [{ id: 'gid://gitlab/Timelog/1', ok: true }, { id: 'gid://gitlab/Timelog/2', ok: true }] });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Отменить это списание' }));
+
+      expect(undo).toHaveBeenCalledWith({ ids: ['gid://gitlab/Timelog/1', 'gid://gitlab/Timelog/2'] });
+      expect(await screen.findByText('Списание отменено: записей 2')).toBeInTheDocument();
+    });
+
+    it('names what could not be taken back, and where to delete it by hand', async () => {
+      await logAll();
+      undoAnswer({ results: [{ id: 'gid://gitlab/Timelog/1', ok: true }, { id: 'gid://gitlab/Timelog/2', ok: false, error: 'нет прав' }] });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Отменить это списание' }));
+
+      expect(await screen.findByText('Отменено 1, не получилось: 1')).toBeInTheDocument();
+      expect(within(screen.getByRole('list', { name: 'Не отменено' })).getByText('нет прав')).toBeInTheDocument();
+      expect(screen.getByText(/удалите в GitLab/)).toBeInTheDocument();
+    });
+
+    it('stays on the result and shows the error when the request itself failed', async () => {
+      undo.mockReturnValue({ unwrap: () => Promise.reject(new Error('сеть')) });
+      undoState = { isLoading: false, error: { message: 'Не удалось отменить списание' } };
+      await logAll();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Отменить это списание' }));
+
+      expect(undo).toHaveBeenCalled();
+      expect(screen.getByText('Не удалось отменить')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Отменить это списание' })).toBeInTheDocument();
+    });
+
+    it('offers nothing to take back when no entry went in', async () => {
+      answer({ date: '2026-12-03', results: [{ projectId: 1, kind: 'Issue', iid: 15, hours: 4, ok: false, error: 'нет доступа' }] });
+      renderDialog();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Списать выбранное' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Подтверждаю, списать' }));
+      await screen.findByText(/не получилось: 1/);
+
+      expect(screen.queryByRole('button', { name: 'Отменить это списание' })).toBeNull();
+    });
   });
 });

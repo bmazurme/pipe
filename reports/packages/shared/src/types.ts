@@ -519,7 +519,20 @@ export type TimesheetApplyEntryType = {
 
 export type TimesheetApplyResultType = {
   date: string;
-  results: { projectId: number; kind: 'Issue' | 'MergeRequest'; iid: number; hours: number; ok: boolean; error?: string }[];
+  results: {
+    projectId: number;
+    kind: 'Issue' | 'MergeRequest';
+    iid: number;
+    hours: number;
+    ok: boolean;
+    error?: string;
+    /** GitLab's id of the entry that was logged (gid://gitlab/Timelog/…): what «undo» is asked with. */
+    timelogId?: string;
+  }[];
+};
+
+export type TimesheetUndoResultType = {
+  results: { id: string; ok: boolean; error?: string }[];
 };
 
 export type UndertimeType = {

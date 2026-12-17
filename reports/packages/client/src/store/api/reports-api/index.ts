@@ -44,6 +44,7 @@ import type {
   TimesheetDraftType,
   TimesheetApplyEntryType,
   TimesheetApplyResultType,
+  TimesheetUndoResultType,
 } from '@reports/shared';
 
 import baseQuery from '../../base-query';
@@ -422,6 +423,12 @@ const reportsApi = createApi({
       transformResponse: unwrap<TimesheetApplyResultType>('Не удалось списать время'),
       invalidatesTags: ['Timesheet'],
     }),
+    // Takes back what the draft logged a moment ago (the entries it was given the ids of); reports remembers them for a day.
+    undoTimesheetDraft: builder.mutation<TimesheetUndoResultType, { ids: string[] }>({
+      query: (body) => ({ url: 'timesheet/draft/undo', method: 'POST', body }),
+      transformResponse: unwrap<TimesheetUndoResultType>('Не удалось отменить списание'),
+      invalidatesTags: ['Timesheet'],
+    }),
     getGitlabGroups: builder.query<GitlabGroupType[], void>({
       query: () => 'gitlab/groups',
       transformResponse: unwrap<GitlabGroupType[]>('Не удалось загрузить группы GitLab'),
@@ -455,6 +462,7 @@ export const {
   useGetUndertimeQuery,
   useGetTimesheetDraftQuery,
   useApplyTimesheetDraftMutation,
+  useUndoTimesheetDraftMutation,
   useRollbackUpdateMutation,
   useForceStopUpdateMutation,
   useGetGitlabGroupsQuery,

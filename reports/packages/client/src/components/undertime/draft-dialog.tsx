@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Alert, Checkbox, Dialog, DialogBody, DialogFooter, DialogHeader, Loader, Text, TextInput } from '@gravity-ui/uikit';
-import type { TimesheetApplyResultType, TimesheetDraftItemType, TimesheetDraftType } from '@reports/shared';
+import type { TimesheetApplyResultType, TimesheetDraftItemType, TimesheetDraftType, TimesheetUndoResultType } from '@reports/shared';
 
-import { useApplyTimesheetDraftMutation, useGetTimesheetDraftQuery } from '../../store/api';
+import { useApplyTimesheetDraftMutation, useGetTimesheetDraftQuery, useUndoTimesheetDraftMutation } from '../../store/api';
 import { describeError } from '../../utils/describe-error';
 
 import { parseHours } from './parse-hours';
@@ -21,6 +21,8 @@ function Draft({ draft, onClose }: { draft: TimesheetDraftType; onClose: () => v
   const [confirming, setConfirming] = useState(false);
   const [result, setResult] = useState<TimesheetApplyResultType | null>(null);
   const [apply, { isLoading, error }] = useApplyTimesheetDraftMutation();
+  const [undo, { isLoading: undoing, error: undoError }] = useUndoTimesheetDraftMutation();
+  const [undone, setUndone] = useState<TimesheetUndoResultType | null>(null);
 
   const chosen = rows.filter((row) => row.checked);
   const parsed = chosen.map((row) => ({ row, hours: parseHours(row.text) }));
@@ -42,9 +44,46 @@ function Draft({ draft, onClose }: { draft: TimesheetDraftType; onClose: () => v
     }
   };
 
+  // Takes back exactly the entries this confirmation logged (the ids GitLab gave back); anything not taken back stays listed to try again or to delete in GitLab.
+  const takeBack = async (ids: string[]) => {
+    try {
+      setUndone(await undo({ ids }).unwrap());
+    } catch {
+      // Shown from `undoError`.
+    }
+  };
+
+  if (result && undone) {
+    const refused = undone.results.filter((entry) => !entry.ok);
+    const taken = undone.results.length - refused.length;
+
+    return (
+      <>
+        <DialogBody>
+          <div className={style.dialogBody}>
+            <Alert
+              theme={refused.length === 0 ? 'success' : 'warning'}
+              title={refused.length === 0 ? `Списание отменено: записей ${taken}` : `Отменено ${taken}, не получилось: ${refused.length}`}
+              message={refused.length === 0 ? 'Времени в GitLab от этого черновика не осталось.' : 'Остальное удалите в GitLab: у задачи → «Time tracking» → запись времени.'}
+            />
+            {refused.length > 0 && (
+              <ul className={style.list} aria-label="Не отменено">
+                {refused.map((entry) => (
+                  <li key={entry.id}>{entry.error ?? 'ошибка'}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </DialogBody>
+        <DialogFooter textButtonApply="Закрыть" onClickButtonApply={onClose} />
+      </>
+    );
+  }
+
   if (result) {
     const failed = result.results.filter((entry) => !entry.ok);
     const logged = result.results.filter((entry) => entry.ok).reduce((sum, entry) => sum + entry.hours, 0);
+    const undoable = result.results.flatMap((entry) => (entry.ok && entry.timelogId ? [entry.timelogId] : []));
 
     return (
       <>
@@ -64,9 +103,16 @@ function Draft({ draft, onClose }: { draft: TimesheetDraftType; onClose: () => v
                 ))}
               </ul>
             )}
+            {undoError ? <Alert theme="danger" title="Не удалось отменить" message={describeError(undoError)} /> : null}
           </div>
         </DialogBody>
-        <DialogFooter textButtonApply="Закрыть" onClickButtonApply={onClose} />
+        <DialogFooter
+          textButtonApply="Закрыть"
+          onClickButtonApply={onClose}
+          textButtonCancel={undoable.length > 0 ? 'Отменить это списание' : undefined}
+          propsButtonCancel={{ loading: undoing, disabled: undoing }}
+          onClickButtonCancel={() => void takeBack(undoable)}
+        />
       </>
     );
   }
