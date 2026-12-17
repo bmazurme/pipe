@@ -54,6 +54,7 @@ export {
   useSetEncryptionSettingsMutation,
   useGenerateEncryptionKeyPairMutation,
   useApplyPurgeMutation,
+  useRollbackUpdateMutation,
   useForceStopUpdateMutation,
   useGetGitlabGroupsQuery,
   useGetGitlabMilestonesQuery,

@@ -245,6 +245,12 @@ const reportsApi = createApi({
       transformResponse: unwrap<UpdateForceResultType>('Не удалось остановить обновление'),
       invalidatesTags: ['UpdateProgress'],
     }),
+    // «Back to the previous version»: restores the files the last update changed from its backup; answers as soon as the applier runs.
+    rollbackUpdate: builder.mutation<{ toVersion: string | null }, void>({
+      query: () => ({ url: 'update/rollback', method: 'POST', body: {} }),
+      transformResponse: unwrap<{ toVersion: string | null }>('Не удалось вернуться на прошлую версию'),
+      invalidatesTags: ['UpdateProgress'],
+    }),
     // Downloads, checks and starts the update of this install; answers as soon as the update process is running.
     applyUpdate: builder.mutation<{ releaseId: string }, void>({
       query: () => ({ url: 'update/apply', method: 'POST', body: {} }),
@@ -431,6 +437,7 @@ const reportsApi = createApi({
 
 export const {
   useGetUndertimeQuery,
+  useRollbackUpdateMutation,
   useForceStopUpdateMutation,
   useGetGitlabGroupsQuery,
   useGetGitlabMilestonesQuery,

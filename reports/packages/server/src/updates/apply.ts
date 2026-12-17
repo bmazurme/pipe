@@ -4,9 +4,9 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, write
 import { dirname, join } from 'path';
 
 import AdmZip from 'adm-zip';
-import type { UpdateForceResultType, UpdateProgressType } from '@reports/shared';
+import type { RollbackInfoType, UpdateForceResultType, UpdateProgressType } from '@reports/shared';
 
-import { isSafeReleasePath } from '../../../../scripts/apply-update.mjs';
+import { isSafeReleasePath, rollbackAvailability } from '../../../../scripts/apply-update.mjs';
 import { describeFetchError } from '../utils/describe-fetch-error';
 import { getSettings } from '../settings/props';
 import { updateChecker } from './check';
@@ -279,6 +279,64 @@ export async function startUpdate(overrides: Partial<StartUpdateDeps> = {}): Pro
   });
 
   return { releaseId, done };
+}
+
+// ---- back to the previous version ------------------------------------------------------------------------------------------------------
+
+// What the status endpoint says about going back: null when no update has been made here (nothing to go back to), otherwise whether it is possible now.
+export function readRollbackInfo(installRoot: string = INSTALL_ROOT): RollbackInfoType | null {
+  const { available, reason, last } = rollbackAvailability(installRoot);
+
+  if (!last) return null;
+
+  return { available, reason, toVersion: last.fromVersion, toReleaseId: last.from, updatedAt: last.at };
+}
+
+export interface RollbackDeps {
+  installRoot: string;
+  launch: (script: string, args: string[], logPath: string) => void;
+  mode: 'launcher' | 'other';
+  pid: number;
+  now: () => number;
+}
+
+// Starts the applier in its «back to the previous version» mode and answers at once; progress and the outcome are in the status file, like an update's.
+// The installed copy of the script is used (a rollback has nothing staged), and it needs no network.
+export function startRollback(overrides: Partial<RollbackDeps> = {}): { toVersion: string | null } {
+  const deps: RollbackDeps = {
+    installRoot: INSTALL_ROOT,
+    launch: defaultDeps().launch,
+    mode: process.env.REPORTS_LAUNCHER === '1' ? 'launcher' : 'other',
+    pid: process.pid,
+    now: Date.now,
+    ...overrides,
+  };
+
+  assertSelfUpdatable(deps.installRoot);
+
+  const running = readProgress(deps.installRoot, deps.now(), deps.pid);
+
+  if (running && ACTIVE_PHASES.includes(running.phase)) throw new Error('Обновление уже идёт — дождитесь его окончания');
+
+  const info = readRollbackInfo(deps.installRoot);
+
+  if (!info?.available) throw new Error(info?.reason ?? 'Предыдущего обновления нет — откатываться некуда.');
+
+  const stateDir = join(deps.installRoot, STATE_DIR);
+  const at = new Date(deps.now()).toISOString();
+
+  mkdirSync(stateDir, { recursive: true });
+  writeFileSync(
+    join(stateDir, 'status.json'),
+    JSON.stringify({ phase: 'rolling-back', message: 'Возвращаю прошлую версию…', releaseId: info.toReleaseId, startedAt: at, updatedAt: at, serverPid: deps.pid, action: 'rollback' }),
+  );
+  deps.launch(
+    join(REPORTS_ROOT, 'scripts', 'apply-update.mjs'),
+    ['--root', deps.installRoot, '--rollback-previous', '1', ...(deps.mode === 'launcher' ? ['--restart', 'launcher', '--pid', String(deps.pid)] : [])],
+    join(stateDir, 'update.log'),
+  );
+
+  return { toVersion: info.toVersion };
 }
 
 // ---- «stop and start again» -----------------------------------------------------------------------------------------------------------

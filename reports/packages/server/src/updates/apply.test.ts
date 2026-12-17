@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync, sign } from 'crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import AdmZip from 'adm-zip';
@@ -31,7 +31,7 @@ vi.mock('adm-zip', async (importOriginal) => {
 });
 
 import { releaseStatement, keyIdOf } from './release-signature';
-import { assertSelfUpdatable, computeReleaseId, forceStopUpdate, readProgress, startUpdate, unpackRelease, type ReleaseDownload } from './apply';
+import { assertSelfUpdatable, computeReleaseId, forceStopUpdate, readProgress, readRollbackInfo, startRollback, startUpdate, unpackRelease, type ReleaseDownload } from './apply';
 
 type Files = Record<string, string>;
 
@@ -543,5 +543,77 @@ describe('forceStopUpdate («stop and start again»)', () => {
 
     expect(await forceStopUpdate(f.deps)).toEqual({ stopped: [], rollingBack: false });
     expect(statusOf(root)).toMatchObject({ phase: 'failed', message: 'Прежнее состояние обновления сброшено.' });
+  });
+});
+
+describe('going back to the previous version', () => {
+  const withUpdateRecord = (root: string, over: Record<string, unknown> = {}) => {
+    mkdirSync(join(root, '.update', 'backup', 'reports'), { recursive: true });
+    writeFileSync(join(root, '.update', 'backup', 'reports', 'a.ts'), 'old');
+    writeFileSync(join(root, 'reports', 'release.json'), JSON.stringify({ releaseId: 'r2', files: [] }));
+    writeFileSync(
+      join(root, '.update', 'last-update.json'),
+      JSON.stringify({ from: 'r1', fromVersion: '1.0.0', to: 'r2', toVersion: '1.1.0', at: '2026-10-20T09:00:00.000Z', touched: ['reports/a.ts'], created: [], ...over }),
+    );
+  };
+  const fakes = (root: string) => {
+    const launches: { script: string; args: string[] }[] = [];
+
+    return { launches, over: { installRoot: root, launch: (script: string, args: string[]) => void launches.push({ script, args }), mode: 'other' as const, pid: 4242, now: () => T0 } };
+  };
+
+  it('says nothing when no update was made here, and what it would go back to when one was', () => {
+    const root = install();
+
+    expect(readRollbackInfo(root)).toBeNull();
+
+    withUpdateRecord(root);
+    expect(readRollbackInfo(root)).toEqual({ available: true, reason: null, toVersion: '1.0.0', toReleaseId: 'r1', updatedAt: '2026-10-20T09:00:00.000Z' });
+  });
+
+  it('writes the status first, then starts the installed applier in its rollback mode', () => {
+    const root = install();
+    const { launches, over } = fakes(root);
+
+    withUpdateRecord(root);
+
+    expect(startRollback(over)).toEqual({ toVersion: '1.0.0' });
+    expect(statusOf(root)).toMatchObject({ phase: 'rolling-back', action: 'rollback', serverPid: 4242 });
+    expect(launches).toHaveLength(1);
+    expect(launches[0].args).toEqual(['--root', root, '--rollback-previous', '1']);
+  });
+
+  it('under the launcher asks the applier to stop this server so the launcher starts it again', () => {
+    const root = install();
+    const { launches, over } = fakes(root);
+
+    withUpdateRecord(root);
+    startRollback({ ...over, mode: 'launcher' });
+
+    expect(launches[0].args).toEqual(['--root', root, '--rollback-previous', '1', '--restart', 'launcher', '--pid', '4242']);
+  });
+
+  it('refuses while an update is running, without a record, and when the backup is not whole — and starts nothing', () => {
+    const root = install();
+    const { launches, over } = fakes(root);
+
+    expect(() => startRollback(over)).toThrow('откатываться некуда');
+
+    withUpdateRecord(root);
+    writeStatus(root, { phase: 'building', pid: 5, serverPid: 4242 });
+    expect(() => startRollback(over)).toThrow('Обновление уже идёт');
+
+    rmSync(join(root, '.update', 'status.json'));
+    rmSync(join(root, '.update', 'backup'), { recursive: true });
+    expect(() => startRollback(over)).toThrow('неполна');
+    expect(launches).toHaveLength(0);
+  });
+
+  it('is refused where self-update is (a git work tree)', () => {
+    const root = install({ git: true });
+    const { over } = fakes(root);
+
+    withUpdateRecord(root);
+    expect(() => startRollback(over)).toThrow();
   });
 });

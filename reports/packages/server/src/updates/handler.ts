@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 
-import { assertSelfUpdatable, forceStopUpdate, readProgress, startUpdate } from './apply';
+import { assertSelfUpdatable, forceStopUpdate, readProgress, readRollbackInfo, startRollback, startUpdate } from './apply';
 import { updateChecker } from './check';
 
 // GET /api/update/status[?refresh=1] — { type: 'message', data: UpdateStatusType }, like /api/version.
@@ -14,7 +14,7 @@ export async function handleUpdateStatus(req: Request, res: Response) {
     selfUpdate = { available: false, reason: error instanceof Error ? error.message : String(error) };
   }
 
-  res.json({ type: 'message', data: { ...status, selfUpdate } });
+  res.json({ type: 'message', data: { ...status, selfUpdate, rollback: readRollbackInfo() } });
 }
 
 // GET /api/update/progress — where a running (or the last) update stands: { type: 'message', data: UpdateProgressType | null }.
@@ -53,6 +53,22 @@ export async function handleForceStopUpdate(req: Request, res: Response) {
     res.json({ type: 'message', data: await forceStopUpdate() });
   } catch (error) {
     console.error('Force stop update error:', error);
+    res.json({ type: 'error', data: error instanceof Error ? error.message : 'Unknown error' });
+  }
+}
+
+// POST /api/update/rollback — goes back to the version before the last update, from the backup that update left: no download. Answers at once;
+// the work goes on in the applier process and shows in /api/update/progress. JSON only, like apply.
+export function handleRollbackUpdate(req: Request, res: Response) {
+  if (!req.is('application/json')) {
+    res.status(415).json({ type: 'error', data: 'Ожидался JSON-запрос' });
+    return;
+  }
+
+  try {
+    res.json({ type: 'message', data: startRollback() });
+  } catch (error) {
+    console.error('Rollback update error:', error);
     res.json({ type: 'error', data: error instanceof Error ? error.message : 'Unknown error' });
   }
 }

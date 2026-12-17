@@ -76,3 +76,19 @@ describe('bannerState', () => {
     expect(bannerState(status(), progress('building', { updatedAt: at(3600) }), NOW)).toMatchObject({ kind: 'available' });
   });
 });
+
+describe('bannerState: going back to the previous version', () => {
+  it('shows the running rollback as running, marked as a rollback', () => {
+    expect(bannerState(status({ updateAvailable: false }), progress('rolling-back', { action: 'rollback' }), NOW)).toMatchObject({ kind: 'running', action: 'rollback' });
+  });
+
+  it('shows its end as «returned», not as a failed update — also when a newer release is on offer', () => {
+    expect(bannerState(status(), progress('rolled-back', { action: 'rollback', message: 'Возвращена прошлая версия' }), NOW)).toEqual({ kind: 'rolled-back-previous', message: 'Возвращена прошлая версия' });
+    expect(bannerState(status({ updateAvailable: false }), progress('rolled-back', { action: 'rollback' }), NOW)).toMatchObject({ kind: 'rolled-back-previous' });
+  });
+
+  it('shows a failed rollback as a failure that was not rolled back, and forgets an old outcome', () => {
+    expect(bannerState(status(), progress('failed', { action: 'rollback' }), NOW)).toMatchObject({ kind: 'failed', rolledBack: false });
+    expect(bannerState(status({ updateAvailable: false }), progress('rolled-back', { action: 'rollback', updatedAt: at(3600) }), NOW)).toEqual({ kind: 'none' });
+  });
+});

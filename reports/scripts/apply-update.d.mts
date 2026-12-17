@@ -29,3 +29,26 @@ export function rollbackFromJournal(options: {
   log?: (message: string) => void;
   setStatus?: (phase: string, message: string) => void;
 }): { restored: number; removed: number } | null;
+
+export const LAST_UPDATE_FILE: string;
+
+export interface LastUpdate {
+  from: string | null;
+  fromVersion: string | null;
+  to: string;
+  toVersion: string | null;
+  at: string | null;
+  touched: string[];
+  created: string[];
+}
+
+export function readLastUpdate(installRoot: string): LastUpdate | null;
+
+export function rollbackAvailability(installRoot: string): { available: boolean; reason: string | null; last: LastUpdate | null };
+
+export function rollbackToPrevious(options: {
+  installRoot: string;
+  run?: (command: string, args: string[], cwd: string) => void;
+  log?: (message: string) => void;
+  setStatus?: (phase: string, message: string) => void;
+}): { restored: number; removed: number; toVersion: string | null; to: string | null };

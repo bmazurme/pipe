@@ -24,6 +24,7 @@ let statusReply: () => UpdateStatusType;
 let progressReply: () => UpdateProgressType | null;
 let applyReply: () => { type: string; data: unknown };
 let forceReply: () => { type: string; data: unknown };
+let rollbackReply: () => { type: string; data: unknown };
 
 beforeEach(() => {
   store.dispatch(reportsApi.util.resetApiState());
@@ -31,6 +32,7 @@ beforeEach(() => {
   progressReply = () => null;
   applyReply = () => ({ type: 'message', data: { releaseId: 'b'.repeat(64) } });
   forceReply = () => ({ type: 'message', data: { stopped: ['скачивание'], rollingBack: false } });
+  rollbackReply = () => ({ type: 'message', data: { toVersion: '1.0.0' } });
   vi.stubGlobal(
     'fetch',
     vi.fn(async (request: Request) => {
@@ -40,6 +42,7 @@ beforeEach(() => {
       if (url.pathname.endsWith('/update/progress')) return Response.json({ type: 'message', data: progressReply() });
       if (url.pathname.endsWith('/update/apply')) return Response.json(applyReply());
       if (url.pathname.endsWith('/update/force')) return Response.json(forceReply());
+      if (url.pathname.endsWith('/update/rollback')) return Response.json(rollbackReply());
 
       return Response.json({ type: 'message', data: statusReply() });
     }),
@@ -281,6 +284,57 @@ describe('UpdateBanner', () => {
 
       expect(await screen.findByText(/Это git-репозиторий/)).toBeInTheDocument();
       expect(called('/update/apply')).toHaveLength(0);
+    });
+  });
+  describe('back to the previous version', () => {
+    const rollback = { available: true, reason: null, toVersion: '1.0.0', toReleaseId: 'a'.repeat(64), updatedAt: new Date().toISOString() };
+    const applied = { releaseId: 'b'.repeat(64), shortId: 'bbbbbbbbbbbb', version: '1.1.0' };
+    const justApplied = () => ({ phase: 'done', message: 'Обновлено', releaseId: 'b'.repeat(64), startedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }) as UpdateProgressType;
+
+    it('offers the way back next to «reports updated» and asks first', async () => {
+      statusReply = () => status({ current: applied, rollback });
+      progressReply = justApplied;
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      const user = userEvent.setup();
+
+      renderBanner();
+      await user.click(await screen.findByRole('button', { name: 'Вернуться на прошлую версию' }));
+
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(called('/update/rollback')).toHaveLength(0);
+    });
+
+    it('starts the rollback once confirmed', async () => {
+      statusReply = () => status({ current: applied, rollback });
+      progressReply = justApplied;
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      const user = userEvent.setup();
+
+      renderBanner();
+      await user.click(await screen.findByRole('button', { name: 'Вернуться на прошлую версию' }));
+
+      await waitFor(() => expect(called('/update/rollback')).toHaveLength(1));
+      expect(called('/update/rollback')[0].method).toBe('POST');
+    });
+
+    it('does not offer the way back when it is not possible', async () => {
+      statusReply = () => status({ current: applied, rollback: { ...rollback, available: false, reason: 'копия неполна' } });
+      progressReply = justApplied;
+
+      renderBanner();
+      await screen.findByText('reports обновлён');
+
+      expect(screen.queryByRole('button', { name: 'Вернуться на прошлую версию' })).not.toBeInTheDocument();
+    });
+
+    it('says the previous version is back, not that the update failed', async () => {
+      statusReply = () => status({ rollback: null });
+      progressReply = () => ({ phase: 'rolled-back', action: 'rollback', message: 'Возвращена прошлая версия 1.0.0', releaseId: 'a'.repeat(64), startedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }) as UpdateProgressType;
+
+      renderBanner();
+
+      expect(await screen.findByText('reports возвращён на прошлую версию')).toBeInTheDocument();
+      expect(screen.queryByText(/Обновление не удалось/)).not.toBeInTheDocument();
     });
   });
 });

@@ -102,6 +102,20 @@ export type UpdateStatusType = {
   error: string | null;
   /** Whether this install can update itself (an install from the bridge zip can; a git work tree is updated with git). */
   selfUpdate?: { available: boolean; reason: string | null };
+  /** Whether the install can go back to the version before the last update (and to what); null when there is nothing to go back to. */
+  rollback?: RollbackInfoType | null;
+};
+
+/** «Back to the previous version»: possible only while the files are still those the last update left, and its backup is whole. */
+export type RollbackInfoType = {
+  available: boolean;
+  /** Why not, in words for the person (null when available). */
+  reason: string | null;
+  /** The version it would go back to, as the last update recorded it. */
+  toVersion: string | null;
+  toReleaseId: string | null;
+  /** When the update it would undo was applied. */
+  updatedAt: string | null;
 };
 
 /** Where a running update stands (written by scripts/apply-update.mjs, read back by the server and shown in the banner). */
@@ -115,6 +129,8 @@ export type UpdateProgressType = {
   serverPid?: number;
   // The applier process (scripts/apply-update.mjs) that wrote this status — what «stop and start again» stops.
   pid?: number;
+  /** 'rollback' when the owner asked to go back to the previous version (the outcome is then not «the update failed»). */
+  action?: 'rollback';
 };
 
 /** What «stop and start again» did: what it stopped, and whether files are being put back (the next update waits for that to end). */
