@@ -240,6 +240,34 @@ function UsdField({ label, value, disabled, onSave }: { label: string; value: nu
   );
 }
 
+// The weekly budget: the brake on a runaway bill. 0 = none.
+function BudgetCard() {
+  const { data } = useGetImproveSettingsQuery();
+  const [save, { isLoading }] = useSaveImproveSettingsMutation();
+  const budget = data?.weeklyBudgetUsd ?? 0;
+  const spent = data?.budgetSpentWeekUsd ?? 0;
+
+  return (
+    <Card view="outlined" className={styles.card}>
+      <SectionHeader title="Недельный бюджет" />
+      <Text color="secondary" variant="body-2">
+        Сколько Improve может потратить за 7 дней. На 80 % приходит предупреждение в Telegram, на 100 % автоматика встаёт на паузу сама (как /pause: новые анализы, запуски по расписанию, автозапуск и
+        работа с открытыми PR не стартуют; ручные запуски и слияние работают) и продолжает, когда расход за 7 дней опускается ниже бюджета, бюджет поднят или выключен. 0 — без бюджета.
+        Цифра — та, что сообщает Claude CLI (эквивалент цены API), запуски без сообщённой стоимости не считаются, так что это нижняя оценка.
+      </Text>
+      <div className={styles.toolbar}>
+        <UsdField label="Бюджет на 7 дней:" value={data?.weeklyBudgetUsd} disabled={isLoading || !data} onSave={(weeklyBudgetUsd) => void save({ weeklyBudgetUsd })} />
+      </div>
+      {data && (
+        <Text color="secondary" variant="caption-2" data-testid="budget-spent">
+          За последние 7 дней Improve потратил около ${spent.toFixed(2)}
+          {budget > 0 ? ` из $${budget.toFixed(budget % 1 === 0 ? 0 : 2)} (${Math.round((spent / budget) * 100)} %)` : ' (бюджет не задан)'}.
+        </Text>
+      )}
+    </Card>
+  );
+}
+
 // A9: the ladder of models.
 function EscalationCard() {
   const { data } = useGetImproveSettingsQuery();
@@ -473,6 +501,7 @@ export function SchedulesTab() {
       <ClarifyCard />
       <PlanCard />
       <FailureIssuesCard />
+      <BudgetCard />
       <EscalationCard />
       <FilingLimitsCard />
 

@@ -8,6 +8,7 @@ const BY_LABEL: Record<string, string> = {
   deploy: 'остановил откат релиза',
   telegram: 'остановлено из Telegram',
   owner: 'остановлено вами',
+  budget: 'недельный бюджет исчерпан',
 };
 
 // The kill-switch of the automation. While it is on, nothing starts new automatic work (scheduled analyses and runs, auto-started parcels,

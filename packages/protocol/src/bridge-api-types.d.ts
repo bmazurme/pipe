@@ -5123,6 +5123,7 @@ export interface components {
             escalateOnFailure?: boolean;
             escalationCapTaskUsd?: number;
             escalationCapDayUsd?: number;
+            weeklyBudgetUsd?: number;
             minValue?: number;
             maxOpenPerCategory?: number;
             dailyIssueCap?: number;

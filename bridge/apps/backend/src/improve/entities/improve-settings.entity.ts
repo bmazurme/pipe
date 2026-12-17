@@ -61,6 +61,18 @@ export class ImproveSettings {
   @Column({ type: 'double precision', default: 20 })
   escalationCapDayUsd: number;
 
+  // The weekly budget (USD, the Claude CLI's API-price figure, the Improve jobs of the last 7 days): at 80 % the owner is warned, at 100 % the automation is
+  // put on pause until the spend falls below it again (budget.ts). 0 = no budget.
+  @Column({ type: 'double precision', default: 0 })
+  weeklyBudgetUsd: number;
+
+  // When the owner was last warned at 80 %, and when the budget last paused the automation (cleared when it resumed it) — so neither is repeated.
+  @Column({ type: 'timestamp', nullable: true })
+  budgetWarnedAt: Date | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  budgetPausedAt: Date | null;
+
   // The brake on automatic issue filing (see improve-throttle.ts): proposals below this value (1–5) are not filed.
   @Column({ type: 'smallint', default: 3 })
   minValue: number;
