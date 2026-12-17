@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../settings/props', () => ({ getSettings: () => ({ gitlabUrl: 'https://git.example/api/v4', privateToken: 't', userId: '42' }) }));
 vi.mock('../counts/props', () => ({ getProps: () => ({ holidays: [], shortDays: [], badDays: [], offDays: [] }) }));
 
-const { computeTimesheetDraft, confirmTimesheetDraft, handleApplyTimesheetDraft } = await import('./draft-handler');
+const { computeTimesheetDraft, confirmTimesheetDraft, confirmTimesheetUndo, handleApplyTimesheetDraft, handleUndoTimesheetDraft } = await import('./draft-handler');
 
 const NOW = new Date(2026, 11, 17, 19, 0, 0);
 
@@ -73,6 +73,34 @@ describe('handleApplyTimesheetDraft', () => {
     const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
 
     await handleApplyTimesheetDraft({ is: () => false } as never, res as never);
+
+    expect(res.status).toHaveBeenCalledWith(415);
+  });
+});
+
+describe('confirmTimesheetUndo', () => {
+  it('takes back what the confirmation just logged, and refuses an id that is not a timelog', async () => {
+    const logged = await confirmTimesheetDraft(
+      { date: '2026-12-10', entries: [{ projectId: 1, kind: 'Issue', iid: 15, hours: 1 }] },
+      { now: NOW, get: async () => ({ id: 700 }), call: async () => ({ timelogCreate: { errors: [], timelog: { id: 'gid://gitlab/Timelog/321' } } }) },
+    );
+    const id = logged.results[0].timelogId as string;
+
+    expect(id).toBe('gid://gitlab/Timelog/321');
+    await expect(confirmTimesheetUndo({ ids: ['gid://gitlab/Issue/1'] })).rejects.toThrow('Неверный');
+    await expect(confirmTimesheetUndo(undefined)).rejects.toThrow('пуст');
+
+    const undone = await confirmTimesheetUndo({ ids: [id] }, { call: async () => ({ timelogDelete: { errors: [] } }) });
+
+    expect(undone.results).toEqual([{ id, ok: true }]);
+  });
+});
+
+describe('handleUndoTimesheetDraft', () => {
+  it('turns away a request that is not JSON', async () => {
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+
+    await handleUndoTimesheetDraft({ is: () => false } as never, res as never);
 
     expect(res.status).toHaveBeenCalledWith(415);
   });

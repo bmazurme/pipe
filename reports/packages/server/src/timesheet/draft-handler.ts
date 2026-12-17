@@ -1,11 +1,12 @@
 import type { Request, Response } from 'express';
-import type { TimesheetApplyResultType, TimesheetDraftType } from '@reports/shared';
+import type { TimesheetApplyResultType, TimesheetDraftType, TimesheetUndoResultType } from '@reports/shared';
 
 import { withStream } from '../utils/stream';
 import { buildTimesheetDraft } from './activity-draft';
 import { applyTimesheetDraft, assertDate, fetchEventsOfDay, fillTitles, parseEntries, type RestGet } from './gitlab-activity';
 import { computeUndertime } from './handler';
 import type { GraphqlCall } from './gitlab-timelogs';
+import { parseTimelogIds, undoTimesheetDraft } from './undo';
 
 export interface DraftDeps {
   get?: RestGet;
@@ -46,4 +47,20 @@ export async function handleApplyTimesheetDraft(req: Request, res: Response) {
   }
 
   await withStream(res, 'Apply timesheet draft', async () => confirmTimesheetDraft(req.body));
+}
+
+export async function confirmTimesheetUndo(body: unknown, deps: Pick<DraftDeps, 'call'> = {}): Promise<TimesheetUndoResultType> {
+  const { ids } = (body ?? {}) as { ids?: unknown };
+
+  return undoTimesheetDraft(parseTimelogIds(ids), deps);
+}
+
+// POST: takes back what a draft logged a moment ago. Writes to GitLab, so JSON only, like the apply route.
+export async function handleUndoTimesheetDraft(req: Request, res: Response) {
+  if (!req.is('application/json')) {
+    res.status(415).json({ type: 'error', data: 'Ожидался JSON-запрос' });
+    return;
+  }
+
+  await withStream(res, 'Undo timesheet draft', async () => confirmTimesheetUndo(req.body));
 }

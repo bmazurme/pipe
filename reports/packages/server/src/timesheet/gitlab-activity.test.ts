@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../settings/props', () => ({ getSettings: () => ({ gitlabUrl: 'https://git.example/api/v4', privateToken: 't', userId: '42' }) }));
 
+import { forgetTimelogs, undoTimesheetDraft } from './undo';
 import { applyTimesheetDraft, assertDate, durationOf, fetchEventsOfDay, fillTitles, parseEntries } from './gitlab-activity';
 
 const NOW = Date.UTC(2026, 11, 17, 12, 0, 0);
@@ -96,6 +97,21 @@ describe('fillTitles', () => {
   });
 });
 
+describe('applyTimesheetDraft and undo', () => {
+  it('remembers what it logged, so that exactly that can be taken back', async () => {
+    forgetTimelogs();
+
+    const result = await applyTimesheetDraft('2026-12-10', [{ projectId: 1, kind: 'Issue', iid: 7, hours: 1 }], {
+      get: async () => ({ id: 1 }),
+      call: async () => ({ timelogCreate: { errors: [], timelog: { id: 'gid://gitlab/Timelog/55' } } }),
+    });
+    const id = result.results[0].timelogId as string;
+    const undone = await undoTimesheetDraft([id], { call: async () => ({ timelogDelete: { errors: [] } }) });
+
+    expect(undone.results).toEqual([{ id, ok: true }]);
+  });
+});
+
 describe('applyTimesheetDraft', () => {
   it('logs each entry on its issue for that day, with GitLab\'s own duration, and says which went in and which did not', async () => {
     const calls: { query: string; variables: unknown }[] = [];
@@ -115,7 +131,7 @@ describe('applyTimesheetDraft', () => {
         call: async (query, variables) => {
           calls.push({ query, variables });
 
-          return { timelogCreate: { errors: [] } };
+          return { timelogCreate: { errors: [], timelog: { id: `gid://gitlab/Timelog/${calls.length}` } } };
         },
       },
     );
@@ -124,6 +140,7 @@ describe('applyTimesheetDraft', () => {
     expect(result.results.map((entry) => entry.ok)).toEqual([true, true, false]);
     expect(result.results[2].error).toBe('404');
     expect(calls).toHaveLength(2);
+    expect(result.results.map((entry) => entry.timelogId)).toEqual(['gid://gitlab/Timelog/1', 'gid://gitlab/Timelog/2', undefined]);
     expect(calls[0].variables).toEqual({
       input: { issuableId: 'gid://gitlab/Issue/700', timeSpent: '1h30m', spentAt: '2026-12-10T12:00:00Z', summary: 'reports: по активности за день' },
     });
