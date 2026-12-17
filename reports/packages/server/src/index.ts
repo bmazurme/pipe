@@ -44,6 +44,13 @@ import {
 } from './subscription/config-handler';
 import { handleCreateBacklogIssues, handleGetBacklog, handleListAnalysisModules, handleStartAnalysis } from './subscription/analysis-handler';
 import { handlePurgeApply } from './subscription/purge-handler';
+import {
+  handleAddYearMilestones,
+  handleCreateMilestone,
+  handleListGroups,
+  handleListMilestones,
+  handleUpdateMilestone,
+} from './milestones/handler';
 import { startAutopilot } from './subscription/autopilot';
 import { handleApplyUpdate, handleUpdateProgress, handleUpdateStatus } from './updates/handler';
 import { corsOrigin, localOnly } from './security/local-only';
@@ -148,6 +155,12 @@ app.get('/api/subscription/analysis/modules/:projectId', handleListAnalysisModul
 app.get('/api/subscription/analysis/:projectId/:iid/backlog', handleGetBacklog);
 app.post('/api/subscription/analysis/:projectId/:iid/issues', handleCreateBacklogIssues);
 app.post('/api/subscription/purge/apply', handlePurgeApply);
+
+app.get('/api/gitlab/groups', handleListGroups);
+app.get('/api/gitlab/groups/:groupId/milestones', handleListMilestones);
+app.post('/api/gitlab/groups/:groupId/milestones', handleCreateMilestone);
+app.post('/api/gitlab/groups/:groupId/milestones/year', handleAddYearMilestones);
+app.put('/api/gitlab/groups/:groupId/milestones/:milestoneId', handleUpdateMilestone);
 
 if (isProductionMode) {
   app.use(express.static(clientDistDir));

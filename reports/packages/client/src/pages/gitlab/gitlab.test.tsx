@@ -1,0 +1,161 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Provider } from 'react-redux';
+import { ThemeProvider, Toaster, ToasterProvider } from '@gravity-ui/uikit';
+
+import { store, setSettings, initialStateSettings } from '../../store';
+import GitlabPage from './index';
+
+const group = { id: 7, name: 'Core', fullPath: 'acme/core' };
+const milestone = {
+  id: 55,
+  title: '2027-03',
+  description: 'март',
+  startDate: '2027-03-01',
+  dueDate: '2027-03-31',
+  state: 'active' as const,
+  webUrl: '',
+};
+
+const addYearUnwrap = vi.fn();
+const addYear = vi.fn((arg: { groupId: string; year: string }) => {
+  void arg;
+  return { unwrap: addYearUnwrap };
+});
+const updateUnwrap = vi.fn().mockResolvedValue({});
+const updateMilestone = vi.fn((arg: object) => {
+  void arg;
+  return { unwrap: updateUnwrap };
+});
+const createUnwrap = vi.fn().mockResolvedValue({});
+const createMilestone = vi.fn((arg: object) => {
+  void arg;
+  return { unwrap: createUnwrap };
+});
+const milestonesQuery = vi.fn((groupId: string) => {
+  void groupId;
+  return { data: [milestone], isFetching: false, refetch: vi.fn() };
+});
+
+vi.mock('../../store/api', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useGetGitlabGroupsQuery: () => ({ data: [group], isLoading: false, isFetching: false, refetch: vi.fn() }),
+  useGetGitlabMilestonesQuery: (groupId: string, options?: { skip?: boolean }) =>
+    options?.skip ? { data: undefined, isFetching: false, refetch: vi.fn() } : milestonesQuery(groupId),
+  useAddYearMilestonesMutation: () => [addYear, { isLoading: false }],
+  useCreateGitlabMilestoneMutation: () => [createMilestone, { isLoading: false }],
+  useUpdateGitlabMilestoneMutation: () => [updateMilestone, { isLoading: false }],
+  useSetSettingsMutation: () => [vi.fn(), { isLoading: false }],
+  useCheckConnectionMutation: () => [vi.fn(), { isLoading: false }],
+}));
+
+const renderPage = () =>
+  render(
+    <Provider store={store}>
+      <ThemeProvider theme="light">
+        <ToasterProvider toaster={new Toaster()}>
+          <GitlabPage />
+        </ToasterProvider>
+      </ThemeProvider>
+    </Provider>,
+  );
+
+async function chooseGroup() {
+  await userEvent.click(screen.getByRole('combobox', { name: 'Группа' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'acme/core' }));
+}
+
+describe('GitLab page', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    store.dispatch(setSettings({ ...initialStateSettings, gitlabUrl: 'https://gitlab.example.com/api/v4', privateToken: 'x' }));
+    addYear.mockClear();
+    addYearUnwrap.mockReset();
+    updateMilestone.mockClear();
+    createMilestone.mockClear();
+  });
+
+  it('keeps «Добавить Milestones» off until a group is chosen, and shows no list before that', () => {
+    renderPage();
+
+    expect(screen.getByRole('button', { name: /Добавить Milestones/ })).toBeDisabled();
+    expect(screen.queryByText('2027-03')).not.toBeInTheDocument();
+  });
+
+  it('adds the milestones of the chosen year to the chosen group, and says what came of it', async () => {
+    addYearUnwrap.mockResolvedValue({ created: ['2027', '2027-01'], skipped: ['2027-02'], failed: [{ title: '2027-05', reason: 'nope' }] });
+    renderPage();
+
+    await chooseGroup();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Год' }));
+    await userEvent.click(await screen.findByRole('option', { name: '2027' }));
+    await userEvent.click(screen.getByRole('button', { name: /Добавить Milestones/ }));
+
+    expect(addYear).toHaveBeenCalledWith({ groupId: '7', year: '2027' });
+    expect(await screen.findByText(/acme\/core, 2027: создано 2, уже было 1, не удалось 1/)).toBeInTheDocument();
+    expect(screen.getByText(/2027-05: nope/)).toBeInTheDocument();
+  });
+
+  it('lists the milestones of the group with their dates', async () => {
+    renderPage();
+
+    await chooseGroup();
+
+    const row = (await screen.findByText('2027-03')).closest('tr') as HTMLElement;
+
+    expect(within(row).getByText('01.03.2027')).toBeInTheDocument();
+    expect(within(row).getByText('31.03.2027')).toBeInTheDocument();
+    expect(within(row).getByText('Активен')).toBeInTheDocument();
+    expect(milestonesQuery).toHaveBeenCalledWith('7');
+  });
+
+  it('edits a milestone: the form starts with its values and saving sends only the form', async () => {
+    renderPage();
+
+    await chooseGroup();
+    await userEvent.click(await screen.findByRole('button', { name: 'Изменить milestone 2027-03' }));
+
+    const title = screen.getByLabelText('Название');
+
+    expect(title).toHaveValue('2027-03');
+    await userEvent.clear(title);
+    await userEvent.type(title, '2027-03-x');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Закрыт' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    expect(updateMilestone).toHaveBeenCalledWith({
+      groupId: '7',
+      milestoneId: 55,
+      changes: { title: '2027-03-x', description: 'март', startDate: '2027-03-01', dueDate: '2027-03-31', state: 'closed' },
+    });
+  });
+
+  it('creates a new milestone from an empty form, and does not allow one without a title', async () => {
+    renderPage();
+
+    await chooseGroup();
+    await userEvent.click(await screen.findByRole('button', { name: /Новый milestone/ }));
+
+    const dialog = screen.getByRole('dialog');
+
+    expect(within(dialog).getByRole('button', { name: 'Создать' })).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText('Название'), 'Спринт 1');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Создать' }));
+
+    expect(createMilestone).toHaveBeenCalledWith({
+      groupId: '7',
+      milestone: { title: 'Спринт 1', description: '', startDate: null, dueDate: null },
+    });
+  });
+
+  it('remembers the group between visits', async () => {
+    const { unmount } = renderPage();
+
+    await chooseGroup();
+    unmount();
+    renderPage();
+
+    expect(await screen.findByText('2027-03')).toBeInTheDocument();
+  });
+});
