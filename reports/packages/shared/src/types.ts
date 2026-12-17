@@ -111,6 +111,16 @@ export type UpdateProgressType = {
   releaseId: string | null;
   startedAt: string;
   updatedAt: string;
+  // The server process that is downloading (phase `downloading`): a different pid later means that server was restarted and the download died with it.
+  serverPid?: number;
+  // The applier process (scripts/apply-update.mjs) that wrote this status — what «stop and start again» stops.
+  pid?: number;
+};
+
+/** What «stop and start again» did: what it stopped, and whether files are being put back (the next update waits for that to end). */
+export type UpdateForceResultType = {
+  stopped: string[];
+  rollingBack: boolean;
 };
 
 export type BridgeReportEntry = {

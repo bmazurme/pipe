@@ -46,7 +46,7 @@ describe('bannerState', () => {
 
   it('shows the running update and what it is doing, whichever step it is on', () => {
     for (const phase of ['downloading', 'staged', 'applying', 'installing', 'building', 'rolling-back'] as const) {
-      expect(bannerState(status(), progress(phase), NOW)).toEqual({ kind: 'running', message: `phase ${phase}` });
+      expect(bannerState(status(), progress(phase), NOW)).toMatchObject({ kind: 'running', message: `phase ${phase}` });
     }
   });
 

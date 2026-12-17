@@ -18,3 +18,14 @@ export function applyUpdate(options: {
   setStatus?: (phase: string, message: string) => void;
   restart?: () => void;
 }): ApplyUpdateSummary;
+
+export const JOURNAL_FILE: string;
+
+export function readJournal(installRoot: string): { touched: string[]; created: string[] } | null;
+
+export function rollbackFromJournal(options: {
+  installRoot: string;
+  run?: (command: string, args: string[], cwd: string) => void;
+  log?: (message: string) => void;
+  setStatus?: (phase: string, message: string) => void;
+}): { restored: number; removed: number } | null;

@@ -30,7 +30,7 @@ vi.mock('adm-zip', async (importOriginal) => {
   return { default: Wrapped };
 });
 
-import { assertSelfUpdatable, computeReleaseId, readProgress, startUpdate, unpackRelease, type ReleaseDownload } from './apply';
+import { assertSelfUpdatable, computeReleaseId, forceStopUpdate, readProgress, startUpdate, unpackRelease, type ReleaseDownload } from './apply';
 
 type Files = Record<string, string>;
 
@@ -83,6 +83,7 @@ function deps(root: string, zip: { bytes: Buffer; releaseId: string }, over: Rec
       download: async () => download(zip.bytes),
       latestReleaseId: async () => zip.releaseId,
       launch: (script: string, args: string[]) => void launches.push({ script, args }),
+      downloads: { current: null as AbortController | null },
       mode: 'other' as const,
       pid: 4242,
       now: () => Date.UTC(2026, 9, 20, 9, 0, 0),
@@ -196,7 +197,7 @@ describe('startUpdate', () => {
 
     const started = await startUpdate(d);
 
-    expect(readProgress(root, Date.UTC(2026, 9, 20, 9, 0, 1))?.phase).toBe('downloading');
+    expect(readProgress(root, Date.UTC(2026, 9, 20, 9, 0, 1), 4242)?.phase).toBe('downloading');
     expect(launches).toEqual([]);
     await expect(startUpdate(deps(root, zip).deps)).rejects.toThrow(/уже идёт/);
 
@@ -326,5 +327,162 @@ describe('computeReleaseId', () => {
     }
 
     expect(computeReleaseId(entries)).toBe(expected.digest('hex'));
+  });
+});
+
+
+const T0 = Date.UTC(2026, 9, 20, 9, 0, 0);
+const statusOf = (root: string) => JSON.parse(readFileSync(join(root, '.update', 'status.json'), 'utf-8')) as Record<string, unknown>;
+
+function writeStatus(root: string, status: Record<string, unknown>) {
+  mkdirSync(join(root, '.update'), { recursive: true });
+  writeFileSync(join(root, '.update', 'status.json'), JSON.stringify({ releaseId: 'r1', startedAt: new Date(T0).toISOString(), updatedAt: new Date(T0).toISOString(), message: 'm', ...status }));
+}
+
+describe('readProgress: an update that is not going on any more is not shown as going on', () => {
+  it('a download that belongs to a server process that is gone failed at once (the server was restarted)', () => {
+    const root = install();
+
+    writeStatus(root, { phase: 'downloading', serverPid: 111 });
+
+    expect(readProgress(root, T0 + 1000, 222)).toMatchObject({ phase: 'failed', message: expect.stringContaining('перезапущен') });
+    expect(readProgress(root, T0 + 1000, 111)?.phase).toBe('downloading');
+  });
+
+  it('a download that has not ended within its own deadline plus a minute failed, not after twenty minutes', () => {
+    const root = install();
+
+    writeStatus(root, { phase: 'downloading', serverPid: 111 });
+
+    expect(readProgress(root, T0 + 4 * 60 * 1000 - 1000, 111)?.phase).toBe('downloading');
+    expect(readProgress(root, T0 + 4 * 60 * 1000 + 1000, 111)?.phase).toBe('failed');
+  });
+
+  it('«staged» that the applier did not pick up within minutes failed, while a long npm install is still going on', () => {
+    const root = install();
+
+    writeStatus(root, { phase: 'staged' });
+    expect(readProgress(root, T0 + 4 * 60 * 1000)?.phase).toBe('failed');
+
+    writeStatus(root, { phase: 'installing', pid: 5 });
+    expect(readProgress(root, T0 + 10 * 60 * 1000)?.phase).toBe('installing');
+    expect(readProgress(root, T0 + 21 * 60 * 1000)?.phase).toBe('failed');
+  });
+});
+
+describe('forceStopUpdate («stop and start again»)', () => {
+  const fakes = (root: string, over: Record<string, unknown> = {}) => {
+    const killed: number[] = [];
+    const launches: { script: string; args: string[] }[] = [];
+    let alive = true;
+
+    return {
+      killed,
+      launches,
+      deps: {
+        installRoot: root,
+        downloads: { current: null as AbortController | null },
+        now: () => T0,
+        isNodeProcess: () => true,
+        isAlive: () => alive,
+        killTree: (pid: number) => {
+          killed.push(pid);
+          alive = false;
+        },
+        wait: async () => {},
+        launch: (script: string, args: string[]) => void launches.push({ script, args }),
+        ...over,
+      },
+    };
+  };
+
+  it('cuts off a hung download, and the download that fails because of it does not overwrite the final status', async () => {
+    const root = install();
+    const zip = releaseZip(FILES);
+    const { deps: d } = deps(root, zip, {
+      download: (signal?: AbortSignal) => new Promise<ReleaseDownload>((_resolve, reject) => signal?.addEventListener('abort', () => reject(new Error('Скачивание остановлено вручную')))),
+    });
+    const started = await startUpdate(d);
+
+    expect(d.downloads.current).not.toBeNull();
+
+    const result = await forceStopUpdate({ ...fakes(root).deps, downloads: d.downloads });
+
+    await started.done;
+
+    expect(result).toEqual({ stopped: ['скачивание'], rollingBack: false });
+    expect(statusOf(root)).toMatchObject({ phase: 'failed', message: 'Обновление остановлено вручную.' });
+    expect(d.downloads.current).toBeNull();
+  });
+
+  it('kills the applier of a hung npm install, and only when its pid is a live Node process', async () => {
+    const root = install();
+
+    writeStatus(root, { phase: 'installing', pid: 777 });
+    mkdirSync(join(root, '.update', 'staging', 'files'), { recursive: true });
+
+    const f = fakes(root);
+    const result = await forceStopUpdate(f.deps);
+
+    expect(f.killed).toEqual([777]);
+    expect(result).toEqual({ stopped: ['процесс обновления'], rollingBack: false });
+    expect(existsSync(join(root, '.update', 'staging'))).toBe(false);
+
+    // the same pid, but it is not Node any more (the number was reused): nothing is killed
+    writeStatus(root, { phase: 'installing', pid: 778 });
+
+    const other = fakes(root, { isNodeProcess: () => false });
+
+    expect((await forceStopUpdate(other.deps)).stopped).toEqual([]);
+    expect(other.killed).toEqual([]);
+  });
+
+  it('never kills on the strength of a finished update\'s pid', async () => {
+    const root = install();
+
+    writeStatus(root, { phase: 'done', pid: 777 });
+
+    const f = fakes(root);
+
+    await forceStopUpdate(f.deps);
+
+    expect(f.killed).toEqual([]);
+  });
+
+  it('puts the files back through a rollback process when the update had already changed some', async () => {
+    const root = install();
+
+    writeStatus(root, { phase: 'building', pid: 777 });
+    writeFileSync(join(root, '.update', 'journal.log'), 'T\treports/a.ts\nC\treports/b.ts\n');
+
+    const f = fakes(root);
+    const result = await forceStopUpdate(f.deps);
+
+    expect(result).toEqual({ stopped: ['процесс обновления'], rollingBack: true });
+    expect(statusOf(root)).toMatchObject({ phase: 'rolling-back' });
+    expect(f.launches).toHaveLength(1);
+    expect(f.launches[0].args).toEqual(['--root', root, '--rollback', '1']);
+    // a new update must wait for the rollback to end
+    await expect(startUpdate(deps(root, releaseZip(FILES)).deps)).rejects.toThrow(/уже идёт/);
+  });
+
+  it('does not start a rollback when the journal is empty (nothing was touched)', async () => {
+    const root = install();
+
+    writeStatus(root, { phase: 'staged', pid: 777 });
+    writeFileSync(join(root, '.update', 'journal.log'), '');
+
+    const f = fakes(root);
+
+    expect((await forceStopUpdate(f.deps)).rollingBack).toBe(false);
+    expect(f.launches).toEqual([]);
+  });
+
+  it('is harmless when nothing is running: it only clears the old status', async () => {
+    const root = install();
+    const f = fakes(root);
+
+    expect(await forceStopUpdate(f.deps)).toEqual({ stopped: [], rollingBack: false });
+    expect(statusOf(root)).toMatchObject({ phase: 'failed', message: 'Прежнее состояние обновления сброшено.' });
   });
 });

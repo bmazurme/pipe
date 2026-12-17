@@ -53,6 +53,7 @@ export {
   useSetEncryptionSettingsMutation,
   useGenerateEncryptionKeyPairMutation,
   useApplyPurgeMutation,
+  useForceStopUpdateMutation,
   useGetGitlabGroupsQuery,
   useGetGitlabMilestonesQuery,
   useCreateGitlabMilestoneMutation,

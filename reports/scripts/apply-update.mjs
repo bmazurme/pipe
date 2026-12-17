@@ -11,7 +11,7 @@
 //   · node_modules and dist (installed / rebuilt, not copied), and .git.
 import { spawnSync } from 'node:child_process';
 import {
-  copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync,
+  appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join, posix, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -83,6 +83,77 @@ function defaultRun(command, args, cwd) {
   return output;
 }
 
+// Builds again what the restored sources produce — after a rollback the dist/ folders may come from the new sources. Best effort: a failure here
+// is logged, never thrown (the files are already back, which is the part that matters).
+function rebuildAfterRollback({ installRoot, run, log, reinstall }) {
+  try {
+    if (reinstall) {
+      run('npm', ['install', '--no-audit', '--no-fund'], join(installRoot, 'packages', 'protocol'));
+      run('npm', ['install', '--no-audit', '--no-fund'], join(installRoot, 'reports'));
+    }
+    run('npm', ['run', 'build'], join(installRoot, 'packages', 'protocol'));
+    run('npm', ['run', 'build', '--workspace=packages/shared'], join(installRoot, 'reports'));
+    if (existsSync(join(installRoot, 'reports', 'packages', 'client', 'dist', 'index.html'))) {
+      run('npm', ['run', 'build', '--workspace=packages/client'], join(installRoot, 'reports'));
+    }
+  } catch (rebuildError) {
+    log(`после отката пересобрать не удалось: ${rebuildError instanceof Error ? rebuildError.message : String(rebuildError)}`);
+  }
+}
+
+// The journal of an update in progress: one line per file it is about to change («T <path>» = has a backup, «C <path>» = created), written BEFORE
+// the file is touched. It is what lets an update that was stopped from outside (the owner pressed «stop and start again», the machine went to sleep)
+// be undone: the in-process rollback lives in applyUpdate's closure and dies with the process.
+export const JOURNAL_FILE = 'journal.log';
+
+export function readJournal(installRoot) {
+  const path = join(installRoot, STATE_DIR, JOURNAL_FILE);
+
+  if (!existsSync(path)) return null;
+
+  const touched = [];
+  const created = [];
+
+  for (const line of readFileSync(path, 'utf-8').split('\n')) {
+    const [kind, ...rest] = line.split('\t');
+    const rel = rest.join('\t');
+
+    // Paths come from a file on disk: only a path a release may hold is ever restored or removed.
+    if (!rel || !isSafeReleasePath(rel)) continue;
+    if (kind === 'T') touched.push(rel);
+    else if (kind === 'C') created.push(rel);
+  }
+
+  return { touched, created };
+}
+
+/**
+ * Undoes an update that was cut short, from its journal and backup (what a killed applier could not do itself). Returns what it did, or null when
+ * there was nothing to undo (no journal: the update had not touched a file yet, or had finished and removed it).
+ */
+export function rollbackFromJournal({ installRoot, run = defaultRun, log = console.log, setStatus = () => {} }) {
+  const journal = readJournal(installRoot);
+
+  if (!journal) return null;
+
+  const backupDir = join(installRoot, STATE_DIR, 'backup');
+
+  setStatus('rolling-back', 'Возвращаю прежнюю версию…');
+
+  for (const rel of journal.touched) {
+    if (existsSync(join(backupDir, rel))) {
+      mkdirSync(dirname(join(installRoot, rel)), { recursive: true });
+      copyFileSync(join(backupDir, rel), join(installRoot, rel));
+    }
+  }
+  for (const rel of journal.created) rmSync(join(installRoot, rel), { force: true });
+
+  rmSync(join(installRoot, STATE_DIR, JOURNAL_FILE), { force: true });
+  rebuildAfterRollback({ installRoot, run, log, reinstall: [...journal.touched, ...journal.created].some(isPackageManifest) });
+
+  return { restored: journal.touched.length, removed: journal.created.length };
+}
+
 /**
  * `installRoot` holds reports/ and packages/protocol/; `stagingDir/files/` holds the release laid out the same way.
  * `run(command, args, cwd)` throws on failure. Returns a summary; throws only when even the rollback could not finish.
@@ -101,8 +172,11 @@ export function applyUpdate({
   const created = [];
   const touched = []; // paths that have a backup (changed or removed)
 
+  const journalPath = join(installRoot, STATE_DIR, JOURNAL_FILE);
+
   rmSync(backupDir, { recursive: true, force: true });
   mkdirSync(backupDir, { recursive: true });
+  writeFileSync(journalPath, '');
 
   const backup = (rel) => {
     const source = join(installRoot, rel);
@@ -110,6 +184,12 @@ export function applyUpdate({
     mkdirSync(dirname(join(backupDir, rel)), { recursive: true });
     copyFileSync(source, join(backupDir, rel));
     touched.push(rel);
+    appendFileSync(journalPath, `T\t${rel}\n`);
+  };
+  // Before the file exists, so an update stopped half-way never leaves a file that nothing knows to remove.
+  const markCreated = (rel) => {
+    created.push(rel);
+    appendFileSync(journalPath, `C\t${rel}\n`);
   };
 
   const rollback = () => {
@@ -144,7 +224,7 @@ export function applyUpdate({
       if (exists && sameContent(source, dest)) continue;
 
       if (exists) backup(rel);
-      else created.push(rel);
+      else markCreated(rel);
 
       mkdirSync(dirname(dest), { recursive: true });
       copyFileSync(source, dest);
@@ -193,27 +273,16 @@ export function applyUpdate({
     const manifestDest = join(installRoot, RELEASE_FILE);
 
     if (existsSync(manifestDest)) backup(RELEASE_FILE);
-    else created.push(RELEASE_FILE);
+    else markCreated(RELEASE_FILE);
     copyFileSync(join(filesDir, RELEASE_FILE), manifestDest);
   } catch (error) {
     log(`ОШИБКА: ${error instanceof Error ? error.message : String(error)}`);
     setStatus('rolling-back', 'Что-то пошло не так — возвращаю прежнюю версию…');
     rollback();
 
+    rmSync(journalPath, { force: true });
     // Best effort: what was rebuilt from the new sources is rebuilt again from the restored ones.
-    try {
-      if (summary.manifestsChanged) {
-        run('npm', ['install', '--no-audit', '--no-fund'], join(installRoot, 'packages', 'protocol'));
-        run('npm', ['install', '--no-audit', '--no-fund'], join(installRoot, 'reports'));
-      }
-      run('npm', ['run', 'build'], join(installRoot, 'packages', 'protocol'));
-      run('npm', ['run', 'build', '--workspace=packages/shared'], join(installRoot, 'reports'));
-      if (existsSync(join(installRoot, 'reports', 'packages', 'client', 'dist', 'index.html'))) {
-        run('npm', ['run', 'build', '--workspace=packages/client'], join(installRoot, 'reports'));
-      }
-    } catch (rebuildError) {
-      log(`после отката пересобрать не удалось: ${rebuildError instanceof Error ? rebuildError.message : String(rebuildError)}`);
-    }
+    rebuildAfterRollback({ installRoot, run, log, reinstall: summary.manifestsChanged });
 
     const failure = new Error(error instanceof Error ? error.message : String(error));
 
@@ -221,6 +290,7 @@ export function applyUpdate({
     throw failure;
   }
 
+  rmSync(journalPath, { force: true });
   restart();
 
   return { releaseId: newManifest.releaseId, ...summary };
@@ -245,7 +315,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const log = (message) => console.log(`[${new Date().toISOString()}] ${message}`);
   const setStatus = (phase, message) => {
     mkdirSync(dirname(statusPath), { recursive: true });
-    writeFileSync(statusPath, JSON.stringify({ phase, message, releaseId, startedAt, updatedAt: new Date().toISOString() }));
+    // pid: lets the server stop this process when the owner asks to («stop and start again»).
+    writeFileSync(statusPath, JSON.stringify({ phase, message, releaseId, startedAt, updatedAt: new Date().toISOString(), pid: process.pid }));
     log(`${phase}: ${message}`);
   };
 
@@ -260,6 +331,20 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       // the server is already gone
     }
   };
+
+  // `--rollback 1`: undo an update that was stopped from outside (updates/apply.ts, forceStopUpdate).
+  if (args.rollback) {
+    try {
+      const done = rollbackFromJournal({ installRoot, log, setStatus });
+
+      setStatus('rolled-back', done ? `Остановлено вручную, прежняя версия возвращена (файлов восстановлено: ${done.restored}, убрано: ${done.removed}).` : 'Остановлено вручную: файлы не менялись.');
+    } catch (error) {
+      setStatus('failed', `Не удалось вернуть прежнюю версию: ${error instanceof Error ? error.message : String(error)}`);
+      process.exit(1);
+    }
+
+    process.exit(0);
+  }
 
   try {
     const summary = applyUpdate({ installRoot, stagingDir, log, setStatus, restart });

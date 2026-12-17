@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 
-import { assertSelfUpdatable, readProgress, startUpdate } from './apply';
+import { assertSelfUpdatable, forceStopUpdate, readProgress, startUpdate } from './apply';
 import { updateChecker } from './check';
 
 // GET /api/update/status[?refresh=1] — { type: 'message', data: UpdateStatusType }, like /api/version.
@@ -36,6 +36,23 @@ export async function handleApplyUpdate(req: Request, res: Response) {
     res.json({ type: 'message', data: { releaseId } });
   } catch (error) {
     console.error('Apply update error:', error);
+    res.json({ type: 'error', data: error instanceof Error ? error.message : 'Unknown error' });
+  }
+}
+
+// POST /api/update/force — «stop and start again»: stops a running (or hung) update, undoes what it had changed and answers what it did. The next
+// update is started by the caller (POST /api/update/apply) once the progress no longer says `rolling-back`. Same JSON-only rule as apply.
+export async function handleForceStopUpdate(req: Request, res: Response) {
+  if (!req.is('application/json')) {
+    res.status(415).json({ type: 'error', data: 'Ожидался JSON-запрос' });
+    return;
+  }
+
+  try {
+    assertSelfUpdatable();
+    res.json({ type: 'message', data: await forceStopUpdate() });
+  } catch (error) {
+    console.error('Force stop update error:', error);
     res.json({ type: 'error', data: error instanceof Error ? error.message : 'Unknown error' });
   }
 }
