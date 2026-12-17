@@ -58,6 +58,19 @@ describe('describeAction', () => {
     ['GET /api/v1/secrets/:id/value', 'показано значение секрета'],
     ['GET /api/v1/secrets/export', 'секреты выгружены в .env'],
     ['DELETE /api/v1/secrets/:id', 'секрет удалён'],
+    ['PATCH /api/v1/secrets/:id', 'значение секрета заменено'],
+    [
+      'POST /api/v1/lab/projects',
+      'токен проекта Lab изменён или проект удалён',
+    ],
+    [
+      'PATCH /api/v1/lab/projects/:id',
+      'токен проекта Lab изменён или проект удалён',
+    ],
+    [
+      'DELETE /api/v1/lab/projects/:id',
+      'токен проекта Lab изменён или проект удалён',
+    ],
     ['POST /api/v1/auth/api-keys', 'ключ API выдан, заменён или отозван'],
     ['DELETE /api/v1/auth/emergency-key', 'аварийный ключ выдан или отозван'],
     ['POST /api/v1/vpn/provision', 'операция с VPN'],

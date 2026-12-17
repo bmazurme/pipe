@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
 import { JwtGuard } from '../auth/guards/jwt.guard';
+import { StepUpGuard } from '../auth/step-up/step-up.guard';
 import { LabController } from './lab.controller';
 import { LabKnowledgeService } from './lab-knowledge.service';
 import { LabProjectsService } from './lab-projects.service';
@@ -36,6 +37,9 @@ describe('GET /api/v1/lab/runs (query handling)', () => {
           return true;
         },
       })
+      // The step-up guard on the write routes needs the second-factor service; this file tests query handling only.
+      .overrideGuard(StepUpGuard)
+      .useValue({ canActivate: () => true })
       .compile();
 
     app = moduleRef.createNestApplication();

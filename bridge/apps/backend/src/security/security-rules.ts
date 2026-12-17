@@ -83,6 +83,11 @@ const ACTIONS: Array<[RegExp, string]> = [
   [/^GET \/api\/v1\/secrets\/:id\/value$/, 'показано значение секрета'],
   [/^GET \/api\/v1\/secrets\/export$/, 'секреты выгружены в .env'],
   [/^DELETE \/api\/v1\/secrets\//, 'секрет удалён'],
+  [/^PATCH \/api\/v1\/secrets\/:id$/, 'значение секрета заменено'],
+  [
+    /^(POST|PATCH|DELETE) \/api\/v1\/lab\/projects/,
+    'токен проекта Lab изменён или проект удалён',
+  ],
   [/\/api-keys/, 'ключ API выдан, заменён или отозван'],
   [/\/emergency-key/, 'аварийный ключ выдан или отозван'],
   [/\/vpn/, 'операция с VPN'],
