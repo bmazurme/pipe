@@ -5,6 +5,24 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { buildAgentEnv, resolveAgentTimeoutMs, runClaude } from './claudeRunner.js';
 
+// A killed child whose parent has already exited stays a zombie until its new parent reaps it. kill(pid, 0) still succeeds on a zombie, and some
+// hosts run a PID 1 that never reaps, so on Linux a `Z` state in /proc counts as gone.
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf-8');
+    // the state letter follows the command name, which is in parentheses and may itself contain spaces or parentheses
+    return stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3) !== 'Z';
+  } catch {
+    return true; // no /proc (not Linux): kill(pid, 0) is the only signal we have
+  }
+}
+
 describe('runClaude', () => {
   let dir: string;
   let oldPath: string | undefined;
@@ -61,12 +79,8 @@ describe('runClaude', () => {
     let alive = true;
 
     while (alive && Date.now() < until) {
-      try {
-        process.kill(pid, 0);
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      } catch {
-        alive = false;
-      }
+      alive = isRunning(pid);
+      if (alive) await new Promise((resolve) => setTimeout(resolve, 25));
     }
 
     assert.equal(alive, false, 'the grandchild is gone');
