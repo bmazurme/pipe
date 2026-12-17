@@ -8107,6 +8107,27 @@
         ]
       }
     },
+    "/api/v1/dashboard/pools": {
+      "get": {
+        "operationId": "PoolsController_view",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Pools"
+        ]
+      }
+    },
     "/api/v1/reports-settings": {
       "get": {
         "operationId": "ReportsSettingsController_status",

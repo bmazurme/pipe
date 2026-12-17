@@ -51,6 +51,24 @@ export interface DriftView {
   items: DriftItem[];
 }
 
+/** One pool of interchangeable options and how many of them can take work now (the owner's first standing requirement: at least two). */
+export interface PoolView {
+  id: string;
+  title: string;
+  purpose: string;
+  status: 'ok' | 'single' | 'empty' | 'unused' | 'unknown';
+  total: number;
+  usable: number;
+  members: { name: string; usable: boolean; note?: string }[];
+  fix: string;
+}
+
+export interface PoolsAudit {
+  verdict: 'ok' | 'warn' | 'bad';
+  checkedAt: string;
+  pools: PoolView[];
+}
+
 export interface Board {
   host: string;
   reportedAt: string;
@@ -115,6 +133,10 @@ const boardsApiEndpoints = boardsApi.injectEndpoints({
       providesTags: ['Boards'],
       transformErrorResponse: errorMessage('Не удалось получить дрейф'),
     }),
+    getPools: builder.query<PoolsAudit, void>({
+      query: () => 'dashboard/pools',
+      transformErrorResponse: errorMessage('Не удалось получить пулы'),
+    }),
     getAutoUpdate: builder.query<AutoUpdate, void>({
       query: () => 'boards/auto-update',
       providesTags: ['Boards'],
@@ -151,6 +173,7 @@ const boardsApiEndpoints = boardsApi.injectEndpoints({
 export const {
   useListBoardsQuery,
   useGetDriftQuery,
+  useGetPoolsQuery,
   useGetAutoUpdateQuery,
   useSaveAutoUpdateMutation,
   useRequestBoardUpdateMutation,

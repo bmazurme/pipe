@@ -26,6 +26,7 @@ import { InboxModule } from './inbox/inbox.module';
 import { QuestionsModule } from './questions/questions.module';
 import { PromoModule } from './promo/promo.module';
 import { PurgeModule } from './purge/purge.module';
+import { PoolsModule } from './pools/pools.module';
 import { ReportsReleaseModule } from './reports-release/reports-release.module';
 import { ReportsSettingsModule } from './reports-settings/reports-settings.module';
 import { SecretsModule } from './secrets/secrets.module';
@@ -81,6 +82,7 @@ import { TypeOrmModuleConfig } from './config/type-orm.config';
     InboxModule,
     UsageModule,
     ReportsReleaseModule,
+    PoolsModule,
     ReportsSettingsModule,
     SecretsModule,
     TasksModule,

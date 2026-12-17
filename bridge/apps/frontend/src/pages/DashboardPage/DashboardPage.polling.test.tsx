@@ -54,6 +54,7 @@ vi.mock('./UpsCard', () => ({ UpsCard: () => null }));
 vi.mock('./RouterCard', () => ({ RouterCard: () => null }));
 vi.mock('./BoardMetricsCard', () => ({ BoardMetricsCard: () => null }));
 vi.mock('./DriftCard', () => ({ DriftCard: () => null }));
+vi.mock('./PoolsCard', () => ({ PoolsCard: () => null }));
 vi.mock('./AlertsCard', () => ({ AlertsCard: () => null }));
 
 import { DashboardPage } from './DashboardPage';
