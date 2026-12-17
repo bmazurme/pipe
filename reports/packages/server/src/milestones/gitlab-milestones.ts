@@ -106,9 +106,13 @@ const toMilestone = (raw: RawMilestone): GitlabMilestoneType => ({
 
 export async function listGroups(): Promise<GitlabGroupType[]> {
   // min_access_level=10: only the groups the token's user is a member of (not every public group on the instance).
-  const groups = await listAll<RawGroup>('/groups?min_access_level=10&order_by=full_path&sort=asc');
+  // order_by takes only name | path | id | similarity (full_path is a 400 «order_by does not have a valid value»): the list is put in
+  // full-path order here, which is the order a person looks a nested group up in.
+  const groups = await listAll<RawGroup>('/groups?min_access_level=10&order_by=path&sort=asc');
 
-  return groups.map((group) => ({ id: group.id, name: group.name, fullPath: group.full_path }));
+  return groups
+    .map((group) => ({ id: group.id, name: group.name, fullPath: group.full_path }))
+    .sort((a, b) => a.fullPath.localeCompare(b.fullPath));
 }
 
 export async function listMilestones(groupId: string): Promise<GitlabMilestoneType[]> {

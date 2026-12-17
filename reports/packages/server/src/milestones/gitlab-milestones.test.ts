@@ -60,8 +60,26 @@ describe('listGroups', () => {
 
     const [url, init] = fetchMock.mock.calls[0];
 
-    expect(url).toBe(`${API}/groups?min_access_level=10&order_by=full_path&sort=asc&per_page=100&page=1`);
+    expect(url).toBe(`${API}/groups?min_access_level=10&order_by=path&sort=asc&per_page=100&page=1`);
     expect(init.headers).toMatchObject({ 'Private-Token': 'token-123' });
+  });
+
+  it('asks GitLab for an order it accepts (name | path | id | similarity), and puts the list in full-path order itself', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      json([
+        { id: 2, name: 'Web', full_path: 'acme/web' },
+        { id: 1, name: 'Acme', full_path: 'acme' },
+        { id: 3, name: 'Core', full_path: 'acme/core' },
+      ]),
+    );
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    const groups = await listGroups();
+    const asked = new URL(fetchMock.mock.calls[0][0] as string).searchParams.get('order_by');
+
+    expect(['name', 'path', 'id', 'similarity']).toContain(asked);
+    expect(groups.map((group) => group.fullPath)).toEqual(['acme', 'acme/core', 'acme/web']);
   });
 
   it('reads every page', async () => {
