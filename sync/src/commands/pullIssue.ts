@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { addIssueNote } from '@pipe/protocol/gitlabClient';
@@ -7,15 +7,74 @@ import { assertNoSymlinkOnPath, resolveInDir } from '@pipe/protocol/resolveInDir
 
 import { BridgeClient } from '../bridgeClient.js';
 import { findProject, loadConfig } from '../config.js';
-import { loadOptionalDictionary, localTransform } from '../dictionary.js';
+import { type Dictionary, loadOptionalDictionary, localTransform } from '../dictionary.js';
 import { loadCredentialsOrEmpty } from '../credentials.js';
+import { logFilePreview, previewStatus, type PreviewStatus } from '../dryRunPreview.js';
 import { decryptBuffer } from '../encryption.js';
 import { isGitTreeClean } from '../gitStatus.js';
 import { checkoutTaskBranch } from '../gitWorktree.js';
-import { extractIssue, extractIssueArchive } from '../issuePack.js';
+import { extractIssue, extractIssueArchive, ISSUE_FILE_NAME } from '../issuePack.js';
 import { resolveFromRoot } from '../paths.js';
 import { log } from '../log.js';
 import { writeParcelFiles } from '../writeParcelFiles.js';
+
+// --dry-run writes nothing, deletes nothing and posts nothing, so the options
+// that act on the result are refused up front rather than silently ignored.
+function assertDryRunCompatible(options: { watch?: string; checkout?: boolean; comment?: string }): void {
+  const clashing = [
+    options.watch !== undefined && '--watch',
+    options.checkout && '--checkout',
+    options.comment !== undefined && '--comment',
+  ].filter((flag): flag is string => Boolean(flag));
+  if (clashing.length > 0) {
+    throw new Error(
+      `--dry-run cannot be combined with ${clashing.join(' or ')}: it writes nothing and leaves the parcel on bridge.`,
+    );
+  }
+}
+
+// Lists what the result would add or change, without touching the project.
+// The same path checks as the real pull run first, so a parcel the real pull
+// would reject is rejected here too. ISSUE.md is compared by existence only:
+// its "Pulled:" footer is stamped with the current time on every write.
+function logPullPreview(
+  projectPath: string,
+  parcelName: string,
+  manifest: { issueIid: string; issueTitle: string; branch: string },
+  files: { relPath: string; content: string }[],
+  assets: { relPath: string }[],
+  legacyManifest: boolean,
+  dictionary: Dictionary,
+): void {
+  const transform = localTransform(dictionary);
+  const destinations = files.map((file) => resolveInDir(projectPath, file.relPath));
+  const assetDestinations = assets.map((asset) => resolveInDir(projectPath, asset.relPath));
+  for (const destination of [...destinations, ...assetDestinations]) assertNoSymlinkOnPath(projectPath, destination);
+
+  const previews: { relPath: string; status: PreviewStatus }[] = files.map((file, i) => ({
+    relPath: file.relPath,
+    status: previewStatus(destinations[i], transform(file.content)),
+  }));
+  if (!legacyManifest) {
+    const issueFile = path.join(projectPath, ISSUE_FILE_NAME);
+    previews.push({ relPath: ISSUE_FILE_NAME, status: existsSync(issueFile) ? 'changed' : 'new' });
+  }
+
+  log.info(`Dry run — nothing will be written and "${parcelName}" stays on bridge.`);
+  if (legacyManifest) {
+    log.info('Legacy manifest: no issue title or branch is available for it.');
+  } else {
+    log.info(`Issue #${manifest.issueIid}: ${transform(manifest.issueTitle)}`);
+    log.info(`Branch: ${manifest.branch}`);
+  }
+  log.info(`Assets: ${assets.length}`);
+  logFilePreview(previews);
+
+  const count = (status: PreviewStatus): number => previews.filter((p) => p.status === status).length;
+  log.info(
+    `Would add ${count('new')}, change ${count('changed')} and leave ${count('unchanged')} unchanged in ${projectPath}.`,
+  );
+}
 
 interface CommentTarget {
   apiUrl: string;
@@ -50,13 +109,14 @@ async function tryPullOnce(
   name: string,
   projectId: string,
   iid: string,
-  options: { force?: boolean; checkout?: boolean },
+  options: { force?: boolean; checkout?: boolean; dryRun?: boolean },
   commentTarget?: CommentTarget,
 ): Promise<boolean> {
   const config = loadConfig();
   const project = findProject(config, name);
 
-  if (!options.force && !isGitTreeClean(project.path)) {
+  // A dry run writes nothing, so a dirty tree is no reason to stop it.
+  if (!options.force && !options.dryRun && !isGitTreeClean(project.path)) {
     throw new Error(
       `${project.path} has uncommitted changes — commit/stash them first, or re-run with --force ` +
         'to overwrite anyway.',
@@ -97,6 +157,11 @@ async function tryPullOnce(
   }
 
   const { manifest, files, assets, legacyManifest } = extractIssueArchive(buffer);
+
+  if (options.dryRun) {
+    logPullPreview(project.path, newest.originalName, manifest, files, assets, legacyManifest, dictionary);
+    return true;
+  }
 
   // Before anything is written (and so before the delete below): a branch
   // that can't be checked out leaves the parcel on bridge for another try.
@@ -167,8 +232,9 @@ export async function pullIssueCommand(
   name: string,
   projectId: string,
   iid: string,
-  options: { force?: boolean; watch?: string; comment?: string; checkout?: boolean },
+  options: { force?: boolean; watch?: string; comment?: string; checkout?: boolean; dryRun?: boolean },
 ): Promise<void> {
+  if (options.dryRun) assertDryRunCompatible(options);
   const commentTarget = resolveCommentTarget(options.comment);
 
   if (!options.watch) {
