@@ -88,6 +88,8 @@ function deps(root: string, zip: { bytes: Buffer; releaseId: string }, over: Rec
       mode: 'other' as const,
       pid: 4242,
       now: () => Date.UTC(2026, 9, 20, 9, 0, 0),
+      // The tests of the update itself run with the signature check off; the ones about it pass their own keys.
+      trustedKeys: [] as string[],
       ...over,
     },
   };
