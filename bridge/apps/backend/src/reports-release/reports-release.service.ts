@@ -3,13 +3,20 @@ import { createHash } from 'node:crypto';
 import {
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { strToU8, type Zippable } from 'fflate';
 
 import { SharedAsyncCache } from '../common/shared-async-cache';
 import { readZipball, zipAsync } from '../common/zip';
 import { GithubApiService } from '../loop/github-api.service';
+import {
+  parseSigningKeys,
+  type SigningKey,
+  signRelease,
+} from './release-signing';
 
 const BASE_BRANCH = 'main';
 // How long the resolved head of main is trusted before GitHub is asked again.
@@ -37,6 +44,8 @@ export interface ReportsReleaseInfo {
   // Of the zip itself, so the receiver can check what it downloaded.
   sha256: string;
   size: number;
+  // `keyId:base64` — one signature per signing key configured on bridge (REPORTS_RELEASE_SIGNING_KEYS); empty when none is.
+  signatures: string[];
 }
 
 // What the owner's running reports reported about itself at its last check.
@@ -81,7 +90,31 @@ export class ReportsReleaseService {
   // Which release the owner's running reports said it has, at its last check — in memory, the next check refills it.
   private checkIn: { releaseId: string; at: Date } | null = null;
 
-  constructor(private readonly githubApi: GithubApiService) {}
+  private signingKeys: SigningKey[] | null = null;
+
+  constructor(
+    private readonly githubApi: GithubApiService,
+    @Optional() private readonly configService?: ConfigService,
+  ) {}
+
+  // Read once: the keys are a secret of this process, not something to re-parse for every release.
+  private getSigningKeys(): SigningKey[] {
+    if (this.signingKeys) return this.signingKeys;
+
+    const { keys, invalid } = parseSigningKeys(
+      this.configService?.get<string>('REPORTS_RELEASE_SIGNING_KEYS'),
+    );
+
+    if (invalid.length > 0) {
+      this.logger.warn(
+        `REPORTS_RELEASE_SIGNING_KEYS: не читаются ключи № ${invalid.join(', ')} (нужен Ed25519, PKCS#8 DER в base64) — релиз подписывается остальными (${keys.length})`,
+      );
+    }
+
+    this.signingKeys = keys;
+
+    return keys;
+  }
 
   recordCheckIn(checkIn: { releaseId: string; at: Date }): void {
     this.checkIn = checkIn;
@@ -246,7 +279,9 @@ export class ReportsReleaseService {
       files,
     };
 
-    output[RELEASE_MANIFEST_PATH] = strToU8(JSON.stringify(manifest, null, 2));
+    const manifestBytes = strToU8(JSON.stringify(manifest, null, 2));
+
+    output[RELEASE_MANIFEST_PATH] = manifestBytes;
 
     const bytes = await zipAsync(output, 6);
 
@@ -261,6 +296,11 @@ export class ReportsReleaseService {
         version: manifest.version,
         sha256: createHash('sha256').update(bytes).digest('hex'),
         size: bytes.byteLength,
+        signatures: signRelease(
+          this.getSigningKeys(),
+          releaseId,
+          createHash('sha256').update(manifestBytes).digest('hex'),
+        ),
       },
     };
   }

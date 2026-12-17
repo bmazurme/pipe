@@ -88,7 +88,11 @@ describe('ReportsReleaseController download', () => {
     const service = {
       getRelease: jest.fn().mockResolvedValue({
         bytes: new Uint8Array([1, 2]),
-        info: { releaseId: 'rid', sha256: 'digest' },
+        info: {
+          releaseId: 'rid',
+          sha256: 'digest',
+          signatures: ['k1:aaa', 'k2:bbb'],
+        },
       }),
     };
     const res = { setHeader: jest.fn(), end: jest.fn() };
@@ -108,7 +112,30 @@ describe('ReportsReleaseController download', () => {
     );
     expect(res.setHeader).toHaveBeenCalledWith('X-Release-Id', 'rid');
     expect(res.setHeader).toHaveBeenCalledWith('X-Release-Sha256', 'digest');
+    expect(res.setHeader).toHaveBeenCalledWith(
+      'X-Release-Signatures',
+      'k1:aaa,k2:bbb',
+    );
     expect(res.setHeader).toHaveBeenCalledWith('Content-Length', 2);
     expect(res.end).toHaveBeenCalledWith(new Uint8Array([1, 2]));
+  });
+
+  it('sends no signature header when bridge has no signing keys', async () => {
+    const service = {
+      getRelease: jest.fn().mockResolvedValue({
+        bytes: new Uint8Array([1]),
+        info: { releaseId: 'rid', sha256: 'digest', signatures: [] },
+      }),
+    };
+    const res = { setHeader: jest.fn(), end: jest.fn() };
+    const controller = new ReportsReleaseController(
+      service as unknown as ReportsReleaseService,
+    );
+
+    await controller.download(res as unknown as Response);
+
+    expect(res.setHeader.mock.calls.map((call) => call[0])).not.toContain(
+      'X-Release-Signatures',
+    );
   });
 });

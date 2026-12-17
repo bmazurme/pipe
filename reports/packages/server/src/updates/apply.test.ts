@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { createHash, generateKeyPairSync, sign } from 'crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -30,6 +30,7 @@ vi.mock('adm-zip', async (importOriginal) => {
   return { default: Wrapped };
 });
 
+import { releaseStatement, keyIdOf } from './release-signature';
 import { assertSelfUpdatable, computeReleaseId, forceStopUpdate, readProgress, startUpdate, unpackRelease, type ReleaseDownload } from './apply';
 
 type Files = Record<string, string>;
@@ -111,6 +112,62 @@ describe('startUpdate', () => {
     expect(launches[0].script).toBe(join(staging, 'files', 'reports', 'scripts', 'apply-update.mjs'));
     expect(launches[0].args).toEqual(['--root', root, '--staging', staging]);
     expect(readProgress(root, Date.UTC(2026, 9, 20, 9, 0, 1))?.phase).toBe('staged');
+  });
+
+  describe('release signature', () => {
+    const keyPair = () => {
+      const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+      const spki = publicKey.export({ format: 'der', type: 'spki' });
+
+      return { privateKey, trusted: spki.toString('base64'), keyId: keyIdOf(spki) };
+    };
+    // What bridge sends: one `keyId:signature` per key, over the release id and the hash of the release.json inside the zip.
+    const signed = (zip: { bytes: Buffer; releaseId: string }, key: ReturnType<typeof keyPair>) => {
+      const manifest = new AdmZip(zip.bytes).readFile('reports/release.json')!;
+      const statement = releaseStatement(zip.releaseId, createHash('sha256').update(manifest).digest('hex'));
+
+      return `${key.keyId}:${sign(null, statement, key.privateKey).toString('base64')}`;
+    };
+
+    it('installs a release signed by a trusted key', async () => {
+      const root = install();
+      const zip = releaseZip(FILES);
+      const key = keyPair();
+      const { deps: d, launches } = deps(root, zip, { trustedKeys: [key.trusted], download: async () => download(zip.bytes, { signatures: [signed(zip, key)] }) });
+
+      await (await startUpdate(d)).done;
+      expect(launches).toHaveLength(1);
+    });
+
+    it('refuses an unsigned release when a key is trusted, and nothing is staged for the applier', async () => {
+      const root = install();
+      const zip = releaseZip(FILES);
+      const { deps: d, launches } = deps(root, zip, { trustedKeys: [keyPair().trusted] });
+
+      await (await startUpdate(d)).done;
+      expect(launches).toEqual([]);
+      expect(readProgress(root)?.phase).toBe('failed');
+      expect(readProgress(root)?.message).toMatch(/не подписан/);
+    });
+
+    it('refuses a release signed by a key that is not trusted', async () => {
+      const root = install();
+      const zip = releaseZip(FILES);
+      const stranger = keyPair();
+      const { deps: d, launches } = deps(root, zip, { trustedKeys: [keyPair().trusted], download: async () => download(zip.bytes, { signatures: [signed(zip, stranger)] }) });
+
+      await (await startUpdate(d)).done;
+      expect(launches).toEqual([]);
+      expect(readProgress(root)?.message).toMatch(/Подпись релиза не совпала/);
+    });
+
+    it('installs an unsigned release when no key is trusted (the check is off)', async () => {
+      const root = install();
+      const { deps: d, launches } = deps(root, releaseZip(FILES), { trustedKeys: [] });
+
+      await (await startUpdate(d)).done;
+      expect(launches).toHaveLength(1);
+    });
   });
 
   it('under the launcher (run.cmd / run.sh) tells the applier which server to stop so the launcher starts it again', async () => {

@@ -1,8 +1,11 @@
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync, verify } from 'node:crypto';
 
 import { Logger } from '@nestjs/common';
 import { strToU8, unzip, zip, type Zippable } from 'fflate';
 
+import type { ConfigService } from '@nestjs/config';
+
+import { releaseStatement } from './release-signing';
 import { ReportsReleaseService } from './reports-release.service';
 import * as zipModule from '../common/zip';
 import type { GithubApiService } from '../loop/github-api.service';
@@ -537,5 +540,86 @@ describe('ReportsReleaseService', () => {
       );
       expect((await plainService.getInfo()).releaseId).toBe(info.releaseId);
     });
+  });
+});
+
+describe('ReportsReleaseService — signatures', () => {
+  const keyPair = () => {
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+
+    return {
+      publicKey,
+      env: privateKey
+        .export({ format: 'der', type: 'pkcs8' })
+        .toString('base64'),
+    };
+  };
+  const config = (value: string | undefined) =>
+    ({ get: () => value }) as unknown as ConfigService;
+  const zipball = () =>
+    zipAsync({
+      'owner-pipe-abc1234/reports/package.json': strToU8('{"version":"1.0.0"}'),
+      'owner-pipe-abc1234/packages/protocol/package.json': strToU8('{}'),
+    });
+  const github = async () =>
+    ({
+      isConfigured: () => true,
+      getBranchSha: async () => 'abc1234567',
+      downloadZipball: async () => zipball(),
+    }) as unknown as GithubApiService;
+
+  it('signs the release id and the hash of the manifest it carries with every configured key', async () => {
+    const [a, b] = [keyPair(), keyPair()];
+    const service = new ReportsReleaseService(
+      await github(),
+      config(`${a.env},\n${b.env}`),
+    );
+    const { bytes, info } = await service.getRelease();
+    const manifest = (await unzipAsync(bytes))['reports/release.json'];
+    const statement = releaseStatement(
+      info.releaseId,
+      createHash('sha256').update(manifest).digest('hex'),
+    );
+
+    expect(info.signatures).toHaveLength(2);
+    for (const [index, pair] of [a, b].entries()) {
+      const [keyId, signature] = info.signatures[index].split(':');
+
+      expect(keyId).toMatch(/^[0-9a-f]{8}$/);
+      expect(
+        verify(
+          null,
+          statement,
+          pair.publicKey,
+          Buffer.from(signature, 'base64'),
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it('gives no signatures when no key is configured', async () => {
+    const service = new ReportsReleaseService(
+      await github(),
+      config(undefined),
+    );
+
+    expect((await service.getInfo()).signatures).toEqual([]);
+    expect(
+      (await new ReportsReleaseService(await github()).getInfo()).signatures,
+    ).toEqual([]);
+  });
+
+  it('signs with the keys that can be read and warns about the rest without printing them', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const good = keyPair();
+    const service = new ReportsReleaseService(
+      await github(),
+      config(`not-a-key ${good.env}`),
+    );
+
+    expect((await service.getInfo()).signatures).toHaveLength(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('№ 1'));
+    expect(warn.mock.calls.flat().join('')).not.toContain('not-a-key');
+    warn.mockRestore();
   });
 });

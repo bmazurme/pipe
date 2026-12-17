@@ -47,6 +47,10 @@ export class ReportsReleaseController {
     // What the receiver checks the download against.
     res.setHeader('X-Release-Id', info.releaseId);
     res.setHeader('X-Release-Sha256', info.sha256);
+    // The signatures over the release id and its manifest, one per key (header values cannot hold a newline, so they are comma-joined).
+    if (info.signatures.length > 0) {
+      res.setHeader('X-Release-Signatures', info.signatures.join(','));
+    }
     res.setHeader(
       'Content-Disposition',
       'attachment; filename="reports-latest.zip"',
