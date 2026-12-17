@@ -77,6 +77,7 @@ describe('GitLab page', () => {
     addYear.mockClear();
     addYearUnwrap.mockReset();
     updateMilestone.mockClear();
+    updateUnwrap.mockClear();
     createMilestone.mockClear();
   });
 
@@ -211,6 +212,96 @@ describe('GitLab page', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
 
       expect(updateMilestone).toHaveBeenCalledWith(expect.objectContaining({ milestoneId: 55, changes: expect.objectContaining({ state: 'closed' }) }));
+    });
+  });
+
+  describe('closing the selected milestones', () => {
+    const second = { ...milestone, id: 57, title: '2027-04', startDate: '2027-04-01', dueDate: '2027-04-30' };
+    const closeButton = () => screen.getByRole('button', { name: /^Закрыть выбранные/ });
+
+    beforeEach(() => {
+      milestonesData = [milestone, second, closedMilestone];
+    });
+
+    it('has the button disabled until something is ticked, and says how many are', async () => {
+      renderPage();
+
+      await chooseGroup();
+      await screen.findByText('2027-03');
+
+      expect(closeButton()).toBeDisabled();
+
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Выбрать milestone 2027-03' }));
+
+      expect(closeButton()).toBeEnabled();
+      expect(closeButton()).toHaveTextContent('Закрыть выбранные (1)');
+
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Выбрать milestone 2027-03' }));
+
+      expect(closeButton()).toBeDisabled();
+    });
+
+    it('does not let a closed milestone be ticked, and «select all» takes only the open ones', async () => {
+      renderPage();
+
+      await chooseGroup();
+      await userEvent.click(await screen.findByRole('tab', { name: /^All/ }));
+
+      expect(screen.getByRole('checkbox', { name: 'Выбрать milestone 2027-02' })).toBeDisabled();
+
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Выбрать все открытые' }));
+
+      expect(closeButton()).toHaveTextContent('Закрыть выбранные (2)');
+      expect(screen.getByRole('checkbox', { name: 'Выбрать milestone 2027-03' })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: 'Выбрать milestone 2027-04' })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: 'Выбрать milestone 2027-02' })).not.toBeChecked();
+
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Выбрать все открытые' }));
+
+      expect(closeButton()).toBeDisabled();
+    });
+
+    it('asks, and then closes every ticked milestone', async () => {
+      const confirm = vi.fn(() => true);
+
+      vi.stubGlobal('confirm', confirm);
+      renderPage();
+
+      await chooseGroup();
+      await userEvent.click(await screen.findByRole('checkbox', { name: 'Выбрать все открытые' }));
+      await userEvent.click(closeButton());
+
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('2027-03, 2027-04'));
+      expect(updateMilestone).toHaveBeenCalledTimes(2);
+      expect(updateMilestone).toHaveBeenCalledWith({ groupId: '7', milestoneId: 55, changes: { state: 'closed' } });
+      expect(updateMilestone).toHaveBeenCalledWith({ groupId: '7', milestoneId: 57, changes: { state: 'closed' } });
+      // what was closed is no longer ticked
+      expect(await screen.findByRole('button', { name: 'Закрыть выбранные' })).toBeDisabled();
+    });
+
+    it('closes nothing when the owner says no', async () => {
+      vi.stubGlobal('confirm', vi.fn(() => false));
+      renderPage();
+
+      await chooseGroup();
+      await userEvent.click(await screen.findByRole('checkbox', { name: 'Выбрать milestone 2027-03' }));
+      await userEvent.click(closeButton());
+
+      expect(updateMilestone).not.toHaveBeenCalled();
+      expect(closeButton()).toHaveTextContent('(1)');
+    });
+
+    it('goes on after a refusal and keeps the refused one ticked', async () => {
+      vi.stubGlobal('confirm', vi.fn(() => true));
+      updateUnwrap.mockRejectedValueOnce(new Error('403 Forbidden'));
+      renderPage();
+
+      await chooseGroup();
+      await userEvent.click(await screen.findByRole('checkbox', { name: 'Выбрать все открытые' }));
+      await userEvent.click(closeButton());
+
+      expect(updateMilestone).toHaveBeenCalledTimes(2);
+      expect(await screen.findByRole('button', { name: 'Закрыть выбранные (1)' })).toBeEnabled();
     });
   });
 });

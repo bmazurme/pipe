@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Alert, Button, Icon, Label, Select, Tab, TabList, TabProvider, Table, Text, useToaster, type TableColumnConfig } from '@gravity-ui/uikit';
-import { ArrowsRotateRight, Calendar, Pencil, Plus } from '@gravity-ui/icons';
+import { Alert, Button, Checkbox, Icon, Label, Select, Tab, TabList, TabProvider, Table, Text, useToaster, type TableColumnConfig } from '@gravity-ui/uikit';
+import { ArrowsRotateRight, Calendar, Lock, Pencil, Plus } from '@gravity-ui/icons';
 import type { GitlabMilestoneType, YearMilestonesResultType } from '@reports/shared';
 
 import {
@@ -41,6 +41,9 @@ function GitlabPage() {
   const [dialogError, setDialogError] = useState<string | null>(null);
   // Open is what GitLab itself opens a milestone list on.
   const [tab, setTab] = useState<MilestoneTab>('open');
+  // Ticked rows (ids). Only open milestones can be ticked; what is no longer on screen or no longer open is simply not counted (selectedNow below).
+  const [selected, setSelected] = useState<number[]>([]);
+  const [isClosing, setIsClosing] = useState(false);
 
   useDocumentTitle('GitLab');
 
@@ -56,6 +59,7 @@ function GitlabPage() {
   const selectGroup = (value: string) => {
     setGroupId(value);
     setResult(null);
+    setSelected([]);
 
     try {
       window.localStorage.setItem(GROUP_KEY, value);
@@ -102,7 +106,73 @@ function GitlabPage() {
     }
   };
 
+  // The open milestones on screen are what can be ticked; the tick of a milestone that left the screen (another tab, closed meanwhile) is not counted.
+  const counts = countByTab(milestones.data ?? []);
+  const shown = filterMilestones(milestones.data ?? [], tab);
+  const tickable = shown.filter((milestone) => milestone.state === 'active');
+  const selectedNow = tickable.filter((milestone) => selected.includes(milestone.id));
+  const allTicked = tickable.length > 0 && selectedNow.length === tickable.length;
+
+  const toggle = (id: number, on: boolean) => setSelected((prev) => (on ? [...new Set([...prev, id])] : prev.filter((candidate) => candidate !== id)));
+
+  const handleCloseSelected = async () => {
+    if (selectedNow.length === 0 || isClosing) return;
+
+    const names = selectedNow.map((milestone) => milestone.title);
+
+    if (!window.confirm(`Закрыть milestones: ${names.length > 5 ? `${names.slice(0, 5).join(', ')} и ещё ${names.length - 5}` : names.join(', ')}? Открыть их снова можно в правке.`)) return;
+
+    setIsClosing(true);
+
+    const closed: number[] = [];
+    const failed: { title: string; reason: string }[] = [];
+
+    // One by one: GitLab has no bulk call for it, and one refusal must not stop the rest.
+    for (const milestone of selectedNow) {
+      try {
+        await updateMilestone({ groupId: activeGroupId, milestoneId: milestone.id, changes: { state: 'closed' } }).unwrap();
+        closed.push(milestone.id);
+      } catch (error) {
+        failed.push({ title: milestone.title, reason: describeError(error) });
+      }
+    }
+
+    setSelected((prev) => prev.filter((id) => !closed.includes(id)));
+    setIsClosing(false);
+    toaster.add({
+      name: 'gitlab-milestones-closed',
+      theme: failed.length > 0 ? 'warning' : 'success',
+      title: `Закрыто: ${closed.length}${failed.length ? `, не удалось: ${failed.length}` : ''}`,
+      content: failed.length > 0 ? failed.map((item) => `${item.title}: ${item.reason}`).join('\n') : undefined,
+      autoHiding: failed.length > 0 ? false : 4000,
+      isClosable: true,
+    });
+  };
+
   const columns: TableColumnConfig<GitlabMilestoneType>[] = [
+    {
+      id: 'select',
+      name: () => (
+        <Checkbox
+          size="m"
+          controlProps={{ 'aria-label': 'Выбрать все открытые' }}
+          checked={allTicked}
+          indeterminate={selectedNow.length > 0 && !allTicked}
+          disabled={tickable.length === 0}
+          onUpdate={(on) => setSelected(on ? tickable.map((milestone) => milestone.id) : [])}
+        />
+      ),
+      width: 44,
+      template: (row) => (
+        <Checkbox
+          size="m"
+          controlProps={{ 'aria-label': `Выбрать milestone ${row.title}` }}
+          checked={row.state === 'active' && selected.includes(row.id)}
+          disabled={row.state === 'closed'}
+          onUpdate={(on) => toggle(row.id, on)}
+        />
+      ),
+    },
     {
       id: 'title',
       name: 'Название',
@@ -137,8 +207,6 @@ function GitlabPage() {
     },
   ];
 
-  const counts = countByTab(milestones.data ?? []);
-  const shown = filterMilestones(milestones.data ?? [], tab);
   const emptyTitle = { open: 'Нет открытых milestones', closed: 'Нет закрытых milestones', all: 'В группе нет milestones' }[tab];
 
   const groupOptions = (groups.data ?? []).map((candidate) => ({ value: String(candidate.id), content: candidate.fullPath }));
@@ -216,6 +284,10 @@ function GitlabPage() {
             </div>
             <Button view="outlined" size="m" loading={milestones.isFetching} onClick={() => void milestones.refetch()} aria-label="Обновить список">
               <Icon data={ArrowsRotateRight} size={16} />
+            </Button>
+            <Button view="outlined-danger" size="m" disabled={selectedNow.length === 0} loading={isClosing} onClick={() => void handleCloseSelected()}>
+              <Icon data={Lock} size={16} />
+              {selectedNow.length > 0 ? `Закрыть выбранные (${selectedNow.length})` : 'Закрыть выбранные'}
             </Button>
             <Button
               view="outlined"
