@@ -39,6 +39,12 @@ export function findCandidates(files: StoredFileResponse[], gitlabProjectId: str
   const matches: Candidate[] = [];
 
   for (const file of files) {
+    // A 'result' parcel is this agent's own output (or another runner's),
+    // waiting to be pulled. Taking it as incoming work would re-process it
+    // and delete it before pull-issue/Subscription can fetch it. Files with
+    // direction null (pre-addressing parcels) still match by name below.
+    if (file.direction === 'result') continue;
+
     const match = PARCEL_NAME_PATTERN.exec(file.originalName);
     if (!match) continue;
 
@@ -261,10 +267,22 @@ export async function processCandidate(
   removeTaskWorktree(project.path, worktreeDir);
 }
 
-export async function runAgentOnce(name: string, review = false): Promise<void> {
-  const config = loadConfig();
-  const project = findProject(config, name);
-  const client = new BridgeClient(config.bridge.apiUrl);
+// `injected` lets a test supply the bridge client and project instead of
+// reading sync.config.json and talking to a real bridge.
+export async function runAgentOnce(
+  name: string,
+  review = false,
+  injected?: { client: BridgeClient; project: ProjectConfig },
+): Promise<void> {
+  let project: ProjectConfig;
+  let client: BridgeClient;
+  if (injected) {
+    ({ project, client } = injected);
+  } else {
+    const config = loadConfig();
+    project = findProject(config, name);
+    client = new BridgeClient(config.bridge.apiUrl);
+  }
 
   const files = await client.listFiles();
   const candidates = findCandidates(files, project.gitlabProjectId);
