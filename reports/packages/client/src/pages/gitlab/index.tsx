@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Alert, Button, Icon, Label, Select, Table, Text, useToaster, type TableColumnConfig } from '@gravity-ui/uikit';
+import { Alert, Button, Icon, Label, Select, Tab, TabList, TabProvider, Table, Text, useToaster, type TableColumnConfig } from '@gravity-ui/uikit';
 import { ArrowsRotateRight, Calendar, Pencil, Plus } from '@gravity-ui/icons';
 import type { GitlabMilestoneType, YearMilestonesResultType } from '@reports/shared';
 
@@ -16,7 +16,7 @@ import PageHeader from '../../components/page-header';
 import { EmptyState } from '../../components/state';
 import GitlabConnectionSection from './gitlab-connection-section';
 import MilestoneDialog from './milestone-dialog';
-import { formatDate, toMilestoneInput, yearOptions, type MilestoneForm } from './milestones-utils';
+import { countByTab, filterMilestones, formatDate, MILESTONE_TABS, toMilestoneInput, yearOptions, type MilestoneForm, type MilestoneTab } from './milestones-utils';
 
 import style from './gitlab.module.css';
 
@@ -39,6 +39,8 @@ function GitlabPage() {
   // `undefined` = the dialog is closed, null = a new milestone, an object = that one is edited.
   const [editing, setEditing] = useState<GitlabMilestoneType | null | undefined>(undefined);
   const [dialogError, setDialogError] = useState<string | null>(null);
+  // Open is what GitLab itself opens a milestone list on.
+  const [tab, setTab] = useState<MilestoneTab>('open');
 
   useDocumentTitle('GitLab');
 
@@ -135,6 +137,10 @@ function GitlabPage() {
     },
   ];
 
+  const counts = countByTab(milestones.data ?? []);
+  const shown = filterMilestones(milestones.data ?? [], tab);
+  const emptyTitle = { open: 'Нет открытых milestones', closed: 'Нет закрытых milestones', all: 'В группе нет milestones' }[tab];
+
   const groupOptions = (groups.data ?? []).map((candidate) => ({ value: String(candidate.id), content: candidate.fullPath }));
 
   return (
@@ -206,7 +212,7 @@ function GitlabPage() {
           <div className={style.row}>
             <div className={`${style.sectionHead} ${style.grow}`}>
               <Text variant="subheader-2">Milestones: {group.fullPath}</Text>
-              <Text variant="caption-2" color="secondary">{milestones.data ? `Всего: ${milestones.data.length}` : ' '}</Text>
+              <Text variant="caption-2" color="secondary">{milestones.data ? `Всего: ${counts.all}` : ' '}</Text>
             </div>
             <Button view="outlined" size="m" loading={milestones.isFetching} onClick={() => void milestones.refetch()} aria-label="Обновить список">
               <Icon data={ArrowsRotateRight} size={16} />
@@ -224,6 +230,14 @@ function GitlabPage() {
             </Button>
           </div>
 
+          <TabProvider value={tab} onUpdate={(value) => setTab(value as MilestoneTab)}>
+            <TabList>
+              {MILESTONE_TABS.map(({ value, label }) => (
+                <Tab key={value} value={value}>{milestones.data ? `${label} (${counts[value]})` : label}</Tab>
+              ))}
+            </TabList>
+          </TabProvider>
+
           {milestones.error ? (
             <Alert
               theme="danger"
@@ -231,11 +245,15 @@ function GitlabPage() {
               message={describeError(milestones.error)}
               actions={<Button view="outlined" size="s" onClick={() => void milestones.refetch()}>Повторить</Button>}
             />
-          ) : milestones.data && milestones.data.length === 0 ? (
-            <EmptyState icon={<Icon data={Calendar} size={28} />} title="В группе нет milestones" description={`Выберите год и нажмите «Добавить Milestones», чтобы создать ${year} и месяцы.`} />
+          ) : milestones.data && shown.length === 0 ? (
+            <EmptyState
+              icon={<Icon data={Calendar} size={28} />}
+              title={emptyTitle}
+              description={counts.all === 0 ? `Выберите год и нажмите «Добавить Milestones», чтобы создать ${year} и месяцы.` : 'В другой вкладке они есть.'}
+            />
           ) : (
             <div className={style.tableWrap}>
-              <Table columns={columns} data={milestones.data ?? []} getRowDescriptor={(row) => ({ id: String(row.id) })} emptyMessage="Загрузка…" />
+              <Table columns={columns} data={shown} getRowDescriptor={(row) => ({ id: String(row.id) })} emptyMessage="Загрузка…" />
             </div>
           )}
         </section>
