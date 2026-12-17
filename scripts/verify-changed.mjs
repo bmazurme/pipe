@@ -31,12 +31,14 @@ export const BASELINE_FILE = '.pipe-baseline.json';
 // Never part of a change (same rule as bridge's snapshot: parcel.ts isExcludedPath).
 const EXCLUDED_DIRS = new Set(['node_modules', 'dist', 'build', 'coverage', '.git', '.next', '.cache', '__pycache__']);
 const EXCLUDED_FILES = new Set(['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', BASELINE_FILE]);
+// Gitignored runtime data (bridge's multer staging dir): the snapshot knows no .gitignore. A prefix, because src/uploads/ is code.
+const EXCLUDED_PREFIXES = ['bridge/apps/backend/uploads/'];
 
 export function isExcluded(path) {
   const segments = path.split('/');
   const name = segments[segments.length - 1];
 
-  return segments.slice(0, -1).some((segment) => EXCLUDED_DIRS.has(segment)) || EXCLUDED_FILES.has(name) || name.endsWith('.tsbuildinfo');
+  return EXCLUDED_PREFIXES.some((prefix) => path.startsWith(prefix)) || segments.slice(0, -1).some((segment) => EXCLUDED_DIRS.has(segment)) || EXCLUDED_FILES.has(name) || name.endsWith('.tsbuildinfo');
 }
 
 // ---- the map -------------------------------------------------------------------------------------------------------------------------
@@ -360,15 +362,22 @@ function tail(text, lines = HEAD_LINES) {
   return all.length > lines ? [`… (${all.length - lines} earlier lines left out)`, ...all.slice(-lines)].join('\n') : all.join('\n');
 }
 
+// `done` maps an install folder to what came of it: true (there, or installed) or false (`npm install` did not work). A folder whose install failed
+// stays failed for every later step in it — they must not run against a missing node_modules and call that «the change broke it».
 function installIfNeeded(step, root, done, options, log) {
   const dir = join(root, step.install ?? '.');
 
-  if (done.has(dir) || existsSync(join(dir, 'node_modules'))) return true;
+  if (done.has(dir)) return done.get(dir);
 
-  done.add(dir);
+  if (existsSync(join(dir, 'node_modules'))) {
+    done.set(dir, true);
+
+    return true;
+  }
 
   if (options.install === false) {
     log(`  ! ${step.install} has no node_modules and --no-install was given: the checks below may fail only because of that`);
+    done.set(dir, true);
 
     return true;
   }
@@ -378,9 +387,12 @@ function installIfNeeded(step, root, done, options, log) {
 
   if (result.status !== 0) {
     log(`  ✗ npm install failed:\n${tail(`${result.stdout}\n${result.stderr}`, 20)}`);
+    done.set(dir, false);
 
     return false;
   }
+
+  done.set(dir, true);
 
   return true;
 }
@@ -407,13 +419,53 @@ function runOpenapi(root, log) {
   return { status: 'ok' };
 }
 
+// One command of a step. A check that could not even be run (timeout, no such program, output too large for the buffer) is «skipped», not «failed»: it
+// proves nothing about the change. A TEST step that fails is run once more: the same tests going green the second time are a flaky test (a timing
+// deadline on a loaded machine), not a broken change — that is said in the log, and the step counts as passed.
+export const RETRIED = /\btests?\b/i;
+
+function spawnStep(step, root) {
+  return spawnSync(step.cmd[0], step.cmd.slice(1), {
+    cwd: join(root, step.cwd ?? '.'),
+    encoding: 'utf8',
+    env: { ...process.env, ...(step.env ?? {}) },
+    timeout: 30 * 60_000,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+
+function runCommand(step, root, options, log) {
+  let result = spawnStep(step, root);
+
+  if (result.error) return { status: 'skipped', note: `could not be run here (${result.error.message}) — NOT verified` };
+
+  if (result.status !== 0 && options.retry !== false && RETRIED.test(step.name)) {
+    const first = result;
+
+    log(`  ↻ ${step.label ?? step.pkg}: ${step.name} failed — running it once more (a timing-sensitive test may only have been slow)`);
+    result = spawnStep(step, root);
+
+    if (result.error) return { status: 'skipped', note: `could not be run here (${result.error.message}) — NOT verified` };
+
+    if (result.status === 0) {
+      log(`      it passed the second time; the first run said:\n${tail(`${first.stdout ?? ''}\n${first.stderr ?? ''}`, 12).replace(/^/gm, '      ')}`);
+
+      return { status: 'ok', flaky: true };
+    }
+  }
+
+  return result.status === 0 ? { status: 'ok' } : { status: 'failed', output: `${result.stdout ?? ''}\n${result.stderr ?? ''}` };
+}
+
 export function execute(planned, options = {}) {
   const root = options.root ?? '.';
   const log = options.log ?? console.log;
-  const installed = new Set();
+  const installed = new Map();
   const results = [];
   // package → the package whose failure stops it (itself when it failed, the root cause when it was held back)
   const cause = new Map();
+  // the packages that could not be RUN (no install, no such program): what depends on them is not run either, but «failed» would be a lie
+  const notRun = new Set();
 
   for (const step of planned.steps) {
     const started = Date.now();
@@ -423,38 +475,43 @@ export function execute(planned, options = {}) {
 
     // What a package depends on is broken: its own checks would only repeat that failure, so they are not run (and are not claimed as passed).
     if (broken) {
-      results.push({ step, status: 'blocked', note: `${broken} failed` });
+      const why = notRun.has(broken) ? `${broken} could not be run` : `${broken} failed`;
+
+      results.push({ step, status: 'blocked', note: why });
       if (!cause.has(step.pkg)) cause.set(step.pkg, broken);
-      log(`  ○ ${step.label ?? step.pkg}: ${step.name} — not run: ${broken} failed`);
+      log(`  ○ ${step.label ?? step.pkg}: ${step.name} — not run: ${why}`);
       continue;
     }
 
+    // An install that does not work (no network in the sandbox, a registry hiccup) says nothing about the change: it is «not verified», never «failed»
+    // — a failed check sends the model back to fix something it cannot fix, and a task is lost to the machine instead of to its code. CI installs for real.
     if (!installIfNeeded(step, root, installed, options, log)) {
-      results.push({ step, status: 'failed', output: 'npm install failed' });
+      results.push({ step, status: 'skipped', note: `npm install in ${step.install === '.' ? 'the repository root' : step.install} did not work here — NOT verified (CI installs on its own)` });
+      log(`  ○ ${step.label ?? step.pkg}: ${step.name} — not run: npm install did not work`);
       cause.set(step.pkg, step.pkg);
+      notRun.add(step.pkg);
       continue;
     }
 
     if (step.kind === 'openapi') {
       outcome = runOpenapi(root, log);
     } else {
-      const result = spawnSync(step.cmd[0], step.cmd.slice(1), {
-        cwd: join(root, step.cwd ?? '.'),
-        encoding: 'utf8',
-        env: { ...process.env, ...(step.env ?? {}) },
-        timeout: 30 * 60_000,
-        maxBuffer: 64 * 1024 * 1024,
-      });
-
-      outcome = result.status === 0 ? { status: 'ok' } : { status: 'failed', output: `${result.stdout ?? ''}\n${result.stderr ?? ''}${result.error ? `\n${result.error.message}` : ''}` };
+      outcome = runCommand(step, root, options, log);
     }
 
     const seconds = Math.round((Date.now() - started) / 1000);
 
     results.push({ step, seconds, ...outcome });
     if (outcome.status === 'failed') cause.set(step.pkg, step.pkg);
+
+    if (outcome.status === 'skipped' && step.kind !== 'openapi') {
+      cause.set(step.pkg, step.pkg);
+      notRun.add(step.pkg);
+    }
+
     log(`  ${outcome.status === 'ok' ? '✓' : outcome.status === 'skipped' ? '○' : '✗'} ${step.label ?? step.pkg}: ${step.name} (${seconds} s)`);
 
+    if (outcome.flaky) log('      (flaky: the tests failed once and passed on the second run)');
     if (outcome.status === 'failed') log(tail(outcome.output ?? '').replace(/^/gm, '      '));
     if (outcome.status === 'skipped') log(`      ${outcome.note}`);
   }

@@ -38,6 +38,10 @@ const EXCLUDED_DIRS = new Set([
   '.cache',
   '__pycache__',
 ]);
+// Runtime data a test or the app writes next to the code (bridge's multer staging dir, uploads/chat): gitignored, yet a snapshot of a worker's folder does
+// not know .gitignore — so files a test run left there became part of «the change» (and of 109 files on main). A PREFIX, not a folder name: the
+// source folder src/uploads/ is code.
+const EXCLUDED_PREFIXES = ['bridge/apps/backend/uploads/'];
 // What the worker is given besides the repository (A2): path → sha256 of every file, so `scripts/verify-changed.mjs` can tell in a snapshot
 // with no .git what the worker changed. It is never a change itself.
 export const BASELINE_ENTRY = '.pipe-baseline.json';
@@ -57,6 +61,7 @@ export function isExcludedPath(path: string): boolean {
   const segments = path.split('/');
 
   return (
+    EXCLUDED_PREFIXES.some((prefix) => path.startsWith(prefix)) ||
     segments.slice(0, -1).some((segment) => EXCLUDED_DIRS.has(segment)) ||
     EXCLUDED_FILES.has(segments[segments.length - 1]) ||
     segments[segments.length - 1].endsWith('.tsbuildinfo')

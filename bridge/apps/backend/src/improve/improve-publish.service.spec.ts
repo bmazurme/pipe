@@ -728,24 +728,25 @@ describe('ImprovePublishService: the gate before a pull request', () => {
       );
     });
 
-    it('does not open a pull request for a result that still fails after the second go, and keeps the result for «publish anyway»', async () => {
-      const { service, github, handoff, runs, storage, notifier } =
+    it('opens the pull request for a result that still fails after the second go, with the red check in the description, instead of failing the task', async () => {
+      const { service, github, handoff, storage, notifier } =
         withVerified(verdict());
       const r = run({ gateRetries: 1 });
 
       await service.publish(r as never, 5);
 
-      expect(github.createPull).not.toHaveBeenCalled();
+      expect(github.createPull).toHaveBeenCalledTimes(1);
       expect(handoff.handToWorker).not.toHaveBeenCalled();
-      expect(runs.save).toHaveBeenCalled();
-      expect(r.status).toBe(ImproveRunStatus.Failed);
-      expect((r as { error?: string }).error).toContain('после исправления');
-      expect((r as { error?: string }).error).toContain('Повторить публикацию');
-      // the model's own work did not pass the check twice: the escalation sweep may try a stronger one (A9)
-      expect((r as { failureCause?: string }).failureCause).toBe('task');
-      expect(storage.delete).not.toHaveBeenCalled();
+      expect(r.status).toBe(ImproveRunStatus.PrOpen);
+      expect((r as { failureCause?: string }).failureCause).toBeUndefined();
+      expect(prBody(github)).toContain('НЕ пройдена');
+      expect(prBody(github)).toContain('error TS2322');
+      expect(prBody(github)).toContain(
+        'после одного автоматического исправления',
+      );
+      expect(storage.delete).toHaveBeenCalled();
       expect(notifier.send).toHaveBeenCalledWith(
-        expect.stringContaining('PR не открыт'),
+        expect.stringContaining('PR #55'),
       );
     });
 

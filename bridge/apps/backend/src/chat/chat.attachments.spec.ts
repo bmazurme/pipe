@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Test } from '@nestjs/testing';
-import { existsSync, mkdirSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { In } from 'typeorm';
 
@@ -67,10 +67,21 @@ async function setup() {
   };
 }
 
+// Every file `uploaded()` wrote, so the tests leave nothing behind: uploads/chat is the real directory, and what stayed there was committed by accident
+// (109 such files reached main through Improve's pull requests).
+const staged: string[] = [];
+
+afterEach(() => {
+  for (const filename of staged.splice(0)) {
+    rmSync(join(CHAT_UPLOAD_DIR, filename), { force: true });
+  }
+});
+
 // A file multer would already have written to disk.
 function uploaded(name = 'shot.png', filename = `${Math.random()}.png`) {
   mkdirSync(CHAT_UPLOAD_DIR, { recursive: true });
   writeFileSync(join(CHAT_UPLOAD_DIR, filename), 'bytes');
+  staged.push(filename);
 
   return { originalname: name, filename, size: 5 } as Express.Multer.File;
 }

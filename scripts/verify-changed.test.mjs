@@ -1,6 +1,6 @@
 // Tests for scripts/verify-changed.mjs: node --test scripts/verify-changed.test.mjs
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { describe, it } from 'node:test';
@@ -92,6 +92,11 @@ describe('what is affected', () => {
 
     assert.ok(!isExcluded('worker/src/index.ts'));
     assert.deepEqual(affected(['packages/protocol/dist/a.js']).direct.size, 0);
+  });
+
+  it('never counts what a test run left in bridge\'s gitignored uploads/ as a change, but src/uploads/ is code', () => {
+    assert.ok(isExcluded('bridge/apps/backend/uploads/chat/0.123.png'));
+    assert.ok(!isExcluded('bridge/apps/backend/src/uploads/upload-files.ts'));
   });
 
   it('reaches every dependent of a changed package, and does not call a dependent "directly changed"', () => {
@@ -308,6 +313,101 @@ describe('running', () => {
       execute({ steps: [step('ok', 0)], notes: [] }, { root: dir, install: false, log: (line) => lines.push(line) });
 
       assert.ok(lines.some((line) => line.includes('--no-install')));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // A run that counts its own executions in a file, so a test can see how many times a step was run.
+  const counting = (dir, name, failTimes) => ({
+    ...step(name, 0),
+    cmd: [
+      'node',
+      '-e',
+      `const fs=require('fs');const f=${JSON.stringify(join(dir, `${name}.count`))};const n=(fs.existsSync(f)?+fs.readFileSync(f,'utf8'):0)+1;fs.writeFileSync(f,String(n));process.exit(n<=${failTimes}?1:0)`,
+    ],
+  });
+  const runs = (dir, name) => Number(readFileSync(join(dir, `${name}.count`), 'utf8'));
+
+  it('runs a failed TEST step once more, and counts it passed when the second run is green (a flaky test is not a broken change)', () => {
+    const dir = tempDir();
+    const lines = [];
+
+    try {
+      const planned = { steps: [counting(dir, 'tests', 1)], notes: [] };
+      const results = execute(planned, { root: dir, install: false, log: (line) => lines.push(line) });
+
+      assert.deepEqual(results.map((r) => r.status), ['ok']);
+      assert.equal(runs(dir, 'tests'), 2);
+      assert.ok(lines.some((line) => line.includes('flaky')));
+      assert.equal(summarize(results, planned).code, 0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('still fails a test step that is red both times, and runs it only twice', () => {
+    const dir = tempDir();
+
+    try {
+      const results = execute({ steps: [counting(dir, 'build + tests', 5)], notes: [] }, { root: dir, install: false, log: () => {} });
+
+      assert.deepEqual(results.map((r) => r.status), ['failed']);
+      assert.equal(runs(dir, 'build + tests'), 2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not repeat a lint or typecheck step: those do not flake', () => {
+    const dir = tempDir();
+
+    try {
+      const results = execute({ steps: [counting(dir, 'lint', 5), counting(dir, 'typecheck', 5)], notes: [] }, { root: dir, install: false, log: () => {} });
+
+      assert.deepEqual(results.map((r) => r.status), ['failed', 'failed']);
+      assert.equal(runs(dir, 'lint'), 1);
+      assert.equal(runs(dir, 'typecheck'), 1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('says «not verified», not «failed», for a check that could not even be started', () => {
+    const dir = tempDir();
+
+    try {
+      const planned = { steps: [{ ...step('tests', 0), cmd: ['pipe-no-such-program-xyz'] }, step('after', 0)], notes: [] };
+      const results = execute(planned, { root: dir, install: false, log: () => {} });
+      const outcome = summarize(results, planned);
+
+      assert.equal(results[0].status, 'skipped');
+      assert.equal(outcome.code, 0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('says «not verified», not «failed», when npm install does not work, and does not run later steps against the missing node_modules', () => {
+    const dir = tempDir({ 'package.json': '{ this is not json' });
+    const lines = [];
+
+    try {
+      const planned = {
+        steps: [
+          { ...step('tests', 1), pkg: 'a', label: 'a' },
+          { ...step('lint', 1), pkg: 'b', label: 'b', dependsOn: ['a'] },
+          { ...step('lint', 1), pkg: 'c', label: 'c' },
+        ],
+        notes: [],
+      };
+      const results = execute(planned, { root: dir, install: true, log: (line) => lines.push(line) });
+      const outcome = summarize(results, planned);
+
+      assert.deepEqual(results.map((r) => r.status), ['skipped', 'blocked', 'skipped']);
+      assert.equal(results[1].note, 'a could not be run');
+      assert.equal(outcome.code, 0);
+      assert.match(outcome.text, /NOT VERIFIED: a: tests; b: lint; c: lint/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

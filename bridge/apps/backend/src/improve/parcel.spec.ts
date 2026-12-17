@@ -10,6 +10,7 @@ import {
   readResultVerification,
   VERIFY_RESULT_ENTRY,
   diffResult,
+  isExcludedPath,
   MANIFEST_ENTRY,
   PARCEL_SCHEMA_VERSION,
   readResultParcel,
@@ -303,5 +304,30 @@ describe('applyChanges', () => {
 
   it('is the same snapshot for no changes', () => {
     expect(applyChanges(base, [])).toEqual(base);
+  });
+});
+
+describe('isExcludedPath: what a test run leaves in the gitignored uploads directory is never a change', () => {
+  it('excludes bridge/apps/backend/uploads/, and only that — src/uploads/ is code', () => {
+    expect(isExcludedPath('bridge/apps/backend/uploads/chat/0.123.png')).toBe(
+      true,
+    );
+    expect(isExcludedPath('bridge/apps/backend/uploads/x.txt')).toBe(true);
+    expect(
+      isExcludedPath('bridge/apps/backend/src/uploads/upload-files.ts'),
+    ).toBe(false);
+    expect(isExcludedPath('bridge/apps/backend/src/chat/chat.service.ts')).toBe(
+      false,
+    );
+  });
+
+  it('keeps such files out of a result parcel, so they cannot end up in a pull request', async () => {
+    const zip = zipSync({
+      'a.ts': strToU8('one'),
+      'bridge/apps/backend/uploads/chat/0.5.png': strToU8('bytes'),
+    });
+    const result = await readResultParcel(zip);
+
+    expect([...result.keys()]).toEqual(['a.ts']);
   });
 });

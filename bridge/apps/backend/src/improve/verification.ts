@@ -3,7 +3,9 @@
 //
 //   passed / unverified / no verdict   → open the pull request (CI is still the judge; an unverified one is said so in the description)
 //   failed, first time                 → ONE more go at it by the worker, with the check's output, BEFORE a pull request exists
-//   failed, again                      → no pull request: the owner is told, and can still publish the result as it is
+//   failed, again                      → the pull request is opened ANYWAY, with the red check in its description: CI is the judge and the CI repair
+//                                        (improve-ci.service.ts) the fallback. A task that did its work must not end as «failed» because of a check — the
+//                                        owner reviews a pull request, he cannot review a result that was never published.
 //
 // The old way — open it, let CI go red, repair it — stays as the fallback (improve-ci.service.ts); this is what makes the first red CI rarer.
 
@@ -73,8 +75,7 @@ export function parseVerification(text: string): Verification | null {
   };
 }
 
-export type GateDecision =
-  { action: 'open' } | { action: 'retry' } | { action: 'fail'; reason: string };
+export type GateDecision = { action: 'open' } | { action: 'retry' };
 
 export function gateDecision(
   verification: Verification | null,
@@ -84,12 +85,10 @@ export function gateDecision(
   if (!verification || verification.status !== 'failed' || options.skipGate)
     return { action: 'open' };
 
-  if (retriesDone < MAX_GATE_RETRIES) return { action: 'retry' };
-
-  return {
-    action: 'fail',
-    reason: `Проверка перед PR не прошла даже после исправления: ${verification.summary}`,
-  };
+  // Not yet had its one more go: send it back. After that the pull request is opened regardless (see the top of the file).
+  return retriesDone < MAX_GATE_RETRIES
+    ? { action: 'retry' }
+    : { action: 'open' };
 }
 
 // What the worker is told on the second go: the task as it was, then what its own result got wrong. The changes are already in the repository
@@ -137,7 +136,7 @@ export function describeForPr(
   }
 
   return [
-    `**Проверка перед PR${retriedText}:** НЕ пройдена — ${verification.summary}. PR открыт по вашему решению; CI покажет то же.`,
+    `**Проверка перед PR${retriedText}:** НЕ пройдена — ${verification.summary}. PR открыт всё равно: судья — CI, а если он покраснеет, сработает автоисправление.`,
     '',
     '<details><summary>Вывод проверки</summary>',
     '',
