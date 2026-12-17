@@ -60,10 +60,24 @@ async function branchUsername(projectId: string | number): Promise<string> {
 
 export async function handleListSubscriptionIssues(req: Request<Record<string, string>>, res: Response) {
   await withStream(res, 'List subscription issues', async () => {
-    const issues = await listAssignedOpenIssues();
     const projectDict = getProjectDict();
     const config = getSubscriptionConfig();
     const states = getAllIssueStates();
+
+    // GitLab and every GitHub-backed project are independent upstreams: start
+    // them together, then build rows in the original order (GitLab, GitHub
+    // projects in trackedProjects order, manual parcels). A rejection from any
+    // source still rejects the whole handler, as before.
+    const githubProjects = config.trackedProjects.flatMap((project) => {
+      const github = githubProjectFor(project.gitlabProjectId);
+
+      return github ? [github] : [];
+    });
+
+    const [issues, githubIssueLists] = await Promise.all([
+      listAssignedOpenIssues(),
+      Promise.all(githubProjects.map((github) => listGithubIssues(github.githubRepo, github.githubLabel))),
+    ]);
 
     const result: SubscriptionIssueType[] = issues.map((issue) => ({
       id: issue.id,
@@ -80,12 +94,8 @@ export async function handleListSubscriptionIssues(req: Request<Record<string, s
       subscription: states[issueKey(issue.project_id, issue.iid)],
     }));
 
-    for (const project of config.trackedProjects) {
-      const github = githubProjectFor(project.gitlabProjectId);
-
-      if (!github) continue;
-
-      for (const issue of await listGithubIssues(github.githubRepo, github.githubLabel)) {
+    githubProjects.forEach((github, index) => {
+      for (const issue of githubIssueLists[index]) {
         result.push({
           id: String(issue.id),
           iid: String(issue.number),
@@ -102,7 +112,7 @@ export async function handleListSubscriptionIssues(req: Request<Record<string, s
           subscription: states[issueKey(github.gitlabProjectId, issue.number)],
         });
       }
-    }
+    });
 
     // Manual parcels have no GitLab issue behind them, so they never appear
     // in `issues` above — synthesize a row for each from its own stored

@@ -1050,6 +1050,89 @@ describe('handleListSubscriptionIssues', () => {
   });
 });
 
+describe('handleListSubscriptionIssues upstream concurrency', () => {
+  beforeEach(() => {
+    process.env.GITHUB_TOKEN = 'ghp_test';
+    stubSettings();
+  });
+
+  afterEach(() => {
+    delete process.env.GITHUB_TOKEN;
+  });
+
+  function trackGithubRepo(gitlabProjectId: string, githubRepo: string) {
+    addTrackedProject({
+      gitlabProjectId,
+      provider: 'github',
+      githubRepo,
+      githubLabel: 'loop',
+      path: mkdtempSync(path.join(tmpdir(), 'reports-handler-test-gh-')),
+      baseBranch: 'master',
+      include: ['**/*.ts'],
+    });
+  }
+
+  it('has the GitLab and GitHub requests in flight at the same time', async () => {
+    trackGithubRepo('555', 'owner/repo');
+
+    // Each upstream only answers once both have been called. Sequential
+    // fetching would call GitLab first and wait on a request that never starts.
+    const started = new Set<string>();
+    let releaseAll!: () => void;
+    const bothStarted = new Promise<void>((resolve) => { releaseAll = resolve; });
+
+    globalThis.fetch = (async (url: string) => {
+      const source = url.startsWith('https://api.github.com/') ? 'github' : 'gitlab';
+
+      started.add(source);
+      if (started.size === 2) releaseAll();
+      await bothStarted;
+
+      if (source === 'github') {
+        return Response.json([{ id: 9001, number: 12, title: 'Improve X', body: null, state: 'open', html_url: 'u' }]);
+      }
+
+      return Response.json([{ id: 1, iid: '6', project_id: 173, title: 'Real issue', state: 'opened', created_at: new Date().toISOString() }]);
+    }) as typeof fetch;
+
+    const { res, events } = makeRes();
+    await handleListSubscriptionIssues(makeReq({}), res);
+
+    expect(events()[0].type).toBe('message');
+    expect(started).toEqual(new Set(['gitlab', 'github']));
+    expect((events()[0].data as Array<{ iid: string }>).map((i) => i.iid)).toEqual(['6', '12']);
+  }, 5_000);
+
+  it('keeps rows in GitLab, then trackedProjects order, even when GitHub answers out of order', async () => {
+    trackGithubRepo('555', 'owner/first');
+    trackGithubRepo('556', 'owner/second');
+
+    globalThis.fetch = (async (url: string) => {
+      if (url.startsWith('https://api.github.com/')) {
+        // The first tracked repo answers last.
+        const slow = url.includes('owner/first');
+
+        await new Promise((resolve) => setTimeout(resolve, slow ? 30 : 0));
+
+        const number = slow ? 21 : 22;
+
+        return Response.json([{ id: number, number, title: `Issue ${number}`, body: null, state: 'open', html_url: 'u' }]);
+      }
+
+      return Response.json([{ id: 1, iid: '6', project_id: 173, title: 'Real issue', state: 'opened', created_at: new Date().toISOString() }]);
+    }) as typeof fetch;
+
+    const { res, events } = makeRes();
+    await handleListSubscriptionIssues(makeReq({}), res);
+
+    expect(events()[0].data).toEqual([
+      expect.objectContaining({ iid: '6', projectId: 173 }),
+      expect.objectContaining({ iid: '21', projectId: 555, projectName: 'owner/first', source: 'github' }),
+      expect.objectContaining({ iid: '22', projectId: 556, projectName: 'owner/second', source: 'github' }),
+    ]);
+  });
+});
+
 describe('handleRemoveSubscriptionIssue', () => {
   it('deletes the local state entry', async () => {
     setIssueState('173', '6', { step: 'init', branch: 'b' });
