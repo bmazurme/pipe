@@ -622,4 +622,47 @@ describe('ReportsReleaseService — signatures', () => {
     expect(warn.mock.calls.flat().join('')).not.toContain('not-a-key');
     warn.mockRestore();
   });
+
+  describe('getSigningStatus', () => {
+    it('names the keys by id and counts the unreadable ones — never a key', async () => {
+      const [a, b] = [keyPair(), keyPair()];
+      const service = new ReportsReleaseService(
+        await github(),
+        config(`${a.env} not-a-key ${b.env}`),
+      );
+      const status = service.getSigningStatus();
+      const { info } = await service.getRelease();
+
+      expect(status.enabled).toBe(true);
+      expect(status.invalid).toBe(1);
+      expect(status.keyIds).toHaveLength(2);
+      // the ids are the ones the release's signatures carry
+      expect(
+        info.signatures.map((signature) => signature.split(':')[0]),
+      ).toEqual(status.keyIds);
+      expect(JSON.stringify(status)).not.toContain(a.env);
+    });
+
+    it('says signing is off when nothing, or nothing readable, is configured', async () => {
+      const none = new ReportsReleaseService(await github(), config(undefined));
+      const broken = new ReportsReleaseService(await github(), config('junk'));
+
+      expect(none.getSigningStatus()).toEqual({
+        enabled: false,
+        keyIds: [],
+        invalid: 0,
+      });
+      expect(broken.getSigningStatus()).toEqual({
+        enabled: false,
+        keyIds: [],
+        invalid: 1,
+      });
+    });
+
+    it('works without any config service (as the other specs build the service)', async () => {
+      const service = new ReportsReleaseService(await github());
+
+      expect(service.getSigningStatus().enabled).toBe(false);
+    });
+  });
 });

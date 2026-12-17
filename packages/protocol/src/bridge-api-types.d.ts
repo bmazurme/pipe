@@ -3787,6 +3787,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports-release/signing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ReportsReleaseSigningController_signing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports-settings": {
         parameters: {
             query?: never;
@@ -5429,6 +5445,14 @@ export interface components {
             value: string;
         };
         UpdatePurgeEntryDto: Record<string, never>;
+        ReportsReleaseSigningStatusDto: {
+            /** @description Releases are signed: at least one readable key is configured (REPORTS_RELEASE_SIGNING_KEYS) */
+            enabled: boolean;
+            /** @description Ids of the keys that sign every release — compare them with the ones in reports/packages/server/src/updates/trusted-keys.ts */
+            keyIds: string[];
+            /** @description How many configured entries could not be read (the key itself is never shown) */
+            invalid: number;
+        };
         UpsertReportsSettingsBackupDto: {
             payload: string;
         };
@@ -11575,6 +11599,25 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    ReportsReleaseSigningController_signing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportsReleaseSigningStatusDto"];
+                };
             };
         };
     };

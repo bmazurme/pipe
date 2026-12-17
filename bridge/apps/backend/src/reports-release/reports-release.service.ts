@@ -33,6 +33,12 @@ const INCLUDED_SEGMENTS = ['reports/', 'packages/protocol/'];
 // What the owner's reports needs to know about the build on offer. The release id is a hash of the CONTENT that goes into
 // the zip (reports/ and packages/protocol/), not of a commit: a merge elsewhere in the repository (bridge, worker, docs)
 // leaves it unchanged, so "a new version is available" is only ever said when reports itself changed.
+export interface ReportsReleaseSigningStatus {
+  enabled: boolean;
+  keyIds: string[];
+  invalid: number;
+}
+
 export interface ReportsReleaseInfo {
   // The head of main this build was cut from.
   sha: string;
@@ -91,6 +97,7 @@ export class ReportsReleaseService {
   private checkIn: { releaseId: string; at: Date } | null = null;
 
   private signingKeys: SigningKey[] | null = null;
+  private invalidSigningKeys = 0;
 
   constructor(
     private readonly githubApi: GithubApiService,
@@ -112,8 +119,20 @@ export class ReportsReleaseService {
     }
 
     this.signingKeys = keys;
+    this.invalidSigningKeys = invalid.length;
 
     return keys;
+  }
+
+  // For the public «is signing on» answer: key ids (hashes of public keys) and counts only.
+  getSigningStatus(): ReportsReleaseSigningStatus {
+    const keys = this.getSigningKeys();
+
+    return {
+      enabled: keys.length > 0,
+      keyIds: keys.map((key) => key.keyId),
+      invalid: this.invalidSigningKeys,
+    };
   }
 
   recordCheckIn(checkIn: { releaseId: string; at: Date }): void {
