@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
 import { ThemeProvider } from '@gravity-ui/uikit';
+import { MemoryRouter } from 'react-router-dom';
 
 import { IssuesTab } from './IssuesTab';
 import { store } from '../../store';
@@ -42,7 +43,9 @@ async function openDialog() {
   render(
     <Provider store={store}>
       <ThemeProvider theme="light">
-        <IssuesTab configured />
+        <MemoryRouter>
+          <IssuesTab configured />
+        </MemoryRouter>
       </ThemeProvider>
     </Provider>,
   );
@@ -114,7 +117,9 @@ describe('NewIssueDialog', () => {
     render(
       <Provider store={store}>
         <ThemeProvider theme="light">
+          <MemoryRouter>
           <IssuesTab configured />
+        </MemoryRouter>
         </ThemeProvider>
       </Provider>,
     );

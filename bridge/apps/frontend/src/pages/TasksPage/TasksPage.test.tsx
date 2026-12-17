@@ -144,3 +144,32 @@ describe('TasksPage hand-off to Lab', () => {
     expect(seen).toMatchObject({ pathname: '/lab', search: '?tab=runs', state: { labTask: 'Write docs\n\nShort text' } });
   });
 });
+
+describe('TasksPage hand-off to Improve', () => {
+  it('navigates to Improve issues with the card title and text as state', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(BOARD)));
+    let seen: { pathname: string; search: string; state: unknown } | null = null;
+    const Probe = () => {
+      const location = useLocation();
+
+      seen = { pathname: location.pathname, search: location.search, state: location.state };
+
+      return null;
+    };
+
+    render(
+      <Provider store={store}>
+        <ThemeProvider theme="light">
+          <MemoryRouter>
+            <TasksPage />
+            <Probe />
+          </MemoryRouter>
+        </ThemeProvider>
+      </Provider>,
+    );
+    await screen.findByText('Write docs');
+    await userEvent.click(screen.getByRole('button', { name: 'В Improve' }));
+
+    expect(seen).toMatchObject({ pathname: '/improve', search: '?tab=issues', state: { improveIssue: { title: 'Write docs', body: 'Short text' } } });
+  });
+});

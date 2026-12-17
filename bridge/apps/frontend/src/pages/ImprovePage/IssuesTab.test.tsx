@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
 import { ThemeProvider } from '@gravity-ui/uikit';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 
 import { IssuesTab } from './IssuesTab';
 import { store } from '../../store';
@@ -24,11 +25,22 @@ let batchBody: unknown;
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-function renderTab() {
+let seenState: unknown;
+
+const LocationProbe = () => {
+  seenState = useLocation().state;
+
+  return null;
+};
+
+function renderTab(state?: unknown) {
   return render(
     <Provider store={store}>
       <ThemeProvider theme="light">
-        <IssuesTab configured />
+        <MemoryRouter initialEntries={[{ pathname: '/improve', search: '?tab=issues', state }]}>
+          <IssuesTab configured />
+          <LocationProbe />
+        </MemoryRouter>
       </ThemeProvider>
     </Provider>,
   );
@@ -152,5 +164,32 @@ describe('IssuesTab', () => {
     renderTab();
 
     expect(await screen.findByText(/GitHub недоступен — список задач от \d{2}:\d{2}/)).toBeInTheDocument();
+  });
+});
+
+describe('IssuesTab hand-off from the Tasks board', () => {
+  it('opens the new-task dialog prefilled and clears the router state', async () => {
+    renderTab({ improveIssue: { title: 'Write docs', body: 'Short text' } });
+
+    expect(await screen.findByLabelText('Заголовок')).toHaveValue('Write docs');
+    expect(screen.getByLabelText('Описание')).toHaveValue('Short text');
+    await waitFor(() => expect(seenState).toBeNull());
+  });
+
+  it('ignores malformed state', async () => {
+    renderTab({ improveIssue: { title: 5, body: 'x' } });
+
+    await screen.findByRole('button', { name: 'Новая задача' });
+    await waitFor(() => expect(seenState).toBeNull());
+    expect(screen.queryByLabelText('Заголовок')).not.toBeInTheDocument();
+  });
+
+  it('starts empty from its own button', async () => {
+    const user = userEvent.setup();
+
+    renderTab();
+    await user.click(await screen.findByRole('button', { name: 'Новая задача' }));
+
+    expect(await screen.findByLabelText('Заголовок')).toHaveValue('');
   });
 });

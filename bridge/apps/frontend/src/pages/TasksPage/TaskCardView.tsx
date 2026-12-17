@@ -83,6 +83,13 @@ export function TaskCardView({ card, dragging, onDragStart, onDragEnd, onDropBef
             >
               В Lab
             </Button>
+            <Button
+              size="xs"
+              view="flat"
+              onClick={() => navigate('/improve?tab=issues', { state: { improveIssue: { title: card.title, body: card.description ?? '' } } })}
+            >
+              В Improve
+            </Button>
             <Button size="xs" view="flat" onClick={() => onArchive(card.id)}>
               В архив
             </Button>

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowUpRightFromSquare, Rocket } from '@gravity-ui/icons';
 import { Alert, Button, Checkbox, Icon, Label, Select, Skeleton, Switch, Text } from '@gravity-ui/uikit';
 
@@ -27,6 +28,23 @@ export function IssuesTab({ configured }: { configured: boolean }) {
   const [launching, setLaunching] = useState<number[]>([]);
   const [newIssueOpen, setNewIssueOpen] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ title: string; body: string } | null>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const handoff = (location.state as { improveIssue?: unknown } | null)?.improveIssue;
+
+  // A card handed over from the Tasks board: open the dialog prefilled, then drop the state so a reload does not reopen it.
+  useEffect(() => {
+    if (handoff === undefined || !configured) return;
+    const value = handoff as { title?: unknown; body?: unknown } | null;
+
+    if (value && typeof value === 'object' && typeof value.title === 'string' && typeof value.body === 'string') {
+      setDraft({ title: value.title, body: value.body });
+      setNewIssueOpen(true);
+    }
+
+    navigate(location.pathname + location.search, { replace: true, state: null });
+  }, [handoff, configured, navigate, location.pathname, location.search]);
 
   const lock = (numbers: number[]) => setLaunching((prev) => [...prev, ...numbers]);
   const unlock = (numbers: number[]) => setLaunching((prev) => prev.filter((n) => !numbers.includes(n)));
@@ -105,7 +123,10 @@ export function IssuesTab({ configured }: { configured: boolean }) {
             Запустить {Math.min(5, startable.length)} старых
           </Button>
         )}
-        <Button view="outlined" size="m" onClick={() => setNewIssueOpen(true)}>
+        <Button view="outlined" size="m" onClick={() => {
+            setDraft(null);
+            setNewIssueOpen(true);
+          }}>
           Новая задача
         </Button>
         <Button view="outlined" size="m" loading={isFetching} onClick={() => void loadFresh({ all: showAll, fresh: true })}>
@@ -118,7 +139,7 @@ export function IssuesTab({ configured }: { configured: boolean }) {
         )}
       </div>
 
-      <NewIssueDialog open={newIssueOpen} onClose={() => setNewIssueOpen(false)} model={model} onModelChange={handleModel} contextId={contextId} onContextChange={setContextId} />
+      <NewIssueDialog open={newIssueOpen} initialTitle={draft?.title} initialBody={draft?.body} onClose={() => setNewIssueOpen(false)} model={model} onModelChange={handleModel} contextId={contextId} onContextChange={setContextId} />
 
       {startError && <Alert theme="danger" view="filled" message={startError} />}
       {isError && <Alert theme="danger" view="filled" message={getErrorMessage(error, 'Не удалось загрузить задачи')} />}
