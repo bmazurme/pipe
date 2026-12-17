@@ -1,4 +1,4 @@
-import type { MilestoneInputType } from '@reports/shared';
+import type { GitlabMilestoneType, MilestoneInputType } from '@reports/shared';
 
 // The year select: last year (to catch up), this one and five ahead.
 export function yearOptions(now = new Date()): { value: string; content: string }[] {
@@ -36,4 +36,27 @@ export function formatDate(value: string | null): string {
   const [year, month, day] = value.split('-');
 
   return year && month && day ? `${day}.${month}.${year}` : value;
+}
+
+export type MilestoneTab = 'open' | 'closed' | 'all';
+
+// GitLab's own names for the three views of a milestone list.
+export const MILESTONE_TABS: { value: MilestoneTab; label: string }[] = [
+  { value: 'open', label: 'Open' },
+  { value: 'closed', label: 'Closed' },
+  { value: 'all', label: 'All' },
+];
+
+export function filterMilestones(milestones: GitlabMilestoneType[], tab: MilestoneTab): GitlabMilestoneType[] {
+  if (tab === 'all') return milestones;
+
+  return milestones.filter((milestone) => (tab === 'closed') === (milestone.state === 'closed'));
+}
+
+export function countByTab(milestones: GitlabMilestoneType[]): Record<MilestoneTab, number> {
+  return {
+    open: filterMilestones(milestones, 'open').length,
+    closed: filterMilestones(milestones, 'closed').length,
+    all: milestones.length,
+  };
 }

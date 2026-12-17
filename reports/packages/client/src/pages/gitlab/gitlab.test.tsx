@@ -18,6 +18,8 @@ const milestone = {
   webUrl: '',
 };
 
+const closedMilestone = { ...milestone, id: 56, title: '2027-02', description: '', startDate: '2027-02-01', dueDate: '2027-02-28', state: 'closed' as const };
+
 const addYearUnwrap = vi.fn();
 const addYear = vi.fn((arg: { groupId: string; year: string }) => {
   void arg;
@@ -33,9 +35,10 @@ const createMilestone = vi.fn((arg: object) => {
   void arg;
   return { unwrap: createUnwrap };
 });
+let milestonesData = [milestone, closedMilestone];
 const milestonesQuery = vi.fn((groupId: string) => {
   void groupId;
-  return { data: [milestone], isFetching: false, refetch: vi.fn() };
+  return { data: milestonesData, isFetching: false, refetch: vi.fn() };
 });
 
 vi.mock('../../store/api', async (importOriginal) => ({
@@ -69,6 +72,7 @@ async function chooseGroup() {
 describe('GitLab page', () => {
   beforeEach(() => {
     localStorage.clear();
+    milestonesData = [milestone, closedMilestone];
     store.dispatch(setSettings({ ...initialStateSettings, gitlabUrl: 'https://gitlab.example.com/api/v4', privateToken: 'x' }));
     addYear.mockClear();
     addYearUnwrap.mockReset();
@@ -157,5 +161,56 @@ describe('GitLab page', () => {
     renderPage();
 
     expect(await screen.findByText('2027-03')).toBeInTheDocument();
+  });
+
+  describe('Open / Closed / All', () => {
+    it('opens on Open, with the number of milestones in each tab', async () => {
+      renderPage();
+
+      await chooseGroup();
+
+      expect(await screen.findByRole('tab', { name: 'Open (1)' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('tab', { name: 'Closed (1)' })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'All (2)' })).toBeInTheDocument();
+      expect(screen.getByText('2027-03')).toBeInTheDocument();
+      expect(screen.queryByText('2027-02')).not.toBeInTheDocument();
+    });
+
+    it('shows only the closed ones on Closed, and all of them on All', async () => {
+      renderPage();
+
+      await chooseGroup();
+      await userEvent.click(await screen.findByRole('tab', { name: 'Closed (1)' }));
+
+      expect(screen.getByText('2027-02')).toBeInTheDocument();
+      expect(screen.queryByText('2027-03')).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('tab', { name: 'All (2)' }));
+
+      expect(screen.getByText('2027-02')).toBeInTheDocument();
+      expect(screen.getByText('2027-03')).toBeInTheDocument();
+    });
+
+    it('says what is missing in the tab, and that the others have some', async () => {
+      milestonesData = [milestone];
+      renderPage();
+
+      await chooseGroup();
+      await userEvent.click(await screen.findByRole('tab', { name: 'Closed (0)' }));
+
+      expect(screen.getByText('Нет закрытых milestones')).toBeInTheDocument();
+      expect(screen.getByText('В другой вкладке они есть.')).toBeInTheDocument();
+    });
+
+    it('closing a milestone in the edit dialog sends state closed (the list is read again, so it moves to the Closed tab)', async () => {
+      renderPage();
+
+      await chooseGroup();
+      await userEvent.click(await screen.findByRole('button', { name: 'Изменить milestone 2027-03' }));
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Закрыт' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+      expect(updateMilestone).toHaveBeenCalledWith(expect.objectContaining({ milestoneId: 55, changes: expect.objectContaining({ state: 'closed' }) }));
+    });
   });
 });
