@@ -306,6 +306,56 @@ export interface ProposalsView {
   closed: ClosedFigures;
 }
 
+export type FailureCategory =
+  | 'infra'
+  | 'provider'
+  | 'limit'
+  | 'auth'
+  | 'github-rights'
+  | 'check'
+  | 'size'
+  | 'no-result'
+  | 'prepare'
+  | 'other';
+
+export interface FailureExample {
+  runId: number;
+  issueNumber: number | null;
+  model: string;
+  at: string;
+  error: string;
+}
+
+export interface FailureCategoryFigures {
+  category: FailureCategory;
+  label: string;
+  advice: string;
+  count: number;
+  /** Share of the failed runs of the period, 0–1. */
+  share: number;
+  lastWeek: number;
+  examples: FailureExample[];
+}
+
+export interface FailureModelFigures {
+  model: string;
+  runs: number;
+  failed: number;
+  failureRate: number;
+}
+
+/** Why runs fail: the failed runs of the period by cause. */
+export interface FailuresView {
+  days: number;
+  runs: number;
+  failed: number;
+  failureRate: number | null;
+  categories: FailureCategoryFigures[];
+  byModel: FailureModelFigures[];
+  /** Causes that keep coming back (said in a sentence each). */
+  repeating: string[];
+}
+
 export type CardVerdict = 'solid' | 'weak' | 'thin';
 
 /** A10: what one model closes at one size tier, from the pull requests that were started on it. */
@@ -392,6 +442,12 @@ const improveApiEndpoints = improveApi.injectEndpoints({
       query: (days) => `improve/quality/proposals?days=${days}`,
       providesTags: ['ImproveRuns'],
       transformErrorResponse: errorMessage('Не удалось загрузить предложения'),
+    }),
+    // Why runs fail: the failed runs of the period by cause, with examples, per-model failure rate and the causes that keep repeating.
+    getImproveFailures: builder.query<FailuresView, number>({
+      query: (days) => `improve/quality/failures?days=${days}`,
+      providesTags: ['ImproveRuns'],
+      transformErrorResponse: errorMessage('Не удалось загрузить причины сбоев'),
     }),
     // One click: why this pull request was closed without a merge (the next analysis is told), or the answer taken back.
     setImproveCloseReason: builder.mutation<ClosedPrView, { prNumber: number; reason: DeclineReason | null }>({
@@ -541,6 +597,7 @@ export const {
   useRejectImprovePlanMutation,
   useGetImproveQualityQuery,
   useGetImproveProposalsQuery,
+  useGetImproveFailuresQuery,
   useSetImproveCloseReasonMutation,
   useGetImproveModelCardsQuery,
   useSaveKnowledgeMutation,

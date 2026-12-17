@@ -42,7 +42,7 @@ describe('ImproveController', () => {
   };
   let controller: ImproveController;
   let contexts: { findOwned: jest.Mock };
-  let quality: { summary: jest.Mock; sync: jest.Mock };
+  let quality: { summary: jest.Mock; sync: jest.Mock; failures: jest.Mock };
   let escalation: { spend: jest.Mock };
 
   beforeEach(() => {
@@ -59,6 +59,7 @@ describe('ImproveController', () => {
     quality = {
       summary: jest.fn().mockResolvedValue({ days: 90 }),
       sync: jest.fn().mockResolvedValue({ checked: 1, remaining: 0 }),
+      failures: jest.fn().mockResolvedValue({ days: 90, failed: 0 }),
     };
     autoStart = {
       getSettings: jest.fn().mockResolvedValue(null),
@@ -99,6 +100,16 @@ describe('ImproveController', () => {
       await controller.qualityView(0, user);
 
       expect(quality.summary.mock.calls.map((call) => call[1])).toEqual([
+        90, 365, 1,
+      ]);
+    });
+
+    it('asks for the failure causes of the same clamped period', async () => {
+      await controller.failuresView(90, user);
+      await controller.failuresView(5000, user);
+      await controller.failuresView(0, user);
+
+      expect(quality.failures.mock.calls.map((call) => call[1])).toEqual([
         90, 365, 1,
       ]);
     });

@@ -545,3 +545,36 @@ describe('ImproveQualityService — A5 proposals and close reasons', () => {
     ).rejects.toThrow('Pull request not found');
   });
 });
+
+describe('ImproveQualityService — failures', () => {
+  it('reads the runs of the period and sorts the failed ones by cause', async () => {
+    const { service, runs } = make();
+
+    runs.find.mockResolvedValueOnce([
+      {
+        id: 1,
+        kind: 'issue',
+        issueNumber: 5,
+        model: 'sonnet',
+        status: 'failed',
+        error: 'Проверка перед PR не прошла',
+        createdAt: new Date(),
+      },
+      {
+        id: 2,
+        kind: 'issue',
+        issueNumber: 6,
+        model: 'sonnet',
+        status: 'pr_open',
+        error: null,
+        createdAt: new Date(),
+      },
+    ]);
+
+    const view = await service.failures(1, 30);
+
+    expect(view).toMatchObject({ days: 30, runs: 2, failed: 1 });
+    expect(view.categories[0].category).toBe('check');
+    expect(runs.find.mock.calls[0][0].where.userId).toBe(1);
+  });
+});
