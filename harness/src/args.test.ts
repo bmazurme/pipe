@@ -3,6 +3,37 @@ import assert from 'node:assert/strict';
 
 import { HELP_TEXT, parseArgs } from './args.js';
 
+describe('parseArgs --job-log', () => {
+  it('parses --job-log with an optional --lines count', () => {
+    const options = parseArgs(['--job-log', '402:6', '--lines', '20']);
+    assert.equal(options.jobLogKey, '402:6');
+    assert.equal(options.jobLogLines, 20);
+  });
+
+  it('leaves the line count unset when only --job-log is given', () => {
+    assert.equal(parseArgs(['--job-log', '402:6']).jobLogLines, undefined);
+  });
+
+  it('requires a task key', () => {
+    assert.throws(() => parseArgs(['--job-log']), /--job-log expects a task key/);
+  });
+
+  it('rejects --lines without --job-log', () => {
+    assert.throws(() => parseArgs(['--lines', '20']), /--lines only applies together with --job-log/);
+  });
+
+  it('rejects a line count that is not a positive whole number', () => {
+    assert.throws(() => parseArgs(['--job-log', '402:6', '--lines', '0']), /positive whole number/);
+    assert.throws(() => parseArgs(['--job-log', '402:6', '--lines', '2.5']), /positive whole number/);
+    assert.throws(() => parseArgs(['--job-log', '402:6', '--lines']), /--lines expects a number of lines/);
+  });
+
+  it('documents it in HELP_TEXT', () => {
+    assert.match(HELP_TEXT, /--job-log <projectId:iid>/);
+    assert.match(HELP_TEXT, /--lines <n>/);
+  });
+});
+
 describe('parseArgs', () => {
   it('maps each flag to its StatusPaths key', () => {
     const options = parseArgs([

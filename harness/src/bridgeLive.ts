@@ -78,6 +78,13 @@ interface JobWire {
   finishedAt: string | null;
 }
 
+// GET /api/v1/worker/jobs/:id — the list endpoint's fields plus the job's log.
+// With ?logsFrom=N, `logs` holds only the characters after the first N.
+interface JobDetailWire extends JobWire {
+  logs: string;
+  logsLength?: number;
+}
+
 // Never carries the token value — ClaudeCredentialResponseDto on the
 // bridge side doesn't either (IMPROVEMENTS_HARNESS.md 1.5).
 interface ClaudeCredentialWire {
@@ -147,6 +154,14 @@ class BridgeLiveClient {
 
   listClaudeCredentials(): Promise<ClaudeCredentialWire[]> {
     return this.getJson('/api/v1/worker/claude-credentials');
+  }
+
+  // logsFrom=0 asks for the whole stored log (bridge caps it at 4M characters),
+  // because a tail needs the lines at the end — ?logsFrom=N itself only skips
+  // the first N characters, it does not return the last N.
+  getJob(id: number, logsFrom?: number): Promise<JobDetailWire> {
+    const query = logsFrom === undefined ? '' : `?logsFrom=${logsFrom}`;
+    return this.getJson(`/api/v1/worker/jobs/${id}${query}`);
   }
 }
 
@@ -301,4 +316,95 @@ export async function retryWorkerJob(
     throw new Error('no bridge API key configured for sync-cli — run "sync-cli login-api-key <key>" once (see sync/README.md)');
   }
   return new BridgeLiveClient(config).retryJob(id);
+}
+
+export const DEFAULT_JOB_LOG_LINES = 80;
+export const MAX_JOB_LOG_LINES = 400;
+const TASK_KEY_PATTERN = /^\d+:\d+$/;
+
+export interface JobLog {
+  id: number;
+  model: string;
+  status: string;
+  errorMessage: string | null;
+  finishedAt: string | null;
+  // The log's full line count (as stored), and how many of them `tail` holds.
+  totalLines: number;
+  shownLines: number;
+  tail: string;
+}
+
+export type JobLogResult = { available: true; job: JobLog } | { available: false; reason: string };
+
+// Clamps to 1..MAX_JOB_LOG_LINES; anything missing or not a number gets the default.
+export function clampJobLogLines(lines: number | undefined): number {
+  if (lines === undefined || !Number.isFinite(lines)) return DEFAULT_JOB_LOG_LINES;
+  return Math.min(MAX_JOB_LOG_LINES, Math.max(1, Math.floor(lines)));
+}
+
+// The last `lines` lines of a log. A trailing newline ends the last line rather than starting an empty one.
+export function tailLines(logs: string, lines: number): { tail: string; totalLines: number; shownLines: number } {
+  const body = logs.endsWith('\n') ? logs.slice(0, -1) : logs;
+  const all = logs === '' ? [] : body.split('\n');
+  const shown = all.slice(-lines);
+  return { tail: shown.join('\n'), totalLines: all.length, shownLines: shown.length };
+}
+
+// The task's latest worker job (the same one --rerun and the list view use),
+// with the last lines of its log. Never throws — a missing key, no job, no
+// API key or an unreachable bridge comes back as { available: false, reason }.
+export async function fetchJobLog(
+  key: string,
+  options: { lines?: number; paths?: BridgeLiveConfigPaths } = {},
+): Promise<JobLogResult> {
+  const paths = options.paths ?? DEFAULT_BRIDGE_LIVE_CONFIG_PATHS;
+  if (!TASK_KEY_PATTERN.test(key)) {
+    return { available: false, reason: `Invalid task key "${key}" — expected "projectId:iid"` };
+  }
+
+  const live = await fetchLiveStatus(paths);
+  if (!live.available) return { available: false, reason: live.reason };
+
+  const latest = live.data.tasks.get(key)?.job;
+  if (!latest) return { available: false, reason: `no worker job for ${key}` };
+
+  const config = loadBridgeLiveConfig(paths);
+  if (!config) return { available: false, reason: 'no bridge API key configured for sync-cli' };
+
+  const lines = clampJobLogLines(options.lines);
+  try {
+    // Only the log comes from the detail call; status/model/error/finish time are the
+    // same fields fetchLiveStatus already read for this job.
+    const detail = await new BridgeLiveClient(config).getJob(latest.id, 0);
+    const { tail, totalLines, shownLines } = tailLines(detail.logs ?? '', lines);
+    return {
+      available: true,
+      job: {
+        id: latest.id,
+        model: latest.model,
+        status: latest.status,
+        errorMessage: latest.errorMessage,
+        finishedAt: latest.finishedAt,
+        totalLines,
+        shownLines,
+        tail,
+      },
+    };
+  } catch (error) {
+    return { available: false, reason: `bridge job lookup failed: ${(error as Error).message}` };
+  }
+}
+
+// Plain text for pipe-status --job-log and pipe-mcp's job_log tool.
+export function formatJobLog(key: string, job: JobLog): string {
+  const header = `Worker job #${job.id} for ${key} — ${job.model}, ${job.status}${job.finishedAt ? `, finished ${job.finishedAt}` : ', not finished'}`;
+  const lines = [header];
+  if (job.errorMessage) lines.push(`Error: ${job.errorMessage}`);
+  if (job.totalLines === 0) {
+    lines.push('Log: (empty)');
+  } else {
+    lines.push(`Log: last ${job.shownLines} of ${job.totalLines} line${job.totalLines === 1 ? '' : 's'}`);
+    lines.push(job.tail);
+  }
+  return lines.join('\n');
 }

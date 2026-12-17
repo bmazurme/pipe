@@ -4,6 +4,7 @@ import { runAction } from './actions.js';
 import { type CliOptions, DEFAULT_RECENT_HOURS, HELP_TEXT, parseArgs } from './args.js';
 import { buildBrief, formatBrief, summarizeBrief } from './brief.js';
 import { DEFAULT_PATHS, type StatusPaths } from './collect.js';
+import { fetchJobLog, formatJobLog } from './bridgeLive.js';
 import { exitCodeFor } from './deriveStatus.js';
 import { recordTransitions, readTaskEvents } from './events.js';
 import { formatNextRecommendation, pickNextTask } from './next.js';
@@ -152,6 +153,18 @@ export async function main(): Promise<void> {
     // runAction itself.
     if (result.output) console.log(result.output);
     process.exitCode = result.code;
+    return;
+  }
+
+  // Read-only: no confirmation, no --yes, nothing written anywhere.
+  if (options.jobLogKey) {
+    const result = await fetchJobLog(options.jobLogKey, { lines: options.jobLogLines });
+    if (result.available) {
+      console.log(formatJobLog(options.jobLogKey, result.job));
+    } else {
+      console.error(result.reason);
+      process.exitCode = 1;
+    }
     return;
   }
 

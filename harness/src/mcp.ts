@@ -8,6 +8,7 @@ import { z } from 'zod';
 
 import { buildBrief, DEFAULT_RECENT_HOURS, formatBrief } from './brief.js';
 import { DEFAULT_ACTION_DEPS, runAction, type ActionDeps, type ActionKind, type ActionResult } from './actions.js';
+import { type BridgeLiveConfigPaths, fetchJobLog, formatJobLog } from './bridgeLive.js';
 import type { StatusPaths } from './collect.js';
 import { readTaskEvents, type EventsPaths } from './events.js';
 import { formatNextRecommendation, pickNextTask } from './next.js';
@@ -149,6 +150,8 @@ export interface PipeMcpServerOptions {
   logTimeDeps?: LogTimeDeps;
   // Injectable so tests can stub the live bridge data pull_ready depends on.
   buildReport?: typeof buildReportData;
+  // Where job_log reads sync-cli's bridge credentials from — default, or a fixture in tests.
+  bridgePaths?: BridgeLiveConfigPaths;
 }
 
 export function createPipeMcpServer(options: PipeMcpServerOptions = {}): McpServer {
@@ -223,6 +226,30 @@ export function createPipeMcpServer(options: PipeMcpServerOptions = {}): McpServ
 
       const lines = [`Timeline for ${key}:`, ...events.map((event) => `  ${event.ts}  ${event.source.padEnd(22)}  ${event.from} → ${event.to}`)];
       return textResult(lines.join('\n'));
+    },
+  );
+
+  // Read-only, like task_log — the job's own log (what pipe-status --job-log
+  // prints), so the caller can judge rerun_job / a pushed fix / a recall
+  // without opening bridge's Worker page. Always checks bridge.
+  server.registerTool(
+    'job_log',
+    {
+      description:
+        "The latest worker job for this task from bridge: status, error and the last lines of its log (what pipe-status --job-log prints). " +
+        'Read-only; always checks bridge.',
+      inputSchema: {
+        key: z.string().regex(/^\d+:\d+$/, 'Expected "projectId:iid" with numeric parts').describe('Task key, "projectId:iid" (e.g. "402:6")'),
+        lines: z.number().optional().describe('How many log lines to show from the end (default 80, max 400)'),
+      },
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+    },
+    async ({ key, lines }) => {
+      const result = await fetchJobLog(key, { lines, paths: options.bridgePaths });
+      if (!result.available) return textResult(result.reason, true);
+      // Cap the log tail itself, not the whole text: a tail cut from the front would drop the header (job id, status, error).
+      const job = { ...result.job, tail: capOutputTail(result.job.tail) };
+      return textResult(formatJobLog(key, job));
     },
   );
 

@@ -355,6 +355,17 @@ re-validated beyond what they already enforce themselves:
   succeeded) from its stored parcel via bridge's `POST /api/v1/worker/jobs/:id/retry`; always
   checks bridge, refuses when there is no job or it is still queued/running, and passes
   bridge's 409 text (e.g. the parcel was already consumed) through. Prints the new job id.
+
+### Reading a worker job's log
+
+`--job-log <projectId:iid>` answers "why did it fail?" without opening bridge's Worker
+page: it prints the task's latest worker job (the same one `--rerun` would re-run) with its
+model, status, finish time and error, then the last lines of its log. `--lines <n>` sets how
+many lines (default 80, max 400). It is read-only — no confirmation, nothing written — and
+always checks bridge with sync-cli's API key. Bridge's `?logsFrom=N` skips the first N
+characters rather than returning the end, so harness fetches the whole stored log (bridge caps
+it at 4 million characters) and keeps its tail. A task with no job, a key that isn't
+`projectId:iid`, or a missing key or unreachable bridge exits 1 with the reason on stderr.
 - `--publish <projectId:iid>` — calls reports' own
   `POST /api/subscription/issues/:projectId/:iid/publish` directly (no CLI
   entry point exists for this one — HTTP is the only way in, and that route
@@ -523,6 +534,9 @@ claude mcp add pipe-mcp -- node /absolute/path/to/pipe/harness/dist/mcp.js
 - **`recall`** — `{ key, yes, dryRun? }`, same as `--recall`: deletes only a parcel nobody
   has taken yet. `destructiveHint: true`; `yes` is required.
 - **`rerun_job`** — `{ key, yes, dryRun? }`, same as `--rerun`.
+- **`job_log`** — `{ key, lines? }`, same output as `pipe-status --job-log <key>`: the latest
+  worker job's status, error and last log lines (default 80, max 400). `readOnlyHint: true`;
+  always checks bridge.
 - **`pull`**/**`retry`**/**`publish`** — the same three actions as
   `--pull`/`--retry`/`--publish` (see "Running actions" above for what each
   one actually does and why no new bridge/reports endpoint was needed for
