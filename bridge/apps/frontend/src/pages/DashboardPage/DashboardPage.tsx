@@ -32,6 +32,7 @@ import { BoardMetricsCard } from './BoardMetricsCard';
 import { ChannelsCard } from './ChannelsCard';
 import { AlertsCard } from './AlertsCard';
 import { DriftCard } from './DriftCard';
+import { PoolsCard } from './PoolsCard';
 import { CloudCard } from './CloudCard';
 import { NasCard } from './NasCard';
 import { RestoreDrillRow } from './RestoreDrillRow';
@@ -352,6 +353,8 @@ export function DashboardPage() {
       <BoardMetricsCard />
 
       <DriftCard />
+
+      <PoolsCard />
 
       <AlertsCard />
 
