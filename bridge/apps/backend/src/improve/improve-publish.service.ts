@@ -158,17 +158,6 @@ export class ImprovePublishService {
           // The second go could not be started: the work is not thrown away, the pull request is opened and CI tells the rest.
           gateNote =
             'Проверка перед PR не прошла, а повторный запуск worker не удалось начать';
-        } else if (decision.action === 'fail') {
-          await this.finish(run, ImproveRunStatus.Failed, {
-            error: `${decision.reason}. Результат сохранён: «Повторить публикацию» откроет PR как есть`,
-            // The model's own work did not pass the check twice: a stronger one may (A9).
-            failureCause: 'task',
-          });
-          await this.notifier.send(
-            `🔴 Задача #${run.issueNumber}: ${decision.reason}. PR не открыт; результат сохранён — «Повторить публикацию» откроет его как есть`,
-          );
-
-          return;
         }
       }
 

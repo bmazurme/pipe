@@ -96,17 +96,11 @@ describe('gateDecision', () => {
     expect(gateDecision(verification(), 0)).toEqual({ action: 'retry' });
   });
 
-  it('gives up after that one go, saying why', () => {
-    const decision = gateDecision(
-      verification({ summary: 'a check failed' }),
-      1,
-    );
-
-    expect(decision.action).toBe('fail');
-    expect((decision as { reason: string }).reason).toContain(
-      'после исправления',
-    );
-    expect((decision as { reason: string }).reason).toContain('a check failed');
+  it('opens the pull request after that one go even when the check is still red: the task is not lost to a check', () => {
+    expect(
+      gateDecision(verification({ summary: 'a check failed' }), 1),
+    ).toEqual({ action: 'open' });
+    expect(gateDecision(verification(), 5)).toEqual({ action: 'open' });
   });
 
   it('opens a failed one anyway when the owner says so, however many goes it had', () => {
