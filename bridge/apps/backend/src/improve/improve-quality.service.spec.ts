@@ -69,7 +69,7 @@ function make(
     github as never,
   );
 
-  return { service, upserts, github, outcomes, runs };
+  return { service, upserts, github, outcomes, runs, jobs };
 }
 
 describe('ImproveQualityService.sync — A9 escalation', () => {
@@ -576,5 +576,85 @@ describe('ImproveQualityService — failures', () => {
     expect(view).toMatchObject({ days: 30, runs: 2, failed: 1 });
     expect(view.categories[0].category).toBe('check');
     expect(runs.find.mock.calls[0][0].where.userId).toBe(1);
+  });
+});
+
+describe('ImproveQualityService — cost', () => {
+  it('takes the cost of each run from its worker job and sums them up', async () => {
+    const { service, runs, jobs } = make();
+
+    runs.find.mockResolvedValueOnce([
+      {
+        id: 1,
+        kind: 'issue',
+        issueNumber: 5,
+        model: 'sonnet',
+        status: 'pr_open',
+        error: null,
+        jobId: 11,
+        createdAt: new Date(),
+      },
+      {
+        id: 2,
+        kind: 'issue',
+        issueNumber: 6,
+        model: 'sonnet',
+        status: 'failed',
+        error: 'usage limit reached',
+        jobId: 12,
+        createdAt: new Date(),
+      },
+      {
+        id: 3,
+        kind: 'issue',
+        issueNumber: 7,
+        model: 'qwen',
+        status: 'pr_open',
+        error: null,
+        jobId: null,
+        createdAt: new Date(),
+      },
+    ]);
+    jobs.find.mockResolvedValueOnce([
+      { id: 11, usage: { costUsd: 0.5 } },
+      { id: 12, usage: { costUsd: 0.25 } },
+    ]);
+
+    const view = await service.cost(1, 30);
+
+    expect(view).toMatchObject({
+      days: 30,
+      runs: 3,
+      priced: 2,
+      totalUsd: 0.75,
+      wastedUsd: 0.25,
+    });
+    expect(view.wastedByCause[0].category).toBe('limit');
+    expect(runs.find.mock.calls[0][0].where.userId).toBe(1);
+    expect(jobs.find.mock.calls[0][0].where.id._value).toEqual([11, 12]);
+  });
+
+  it('does not ask for jobs when no run has one', async () => {
+    const { service, runs, jobs } = make();
+
+    runs.find.mockResolvedValueOnce([
+      {
+        id: 1,
+        kind: 'issue',
+        issueNumber: 5,
+        model: 'qwen',
+        status: 'pr_open',
+        error: null,
+        jobId: null,
+        createdAt: new Date(),
+      },
+    ]);
+
+    await expect(service.cost(1, 30)).resolves.toMatchObject({
+      runs: 1,
+      priced: 0,
+      totalUsd: 0,
+    });
+    expect(jobs.find).not.toHaveBeenCalled();
   });
 });

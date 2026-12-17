@@ -43,7 +43,12 @@ describe('ImproveController', () => {
   };
   let controller: ImproveController;
   let contexts: { findOwned: jest.Mock };
-  let quality: { summary: jest.Mock; sync: jest.Mock; failures: jest.Mock };
+  let quality: {
+    summary: jest.Mock;
+    sync: jest.Mock;
+    failures: jest.Mock;
+    cost: jest.Mock;
+  };
   let escalation: { spend: jest.Mock };
 
   beforeEach(() => {
@@ -61,6 +66,7 @@ describe('ImproveController', () => {
       summary: jest.fn().mockResolvedValue({ days: 90 }),
       sync: jest.fn().mockResolvedValue({ checked: 1, remaining: 0 }),
       failures: jest.fn().mockResolvedValue({ days: 90, failed: 0 }),
+      cost: jest.fn().mockResolvedValue({ days: 30, totalUsd: 0 }),
     };
     autoStart = {
       getSettings: jest.fn().mockResolvedValue(null),
@@ -115,6 +121,16 @@ describe('ImproveController', () => {
 
       expect(quality.failures.mock.calls.map((call) => call[1])).toEqual([
         90, 365, 1,
+      ]);
+    });
+
+    it('asks for what the runs cost over a clamped period, 30 days by default in the page', async () => {
+      await controller.costView(30, user);
+      await controller.costView(5000, user);
+      await controller.costView(0, user);
+
+      expect(quality.cost.mock.calls.map((call) => call[1])).toEqual([
+        30, 365, 1,
       ]);
     });
 
