@@ -41,6 +41,9 @@ import type {
   YearMilestonesResultType,
   UpdateForceResultType,
   UndertimeType,
+  TimesheetDraftType,
+  TimesheetApplyEntryType,
+  TimesheetApplyResultType,
 } from '@reports/shared';
 
 import baseQuery from '../../base-query';
@@ -64,7 +67,7 @@ const unwrap = <T>(fallbackMessage: string) => (response: StreamEvent): T => {
 const reportsApi = createApi({
   reducerPath: 'reportsApi',
   baseQuery: baseQueryWithRetry,
-  tagTypes: ['Counts', 'Reports', 'Settings', 'ProjectDict', 'SubscriptionIssues', 'SubscriptionConfig', 'GitlabMilestones', 'UpdateProgress'],
+  tagTypes: ['Counts', 'Reports', 'Settings', 'ProjectDict', 'SubscriptionIssues', 'SubscriptionConfig', 'GitlabMilestones', 'UpdateProgress', 'Timesheet'],
   endpoints: (builder) => ({
     getCounts: builder.query<DateType, string>({
       query: (year) => `counts/${year}`,
@@ -405,6 +408,19 @@ const reportsApi = createApi({
     getUndertime: builder.query<UndertimeType, { year: string; month: string }>({
       query: ({ year, month }) => `timesheet/undertime?year=${year}&month=${month}`,
       transformResponse: unwrap<UndertimeType>('Не удалось получить списанное время из GitLab'),
+      providesTags: ['Timesheet'],
+    }),
+    // A suggestion for one day made from GitLab's events; nothing is written by asking for it, and it is never kept: a day's events move.
+    getTimesheetDraft: builder.query<TimesheetDraftType, { date: string }>({
+      query: ({ date }) => `timesheet/draft?date=${date}`,
+      transformResponse: unwrap<TimesheetDraftType>('Не удалось собрать черновик списания'),
+      keepUnusedDataFor: 0,
+    }),
+    // The only call that writes to GitLab: what the person confirmed, entry by entry. The undertime card is read again afterwards.
+    applyTimesheetDraft: builder.mutation<TimesheetApplyResultType, { date: string; entries: TimesheetApplyEntryType[] }>({
+      query: (body) => ({ url: 'timesheet/draft/apply', method: 'POST', body }),
+      transformResponse: unwrap<TimesheetApplyResultType>('Не удалось списать время'),
+      invalidatesTags: ['Timesheet'],
     }),
     getGitlabGroups: builder.query<GitlabGroupType[], void>({
       query: () => 'gitlab/groups',
@@ -437,6 +453,8 @@ const reportsApi = createApi({
 
 export const {
   useGetUndertimeQuery,
+  useGetTimesheetDraftQuery,
+  useApplyTimesheetDraftMutation,
   useRollbackUpdateMutation,
   useForceStopUpdateMutation,
   useGetGitlabGroupsQuery,

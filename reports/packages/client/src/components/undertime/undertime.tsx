@@ -1,8 +1,11 @@
+import { useState } from 'react';
 import { Alert, Button, Text } from '@gravity-ui/uikit';
 import type { UndertimeDayType, UndertimeType } from '@reports/shared';
 
 import { useGetUndertimeQuery } from '../../store/api';
 import { describeError } from '../../utils/describe-error';
+
+import DraftDialog from './draft-dialog';
 
 import style from './undertime.module.css';
 
@@ -19,6 +22,7 @@ const missedDaysOf = (view: UndertimeType): UndertimeDayType[] => view.days.filt
 // entry was logged for (GitLab's timelogs), not from the issues' estimates the report above is built from.
 function Undertime({ year, month }: { year: string; month: string }) {
   const { data, error, isFetching, refetch } = useGetUndertimeQuery({ year, month });
+  const [draftDate, setDraftDate] = useState<string | null>(null);
 
   if (error) {
     // The report works without this: a failure is said once, quietly, with the way to try again.
@@ -63,7 +67,12 @@ function Undertime({ year, month }: { year: string; month: string }) {
           <ul className={style.list} aria-label="Дни с недосписанным временем">
             {missed.map((day) => (
               <li key={day.date} className={style.item}>
-                {dayLabel(day.date)}: {formatHours(day.logged)} из {formatHours(day.expected)}
+                <span>
+                  {dayLabel(day.date)}: {formatHours(day.logged)} из {formatHours(day.expected)}
+                </span>
+                <Button size="xs" view="flat" aria-label={`Черновик списания: ${dayLabel(day.date)}`} onClick={() => setDraftDate(day.date)}>
+                  Черновик
+                </Button>
               </li>
             ))}
           </ul>
@@ -74,6 +83,8 @@ function Undertime({ year, month }: { year: string; month: string }) {
           )}
         </>
       )}
+
+      {draftDate && <DraftDialog date={draftDate} onClose={() => setDraftDate(null)} />}
     </section>
   );
 }
