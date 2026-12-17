@@ -92,6 +92,19 @@ describe('Settings page', () => {
       gitlabUrl: 'https://gitlab.example.com/api/v4',
     });
   });
+
+  it('has the undertime reminder on by default and saves the owner\'s choice to turn it off', async () => {
+    renderSettings();
+
+    const toggle = screen.getByLabelText('Напоминать о недосписанном времени');
+
+    expect(toggle).toBeChecked();
+
+    await userEvent.click(toggle);
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    expect(setSettingsRequest.mock.calls.at(-1)?.[0]).toMatchObject({ undertimeReminder: false });
+  });
 });
 
 describe('Settings: connection checks', () => {

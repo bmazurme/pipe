@@ -32,3 +32,5 @@ coverage/
 # anonymization dictionary and per-task progress — never commit.
 /packages/server/src/subscription/subscription-config.json
 /packages/server/src/subscription/subscription-state.json
+# The day the undertime reminder was last settled on — per machine.
+/packages/server/src/timesheet/undertime-reminder-state.json

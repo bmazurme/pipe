@@ -47,6 +47,9 @@ export type SettingsType = {
   // asks of bridge: time endpoints, parcel storage, autopilot, updates. Older
   // settings files kept a second `bridgeStorageApiKey`; getSettings folds it in.
   bridgeApiKey: string;
+  // A desktop notification after 18:00 on a working day when time is missing from the month's norm (timesheet/undertime-reminder.ts).
+  // Absent = on, as long as GitLab is configured here.
+  undertimeReminder?: boolean;
 };
 
 // Settings → «Проверить соединение»: one probe per integration. `skip` = nothing to check
