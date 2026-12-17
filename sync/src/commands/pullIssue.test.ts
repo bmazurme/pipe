@@ -1,7 +1,7 @@
-import { describe, it, before, after, beforeEach } from 'node:test';
+import { describe, it, before, after, beforeEach, mock } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -445,5 +445,256 @@ describe('pullIssueCommand --checkout', () => {
     assert.equal(git(['rev-parse', '--abbrev-ref', 'HEAD']), 'main');
     assert.equal(existsSync(path.join(projectPath, 'a.ts')), false);
     assert.deepEqual(deletes, []);
+  });
+});
+
+describe('pullIssueCommand --dry-run', () => {
+  const NAME = 'pull-issue-dry-run-test-project';
+  const apiUrl = 'https://bridge.example.com';
+  const originalFetch = globalThis.fetch;
+  const backedUp = [CONFIG_PATH, CREDENTIALS_PATH].map((p) => ({
+    path: p,
+    content: existsSync(p) ? readFileSync(p, 'utf-8') : null,
+  }));
+  const manifest = {
+    issueId: '1',
+    issueIid: '42',
+    issueTitle: 'Fix bug',
+    issueDescription: 'Details',
+    projectId: 173,
+    branch: 'user-20260914-42',
+    createdAt: '2026-09-14T10:00:00.000Z',
+  };
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff]);
+
+  let projectPath: string;
+  let requests: string[];
+  let deletes: string[];
+
+  function serve(buffer: Buffer): void {
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      requests.push(`${init?.method ?? 'GET'} ${u}`);
+      if (u.startsWith(`${apiUrl}/api/v1/storage?`)) {
+        return new Response(
+          JSON.stringify([{ id: 9, originalName: 'issue-42.zip', createdAt: '2026-09-14T10:00:00Z' }]),
+          { status: 200 },
+        );
+      }
+      if (/\/storage\/9\/peek$/.test(u)) return new Response(new Uint8Array(buffer), { status: 200 });
+      if (/\/storage\/9$/.test(u) && init?.method === 'DELETE') {
+        deletes.push(u);
+        return new Response(null, { status: 204 });
+      }
+      throw new Error(`unexpected request ${u}`);
+    }) as typeof fetch;
+  }
+
+  // Everything under dir, as base64 keyed by relative path — a byte-for-byte snapshot.
+  function snapshot(dir: string): Record<string, string> {
+    const out: Record<string, string> = {};
+    const walk = (current: string): void => {
+      for (const entry of readdirSync(current, { withFileTypes: true })) {
+        const full = path.join(current, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else out[path.relative(dir, full)] = readFileSync(full).toString('base64');
+      }
+    };
+    walk(dir);
+    return out;
+  }
+
+  async function capture(fn: () => Promise<void>): Promise<string[]> {
+    const lines: string[] = [];
+    const push = (...a: unknown[]): void => void lines.push(a.join(' '));
+    const logSpy = mock.method(console, 'log', push);
+    const warnSpy = mock.method(console, 'warn', push);
+    try {
+      await fn();
+    } finally {
+      logSpy.mock.restore();
+      warnSpy.mock.restore();
+    }
+    return lines;
+  }
+
+  before(() => {
+    saveApiKey('brk_test-key');
+  });
+
+  after(() => {
+    for (const { path: p, content } of backedUp) {
+      if (content === null) rmSync(p, { force: true });
+      else writeFileSync(p, content);
+    }
+    globalThis.fetch = originalFetch;
+  });
+
+  beforeEach(() => {
+    requests = [];
+    deletes = [];
+    const root = mkdtempSync(path.join(tmpdir(), 'sync-cli-pull-issue-dry-run-test-'));
+    projectPath = path.join(root, 'project');
+    mkdirSync(path.join(projectPath, 'src'), { recursive: true });
+    // Not a git repo: a dry run must not need a clean tree, and a non-git dir counts as clean anyway.
+    writeFileSync(path.join(projectPath, 'src/a.ts'), 'export const a = 1;');
+    writeFileSync(path.join(projectPath, 'src/b.ts'), 'export const b = "old";');
+    saveConfig({ bridge: { apiUrl }, projects: [{ name: NAME, path: projectPath }] });
+  });
+
+  const threeFileParcel = (): Buffer =>
+    buildIssueArchive(
+      [
+        { relPath: 'src/a.ts', content: 'export const a = 1;' },
+        { relPath: 'src/b.ts', content: 'export const b = 2;' },
+        { relPath: 'src/c.ts', content: 'export const c = 3;' },
+      ],
+      manifest,
+      [{ relPath: 'issue-images/shot.png', base64: pngBytes.toString('base64') }],
+    );
+
+  it('lists each file as new, changed or unchanged, with the title, branch and asset count', async () => {
+    serve(threeFileParcel());
+
+    const lines = await capture(() => pullIssueCommand(NAME, '173', '42', { dryRun: true }));
+
+    assert.ok(lines.includes('  unchanged src/a.ts'), lines.join('\n'));
+    assert.ok(lines.includes('  changed   src/b.ts'), lines.join('\n'));
+    assert.ok(lines.includes('  new       src/c.ts'), lines.join('\n'));
+    assert.ok(lines.includes('  new       ISSUE.md'), lines.join('\n'));
+    assert.ok(lines.includes('Issue #42: Fix bug'), lines.join('\n'));
+    assert.ok(lines.includes('Branch: user-20260914-42'), lines.join('\n'));
+    assert.ok(lines.includes('Assets: 1'), lines.join('\n'));
+    assert.ok(lines.includes('Would add 2, change 1 and leave 1 unchanged in ' + projectPath + '.'), lines.join('\n'));
+  });
+
+  it('leaves the project directory byte-for-byte unchanged', async () => {
+    serve(threeFileParcel());
+    const before = snapshot(projectPath);
+
+    await capture(() => pullIssueCommand(NAME, '173', '42', { dryRun: true }));
+
+    assert.deepEqual(snapshot(projectPath), before);
+    assert.equal(existsSync(path.join(projectPath, ISSUE_FILE_NAME)), false);
+  });
+
+  it('never deletes the parcel from bridge', async () => {
+    serve(threeFileParcel());
+
+    await capture(() => pullIssueCommand(NAME, '173', '42', { dryRun: true }));
+
+    assert.deepEqual(deletes, []);
+    assert.equal(requests.some((r) => r.startsWith('DELETE ')), false);
+  });
+
+  it('reports a legacy-manifest parcel without an ISSUE.md row or a title', async () => {
+    const { buffer } = buildArchive(SYNC_MANIFEST_ENTRY, [{ relPath: 'src/a.ts', content: 'x' }], { createdAt: 'now' });
+    serve(buffer);
+
+    const lines = await capture(() => pullIssueCommand(NAME, '173', '42', { dryRun: true }));
+
+    assert.ok(lines.includes('  changed   src/a.ts'), lines.join('\n'));
+    assert.ok(lines.includes('Legacy manifest: no issue title or branch is available for it.'), lines.join('\n'));
+    assert.equal(lines.some((line) => line.includes('ISSUE.md')), false);
+    assert.deepEqual(deletes, []);
+  });
+
+  for (const flags of [{ comment: 'x' }, { checkout: true }, { watch: '30' }]) {
+    const flag = Object.keys(flags)[0];
+    it(`fails before any download when combined with --${flag}`, async () => {
+      serve(threeFileParcel());
+
+      await assert.rejects(pullIssueCommand(NAME, '173', '42', { dryRun: true, ...flags }), /--dry-run cannot be combined/);
+
+      assert.deepEqual(requests, []);
+      assert.deepEqual(deletes, []);
+    });
+  }
+});
+
+// Covers what the --dry-run suite above does not: the newest-first pick among several parcels, and --watch polling until a parcel
+// shows up (its default sleep, pullOnce and onFound). Same fixed-path backup dance as the suites above.
+describe('pullIssueCommand newest parcel and --watch', () => {
+  const NAME = 'pull-issue-watch-test-project';
+  const apiUrl = 'https://bridge.example.com';
+  const originalFetch = globalThis.fetch;
+  const backedUp = [CONFIG_PATH, CREDENTIALS_PATH].map((p) => ({
+    path: p,
+    content: existsSync(p) ? readFileSync(p, 'utf-8') : null,
+  }));
+  const manifest = {
+    issueId: '1',
+    issueIid: '42',
+    issueTitle: 'Fix bug',
+    issueDescription: 'Details',
+    projectId: 173,
+    branch: 'user-20260914-42',
+    createdAt: '2026-09-14T10:00:00.000Z',
+  };
+
+  let projectPath: string;
+  let requests: string[];
+  let listing: () => unknown[];
+
+  function serve(buffer: Buffer): void {
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      const method = init?.method ?? 'GET';
+      requests.push(`${method} ${u}`);
+      if (u.startsWith(`${apiUrl}/api/v1/storage?`)) {
+        return new Response(JSON.stringify(listing()), { status: 200 });
+      }
+      if (/\/storage\/\d+\/peek$/.test(u)) return new Response(new Uint8Array(buffer), { status: 200 });
+      if (/\/storage\/\d+$/.test(u) && method === 'DELETE') return new Response(null, { status: 204 });
+      throw new Error(`unexpected request ${u}`);
+    }) as typeof fetch;
+  }
+
+  before(() => {
+    saveApiKey('brk_test-key');
+  });
+
+  after(() => {
+    for (const { path: p, content } of backedUp) {
+      if (content === null) rmSync(p, { force: true });
+      else writeFileSync(p, content);
+    }
+    globalThis.fetch = originalFetch;
+  });
+
+  beforeEach(() => {
+    requests = [];
+    listing = () => [];
+    const root = mkdtempSync(path.join(tmpdir(), 'sync-cli-pull-issue-watch-test-'));
+    projectPath = path.join(root, 'project');
+    mkdirSync(projectPath);
+    saveConfig({ bridge: { apiUrl }, projects: [{ name: NAME, path: projectPath }] });
+  });
+
+  it('pulls the newest of several parcels for the issue, not the oldest', async () => {
+    listing = () => [
+      { id: 9, originalName: 'issue-42-old.zip', createdAt: '2026-09-14T10:00:00Z' },
+      { id: 10, originalName: 'issue-42-new.zip', createdAt: '2026-09-15T10:00:00Z' },
+      { id: 11, originalName: 'issue-42-mid.zip', createdAt: '2026-09-14T12:00:00Z' },
+    ];
+    serve(buildIssueArchive([{ relPath: 'src/a.ts', content: 'export const a = 1;' }], manifest, []));
+
+    await pullIssueCommand(NAME, '173', '42', { dryRun: true });
+
+    const peeks = requests.filter((r) => r.includes('/peek'));
+    assert.deepEqual(peeks, [`GET ${apiUrl}/api/v1/storage/10/peek`]);
+  });
+
+  it('keeps polling until a parcel appears, then pulls it and deletes it from bridge', async () => {
+    const parcel = { id: 9, originalName: 'issue-42.zip', createdAt: '2026-09-14T10:00:00Z' };
+    let polls = 0;
+    listing = () => (++polls < 3 ? [] : [parcel]);
+    serve(buildIssueArchive([{ relPath: 'src/a.ts', content: 'export const a = 1;' }], manifest, []));
+
+    await pullIssueCommand(NAME, '173', '42', { watch: '0.01' });
+
+    assert.equal(polls, 3);
+    assert.ok(existsSync(path.join(projectPath, 'src/a.ts')));
+    assert.ok(requests.includes(`DELETE ${apiUrl}/api/v1/storage/9`));
   });
 });

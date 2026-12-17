@@ -109,6 +109,10 @@ program
       'compatible with reports\' Subscription module',
   )
   .option('-f, --force', 'pull even with a dirty git tree')
+  .option(
+    '--dry-run',
+    'list the files the result would add or change (new/changed/unchanged) without writing anything or deleting the parcel from bridge',
+  )
   .option('-w, --watch <seconds>', 'keep polling every <seconds> until the result appears, then notify and exit')
   .option('--checkout', "check out the task's own branch (from the parcel's manifest) before writing the result")
   .option(
