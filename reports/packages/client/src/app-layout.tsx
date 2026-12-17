@@ -17,6 +17,7 @@ const CalendarPage = lazy(() => import('./pages/calendar'));
 const Settings = lazy(() => import('./pages/settings'));
 const Subscription = lazy(() => import('./pages/subscription'));
 const Purge = lazy(() => import('./pages/purge'));
+const Gitlab = lazy(() => import('./pages/gitlab'));
 
 function AppLayout() {
   const dispatch = useAppDispatch();
@@ -116,6 +117,14 @@ function AppLayout() {
         element={(
           <Suspense fallback={<PageSkeleton />}>
             <Subscription />
+          </Suspense>
+        )}
+      />
+      <Route
+        path="/gitlab"
+        element={(
+          <Suspense fallback={<PageSkeleton />}>
+            <Gitlab />
           </Suspense>
         )}
       />

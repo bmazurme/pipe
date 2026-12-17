@@ -53,4 +53,9 @@ export {
   useSetEncryptionSettingsMutation,
   useGenerateEncryptionKeyPairMutation,
   useApplyPurgeMutation,
+  useGetGitlabGroupsQuery,
+  useGetGitlabMilestonesQuery,
+  useCreateGitlabMilestoneMutation,
+  useUpdateGitlabMilestoneMutation,
+  useAddYearMilestonesMutation,
 } from './reports-api/index';

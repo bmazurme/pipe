@@ -34,6 +34,11 @@ import type {
   SubscriptionStateEntryType,
   TrackedProjectType,
   LeakScanModeType,
+  GitlabGroupType,
+  GitlabMilestoneType,
+  MilestoneInputType,
+  MilestoneUpdateType,
+  YearMilestonesResultType,
 } from '@reports/shared';
 
 import baseQuery from '../../base-query';
@@ -57,7 +62,7 @@ const unwrap = <T>(fallbackMessage: string) => (response: StreamEvent): T => {
 const reportsApi = createApi({
   reducerPath: 'reportsApi',
   baseQuery: baseQueryWithRetry,
-  tagTypes: ['Counts', 'Reports', 'Settings', 'ProjectDict', 'SubscriptionIssues', 'SubscriptionConfig'],
+  tagTypes: ['Counts', 'Reports', 'Settings', 'ProjectDict', 'SubscriptionIssues', 'SubscriptionConfig', 'GitlabMilestones'],
   endpoints: (builder) => ({
     getCounts: builder.query<DateType, string>({
       query: (year) => `counts/${year}`,
@@ -380,10 +385,42 @@ const reportsApi = createApi({
       query: (payload) => ({ url: 'subscription/purge/apply', method: 'POST', body: payload }),
       transformResponse: unwrap<PurgeApplyResultType>('Не удалось применить словарь'),
     }),
+    // The groups the token's user belongs to; re-read when the GitLab URL/token change (the 'Settings' tag).
+    getGitlabGroups: builder.query<GitlabGroupType[], void>({
+      query: () => 'gitlab/groups',
+      transformResponse: unwrap<GitlabGroupType[]>('Не удалось загрузить группы GitLab'),
+      providesTags: ['Settings'],
+    }),
+    getGitlabMilestones: builder.query<GitlabMilestoneType[], string>({
+      query: (groupId) => `gitlab/groups/${groupId}/milestones`,
+      transformResponse: unwrap<GitlabMilestoneType[]>('Не удалось загрузить milestones'),
+      providesTags: ['GitlabMilestones'],
+    }),
+    createGitlabMilestone: builder.mutation<GitlabMilestoneType, { groupId: string; milestone: MilestoneInputType }>({
+      query: ({ groupId, milestone }) => ({ url: `gitlab/groups/${groupId}/milestones`, method: 'POST', body: milestone }),
+      transformResponse: unwrap<GitlabMilestoneType>('Не удалось создать milestone'),
+      invalidatesTags: ['GitlabMilestones'],
+    }),
+    updateGitlabMilestone: builder.mutation<GitlabMilestoneType, { groupId: string; milestoneId: number; changes: MilestoneUpdateType }>({
+      query: ({ groupId, milestoneId, changes }) => ({ url: `gitlab/groups/${groupId}/milestones/${milestoneId}`, method: 'PUT', body: changes }),
+      transformResponse: unwrap<GitlabMilestoneType>('Не удалось сохранить milestone'),
+      invalidatesTags: ['GitlabMilestones'],
+    }),
+    addYearMilestones: builder.mutation<YearMilestonesResultType, { groupId: string; year: string }>({
+      query: ({ groupId, year }) => ({ url: `gitlab/groups/${groupId}/milestones/year`, method: 'POST', body: { year } }),
+      transformResponse: unwrap<YearMilestonesResultType>('Не удалось добавить milestones'),
+      // Even a partly failed run created some: the list is read again either way.
+      invalidatesTags: ['GitlabMilestones'],
+    }),
   }),
 });
 
 export const {
+  useGetGitlabGroupsQuery,
+  useGetGitlabMilestonesQuery,
+  useCreateGitlabMilestoneMutation,
+  useUpdateGitlabMilestoneMutation,
+  useAddYearMilestonesMutation,
   useGetCountsQuery,
   useGetReportsQuery,
   useAddOffDaysMutation,

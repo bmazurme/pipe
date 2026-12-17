@@ -402,3 +402,36 @@ export type StartAnalysisPayload = {
 
 export type AnalysisModulesType = { modules: string[] };
 
+
+// ---- GitLab group milestones (the «GitLab» page) ----
+
+export type GitlabGroupType = { id: number; name: string; fullPath: string };
+
+export type MilestoneStateType = 'active' | 'closed';
+
+export type GitlabMilestoneType = {
+  id: number;
+  title: string;
+  description: string;
+  // ISO dates (YYYY-MM-DD) as GitLab keeps them; null when the milestone has none.
+  startDate: string | null;
+  dueDate: string | null;
+  state: MilestoneStateType;
+  webUrl: string;
+};
+
+export type MilestoneInputType = {
+  title: string;
+  description?: string;
+  startDate?: string | null;
+  dueDate?: string | null;
+};
+
+export type MilestoneUpdateType = Partial<MilestoneInputType> & { state?: MilestoneStateType };
+
+export type YearMilestonesResultType = {
+  created: string[];
+  // Already in the group (same title): left untouched.
+  skipped: string[];
+  failed: { title: string; reason: string }[];
+};

@@ -1,0 +1,104 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 100%;
+  max-width: 1040px;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sectionHead {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--g-color-line-generic);
+  border-radius: var(--app-card-radius);
+  background-color: var(--g-color-base-background);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--g-color-text-primary);
+}
+
+/* The two controls of «year + add» sit on one line and wrap on a narrow screen. */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.grow {
+  flex: 1 1 280px;
+}
+
+.year {
+  flex: 0 0 140px;
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.titleCell {
+  font-weight: 600;
+}
+
+.dialogBody {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: min(420px, 80vw);
+}
+
+.dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.failedList {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+/* A native date field (Gravity's TextInput has no date type), dressed like the other inputs. */
+.dateInput {
+  box-sizing: border-box;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--g-color-line-generic);
+  border-radius: 8px;
+  background-color: var(--g-color-base-background);
+  color: var(--g-color-text-primary);
+  font: inherit;
+  color-scheme: inherit;
+}
+
+.dateInput:focus-visible {
+  outline: 2px solid var(--g-color-line-brand);
+  outline-offset: 1px;
+}
