@@ -8,4 +8,9 @@
 //
 // This is a .ts file on purpose: an update keeps every .json under src/ as the owner's data, but replaces code, so a release signed with the
 // old key can bring the NEW key's list — that is how a key is rotated (add the new one beside the old, release, and only then drop the old).
-export const TRUSTED_RELEASE_KEYS: readonly string[] = [];
+export const TRUSTED_RELEASE_KEYS: readonly string[] = [
+  // 7caf9990 — active: bridge signs with it
+  'MCowBQYDK2VwAyEAFuvQdjit3XpTFHlIM48xGEmTLAginCtURNSROo24gyw=',
+  // 895ad03f — spare: its private half is kept off bridge; put it in REPORTS_RELEASE_SIGNING_KEYS to rotate
+  'MCowBQYDK2VwAyEAWymVSizBG2f5a5R0O2O86nvenLKYXHlHzgpmz7hL00c=',
+];
