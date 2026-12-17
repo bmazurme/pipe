@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import {
-  Button, TextInput, Text, Icon, Dialog, DialogHeader, DialogBody, DialogFooter, useToaster,
+  Button, TextInput, Text, Icon, Switch, Dialog, DialogHeader, DialogBody, DialogFooter, useToaster,
   TabProvider, TabList, Tab, TabPanel,
 } from '@gravity-ui/uikit';
 import { ArrowsRotateRight, CodeFork, Eye, EyeSlash, Gear, Plus, TrashBin } from '@gravity-ui/icons';
@@ -256,6 +256,14 @@ function Settings() {
                       onRun={() => void checks.run('gitlab')}
                       disabledReason={!(form.gitlabUrl ?? '').trim() || !form.privateToken ? 'Укажите URL и токен' : gitlabUrlProblem}
                     />
+                    <Switch
+                      checked={form.undertimeReminder !== false}
+                      onUpdate={(checked) => setForm((prev) => ({ ...prev, undertimeReminder: checked }))}
+                      content="Напоминать о недосписанном времени"
+                    />
+                    <Text variant="caption-2" color="secondary">
+                      После 18:00 в рабочий день, если за сегодня или прошлые дни месяца списано меньше нормы, reports покажет уведомление (раз в день, пока он запущен).
+                    </Text>
                   </div>
                 </section>
 

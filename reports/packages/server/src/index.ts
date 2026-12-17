@@ -53,6 +53,7 @@ import {
 } from './milestones/handler';
 import { handleUndertime } from './timesheet/handler';
 import { startAutopilot } from './subscription/autopilot';
+import { startUndertimeReminder } from './timesheet/undertime-reminder';
 import { handleApplyUpdate, handleForceStopUpdate, handleRollbackUpdate, handleUpdateProgress, handleUpdateStatus } from './updates/handler';
 import { corsOrigin, localOnly } from './security/local-only';
 import { setupProxy } from '@pipe/protocol/proxy';
@@ -186,6 +187,7 @@ function startServer(port: number, attemptsLeft: number) {
     // loses it must not run its own autopilot first (two of them pull the
     // same result twice — one commit each — before the loser exits).
     startAutopilot();
+    startUndertimeReminder();
   });
 
   server.on('error', (err: NodeJS.ErrnoException) => {

@@ -10,6 +10,7 @@ export interface SettingsState {
   company: string;
   bridgeApiUrl: string;
   bridgeApiKey: string;
+  undertimeReminder?: boolean;
 }
 
 const STORAGE_KEY = 'settings';
