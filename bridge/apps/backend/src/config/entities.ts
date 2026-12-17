@@ -69,6 +69,7 @@ import { ClaudeCredential } from '../worker/entities/claude-credential.entity';
 import { CodexCredential } from '../worker/entities/codex-credential.entity';
 import { Job } from '../worker/entities/job.entity';
 import { LimitAlertState } from '../worker/entities/limit-alert-state.entity';
+import { ReminderMarker } from '../reports-release/entities/reminder-marker.entity';
 import { RouterSettingsRow } from '../router/entities/router-settings.entity';
 import { ProviderCredential } from '../worker/entities/provider-credential.entity';
 import { Worker } from '../worker/entities/worker.entity';
@@ -120,6 +121,7 @@ export const ENTITIES = [
   LinkAlert,
   WorkerHeartbeat,
   LimitAlertState,
+  ReminderMarker,
   Secret,
   TaskColumn,
   TaskCard,
