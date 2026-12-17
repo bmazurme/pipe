@@ -325,6 +325,13 @@ export class SaveSettingsDto {
   @Max(10000)
   escalationCapDayUsd?: number;
 
+  // The weekly budget of Improve runs (USD, the CLI's figure): a warning at 80 %, the automation on pause at 100 %. 0 switches it off; a missing field keeps what is stored.
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(100000)
+  weeklyBudgetUsd?: number;
+
   // The brake on automatic issue filing (improve-throttle.ts). A missing field keeps what is stored.
   @IsOptional()
   @IsInt()

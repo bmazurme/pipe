@@ -13065,6 +13065,11 @@
             "minimum": 0,
             "maximum": 10000
           },
+          "weeklyBudgetUsd": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100000
+          },
           "minValue": {
             "type": "number",
             "minimum": 1,

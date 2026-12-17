@@ -196,3 +196,40 @@ describe('ImproveAutoStartService while the automation is paused', () => {
     expect(settings.find).not.toHaveBeenCalled();
   });
 });
+
+describe('ImproveAutoStartService.saveWeeklyBudget', () => {
+  it('keeps what is stored when nothing is sent, and when the same budget is sent again', async () => {
+    const { service, settings } = setup();
+
+    settings.findOne.mockResolvedValue({ userId: 7, weeklyBudgetUsd: 40 });
+
+    await expect(service.saveWeeklyBudget(7, undefined)).resolves.toBe(40);
+    await expect(service.saveWeeklyBudget(7, 40)).resolves.toBe(40);
+    expect(settings.save).not.toHaveBeenCalled();
+  });
+
+  it('saves a new budget and forgets the warning about the old one, so the new line is warned about on its own', async () => {
+    const { service, settings } = setup();
+
+    settings.findOne.mockResolvedValue({ userId: 7, weeklyBudgetUsd: 40 });
+
+    await expect(service.saveWeeklyBudget(7, 80)).resolves.toBe(80);
+    expect(settings.save).toHaveBeenCalledWith({
+      userId: 7,
+      weeklyBudgetUsd: 80,
+      budgetWarnedAt: null,
+    });
+  });
+
+  it('switches the budget off with 0, and starts from 0 for an account that never saved settings', async () => {
+    const { service, settings } = setup();
+
+    await expect(service.saveWeeklyBudget(7, undefined)).resolves.toBe(0);
+
+    settings.findOne.mockResolvedValue({ userId: 7, weeklyBudgetUsd: 40 });
+    await expect(service.saveWeeklyBudget(7, 0)).resolves.toBe(0);
+    expect(settings.save).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 7, weeklyBudgetUsd: 0 }),
+    );
+  });
+});

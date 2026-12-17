@@ -92,6 +92,8 @@ beforeEach(() => {
           reviewModel: reviewModel,
           autoRepairCi: true,
           clarifyBeforeRun: 'off',
+          weeklyBudgetUsd: 0,
+          budgetSpentWeekUsd: 12.34,
           escalateOnFailure: false,
           escalationCapTaskUsd: 5,
           escalationCapDayUsd: 20,
@@ -396,6 +398,32 @@ describe('only on new commits', () => {
       await user.click(screen.getByRole('switch', { name: /Заводить задачу на GitHub/ }));
 
       await waitFor(() => expect(sent).toContainEqual({ method: 'PUT', path: 'improve/settings', body: { autoFileFailureIssues: true } }));
+    });
+  });
+
+  describe('the weekly budget', () => {
+    it('explains what it does, starts without a budget, and shows what the last 7 days cost', async () => {
+      renderTab();
+
+      expect(await screen.findByText('Недельный бюджет')).toBeInTheDocument();
+      expect(screen.getByText(/на 100 % автоматика встаёт на паузу сама/)).toBeInTheDocument();
+      expect(await screen.findByTestId('budget-spent')).toHaveTextContent('За последние 7 дней Improve потратил около $12.34 (бюджет не задан).');
+    });
+
+    it('saves the budget typed in dollars', async () => {
+      const user = userEvent.setup();
+
+      renderTab();
+      await screen.findByText('Недельный бюджет');
+
+      const field = document.querySelector('input[aria-label="Бюджет на 7 дней:"]') as HTMLInputElement;
+
+      await waitFor(() => expect(field).toBeEnabled());
+      await user.clear(field);
+      await user.type(field, '40');
+      await user.tab();
+
+      await waitFor(() => expect(sent).toContainEqual({ method: 'PUT', path: 'improve/settings', body: { weeklyBudgetUsd: 40 } }));
     });
   });
 

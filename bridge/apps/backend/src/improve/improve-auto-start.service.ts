@@ -83,6 +83,24 @@ export class ImproveAutoStartService {
     return enabled;
   }
 
+  // The weekly budget (USD; 0 = none); a missing value keeps what is stored. A changed budget forgets the old warning, so the new line is warned about on its own.
+  async saveWeeklyBudget(
+    userId: number,
+    usd: number | undefined,
+  ): Promise<number> {
+    const current = (await this.getSettings(userId))?.weeklyBudgetUsd ?? 0;
+
+    if (usd === undefined || usd === current) return current;
+
+    await this.settings.save({
+      userId,
+      weeklyBudgetUsd: usd,
+      budgetWarnedAt: null,
+    });
+
+    return usd;
+  }
+
   // The model that checks the result of the runs (worker/src/review.ts); null switches the check off.
   async saveReviewModel(
     userId: number,

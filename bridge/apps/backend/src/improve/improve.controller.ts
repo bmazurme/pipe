@@ -40,6 +40,7 @@ import { ContextService } from '../context/context.service';
 import { ReviewCardService } from '../loop/review-card.service';
 import { escalationFromSettings, type EscalationSettings } from './escalation';
 import { ImproveAutoStartService } from './improve-auto-start.service';
+import { ImproveBudgetService } from './improve-budget.service';
 import { ImproveEscalationService } from './improve-escalation.service';
 import { ImproveIssueFilingService } from './improve-issue-filing.service';
 import { ImproveKnowledgeService } from './improve-knowledge.service';
@@ -65,6 +66,7 @@ export class ImproveController {
     private readonly routerSettings: RouterSettingsService,
     private readonly knowledge: ImproveKnowledgeService,
     private readonly reviews: ReviewCardService,
+    private readonly budget: ImproveBudgetService,
   ) {}
 
   // A context named in a request must be one of the caller's own (404 otherwise, like a schedule's); no context = null.
@@ -443,6 +445,7 @@ export class ImproveController {
       planBeforeRun: settings?.planBeforeRun ?? false,
       autoFileFailureIssues: settings?.autoFileFailureIssues ?? false,
       reviewModel: settings?.reviewModel ?? null,
+      ...(await this.budgetView(user.id, settings?.weeklyBudgetUsd ?? 0)),
       ...(await this.escalationView(user.id, escalationFromSettings(settings))),
       ...(await this.autoStart.getFilingLimits(user.id)),
     };
@@ -475,6 +478,10 @@ export class ImproveController {
         user.id,
         dto.autoFileFailureIssues,
       );
+    const weeklyBudgetUsd = await this.autoStart.saveWeeklyBudget(
+      user.id,
+      dto.weeklyBudgetUsd,
+    );
     const escalation = await this.autoStart.saveEscalation(user.id, {
       enabled: dto.escalateOnFailure,
       capTaskUsd: dto.escalationCapTaskUsd,
@@ -494,8 +501,17 @@ export class ImproveController {
       planBeforeRun: saved.planBeforeRun,
       autoFileFailureIssues,
       reviewModel,
+      ...(await this.budgetView(user.id, weeklyBudgetUsd)),
       ...(await this.escalationView(user.id, escalation)),
       ...limits,
+    };
+  }
+
+  // The weekly budget and what the last 7 days of Improve jobs have cost against it (a floor: a job that reported no cost counts for nothing).
+  private async budgetView(userId: number, weeklyBudgetUsd: number) {
+    return {
+      weeklyBudgetUsd,
+      budgetSpentWeekUsd: await this.budget.weekSpend(userId),
     };
   }
 

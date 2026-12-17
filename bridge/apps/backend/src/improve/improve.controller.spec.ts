@@ -40,6 +40,7 @@ describe('ImproveController', () => {
     saveEscalation: jest.Mock;
     saveReviewModel: jest.Mock;
     saveAutoFileFailureIssues: jest.Mock;
+    saveWeeklyBudget: jest.Mock;
   };
   let controller: ImproveController;
   let contexts: { findOwned: jest.Mock };
@@ -87,6 +88,7 @@ describe('ImproveController', () => {
       saveAutoFileFailureIssues: jest.fn(
         async (_id: number, enabled?: boolean) => enabled ?? false,
       ),
+      saveWeeklyBudget: jest.fn(async (_id: number, usd?: number) => usd ?? 0),
     };
     // schedules live in their own service now (#287); none of the flows under test here touches them
     controller = new ImproveController(
@@ -100,6 +102,7 @@ describe('ImproveController', () => {
       {} as never,
       {} as never,
       {} as never,
+      { weekSpend: jest.fn().mockResolvedValue(12.5) } as never,
     );
   });
 
@@ -271,6 +274,8 @@ describe('ImproveController', () => {
         planBeforeRun: false,
         autoFileFailureIssues: false,
         reviewModel: null,
+        weeklyBudgetUsd: 0,
+        budgetSpentWeekUsd: 12.5,
         escalateOnFailure: false,
         escalationCapTaskUsd: 5,
         escalationCapDayUsd: 20,
@@ -300,6 +305,28 @@ describe('ImproveController', () => {
           escalationCapTaskUsd: 3,
           escalationCapDayUsd: 9,
         }),
+      );
+    });
+  });
+
+  describe('saveSettings: the weekly budget', () => {
+    it('saves the budget when it is sent, and reports it with what the last 7 days cost', async () => {
+      await expect(
+        controller.saveSettings({ weeklyBudgetUsd: 40 }, user),
+      ).resolves.toEqual(
+        expect.objectContaining({
+          weeklyBudgetUsd: 40,
+          budgetSpentWeekUsd: 12.5,
+        }),
+      );
+      expect(autoStart.saveWeeklyBudget).toHaveBeenCalledWith(7, 40);
+    });
+
+    it('shows the stored budget in the settings', async () => {
+      autoStart.getSettings.mockResolvedValue({ weeklyBudgetUsd: 25 });
+
+      await expect(controller.settings(user)).resolves.toEqual(
+        expect.objectContaining({ weeklyBudgetUsd: 25 }),
       );
     });
   });

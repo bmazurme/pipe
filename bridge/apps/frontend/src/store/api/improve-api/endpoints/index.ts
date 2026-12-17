@@ -37,6 +37,10 @@ export interface ImproveSettings {
   planBeforeRun: boolean;
   /** A cause of failures that repeated three times in a week gets a diagnosis issue on GitHub (no `loop` label — a person reads it). */
   autoFileFailureIssues: boolean;
+  /** The weekly budget of Improve runs (USD, the CLI's figure): a warning at 80 %, the automation on pause at 100 %. 0 = none. */
+  weeklyBudgetUsd: number;
+  /** What the Improve jobs of the last 7 days have cost so far (a floor: a job that reported no cost counts for nothing). */
+  budgetSpentWeekUsd: number;
   /** A9: when a run on a cheap model fails, or CI stays red after the automatic repairs, try once more on the model a step up. */
   escalateOnFailure: boolean;
   /** A9: no step up for a task that has already cost this much (USD, all its runs)… */
@@ -221,7 +225,7 @@ export interface SavedKnowledge {
 export interface LoopControlState {
   paused: boolean;
   reason: string | null;
-  /** 'telegram' | 'owner' | 'deploy' (a release that was rolled back). */
+  /** 'telegram' | 'owner' | 'deploy' (a release that was rolled back) | 'budget' (the weekly budget of Improve is used up). */
   pausedBy: string | null;
   pausedAt: string | null;
 }
