@@ -60,6 +60,11 @@ case "${APPS_MODE:-apps_off}" in
   apps_off|apps_on) ;;
   *) echo "APPS_MODE in $ENV_FILE is '$APPS_MODE': it must be apps_off or apps_on (Caddy would not start otherwise) — nothing deployed" >&2; exit 1 ;;
 esac
+# Same for HOME_LAB_MODE (the home-lab landing page): a name other than the two snippets would stop Caddy from starting.
+case "${HOME_LAB_MODE:-home_lab_off}" in
+  home_lab_off|home_lab_on) ;;
+  *) echo "HOME_LAB_MODE in $ENV_FILE is '$HOME_LAB_MODE': it must be home_lab_off or home_lab_on (Caddy would not start otherwise) — nothing deployed" >&2; exit 1 ;;
+esac
 
 RESOLVE=never
 if [ "${1:-}" = ghcr ]; then

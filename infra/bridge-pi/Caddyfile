@@ -49,6 +49,30 @@
 	}
 }
 
+# The home-lab landing page. Unlike the one above it is part of bridge's own release (apps/backend/src/promo/sites/home-lab): at start the backend puts it into
+# the same volume as sites/home-lab (a symlink to a versioned directory, atomically swapped), so Caddy serves plain files and the page does not depend on any
+# backend being up while it is served. Behind a switch for the reason the apps below are: the certificate is requested when the block loads, and until
+# DNS for the name points here that request fails and Caddy backs off. HOME_LAB_MODE: unset or `home_lab_off` = nothing, `home_lab_on` = the site.
+(home_lab_off) {
+}
+
+(home_lab_on) {
+	{$HOME_LAB_HOST:home-lab.ntlstl.dev} {
+		encode zstd gzip
+		header {
+			X-Content-Type-Options nosniff
+			Referrer-Policy strict-origin-when-cross-origin
+			X-Frame-Options DENY
+		}
+		root * /srv/landing/sites/home-lab
+		@assets path /img/*
+		header @assets Cache-Control "public, max-age=86400"
+		file_server
+	}
+}
+
+import {$HOME_LAB_MODE:home_lab_off}
+
 # The sites that moved from the cloud VM to this cluster (stack `apps`, infra/pi-apps): demo (galkina), place (the front of places) and core (the API of
 # places). They sit behind a switch, because a certificate is requested the moment a site block is loaded, and until its DNS name points here the
 # request fails and Caddy backs off — which would delay the first certificate after the cut-over (and spend Let's Encrypt's failed-validation allowance).
