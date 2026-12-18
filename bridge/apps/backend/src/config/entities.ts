@@ -12,6 +12,7 @@ import { KeyCopyCheck } from '../rotation/entities/key-copy-check.entity';
 import { RotationItem } from '../rotation/entities/rotation-item.entity';
 import { NasReport } from '../boards/entities/nas-report.entity';
 import { RestoreDrill } from '../boards/entities/restore-drill.entity';
+import { FailoverRehearsal } from '../boards/entities/failover-rehearsal.entity';
 import { UpsReport } from '../boards/entities/ups-report.entity';
 import { RouterReport } from '../boards/entities/router-report.entity';
 import { RouterReboot } from '../boards/entities/router-reboot.entity';
@@ -87,6 +88,7 @@ export const ENTITIES = [
   BoardAutoUpdateSettings,
   NasReport,
   RestoreDrill,
+  FailoverRehearsal,
   RotationItem,
   KeyCopyCheck,
   CloudReport,

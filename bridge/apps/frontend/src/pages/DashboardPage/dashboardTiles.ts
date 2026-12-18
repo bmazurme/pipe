@@ -36,6 +36,7 @@ export function tileOfAttention(id: string): string | null {
       return 'tile-nodes';
     case 'backup':
     case 'restore-drill':
+    case 'rehearsal':
       return 'tile-backups';
     case 'release':
       return 'tile-releases';

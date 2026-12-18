@@ -40,6 +40,7 @@ vi.mock('../../store/api', async (importOriginal) => {
     useGetDashboardRouterQuery: () => ({ isError: false, isLoading: false, data: [] }),
     useGetRotationQuery: () => ({ isError: false, isLoading: false, data: undefined }),
     useGetDashboardRestoreDrillQuery: () => ({ isError: false, isLoading: false, data: undefined }),
+    useGetDashboardRehearsalQuery: () => ({ isError: false, isLoading: false, data: undefined }),
     useGetDashboardDeploysQuery: () => ({ isError: false, isLoading: false, data: [] }),
   };
 });
