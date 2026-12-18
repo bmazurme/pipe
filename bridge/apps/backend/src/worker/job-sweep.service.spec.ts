@@ -39,7 +39,8 @@ describe('JobSweepService', () => {
 
   describe('sweepLostJobs', () => {
     it('sweeps jobs silent for hours, whichever worker held them', async () => {
-      repository.query.mockResolvedValue([[stale()], 1]);
+      // Only the first (backstop) pass finds a row; the silent-worker pass is separate.
+      repository.query.mockResolvedValueOnce([[stale()], 1]);
 
       await service.sweepLostJobs();
 
@@ -69,6 +70,52 @@ describe('JobSweepService', () => {
         'WHERE status IN ($5, $6)',
       );
       expect(appLogs.record).not.toHaveBeenCalled();
+    });
+
+    it('also fails jobs of managed workers silent for 10 minutes, atomically', async () => {
+      repository.query
+        .mockResolvedValueOnce([[], 0])
+        .mockResolvedValueOnce([[stale({ workerId: 3 } as Partial<Job>)], 1]);
+      const onJobsLost = jest.fn().mockResolvedValue(undefined);
+      service.onJobsLost = onJobsLost;
+
+      await service.sweepLostJobs();
+
+      expect(repository.query).toHaveBeenCalledTimes(2);
+      const [sql, params] = repository.query.mock.calls[1] as [
+        string,
+        unknown[],
+      ];
+      expect(sql).toContain(`"failureKind" = 'lost'`);
+      expect(sql).toContain('"workerId" IS NOT NULL');
+      expect(sql).toContain('FROM workers WHERE "lastSeenAt" IS NULL OR');
+      const jobCutoff = params[3] as Date;
+      const workerCutoff = params[6] as Date;
+      expect(Date.now() - jobCutoff.getTime()).toBeGreaterThanOrEqual(
+        10 * 60_000,
+      );
+      expect(Date.now() - workerCutoff.getTime()).toBeGreaterThanOrEqual(
+        10 * 60_000,
+      );
+      expect(onJobsLost).toHaveBeenCalledWith([
+        expect.objectContaining({ workerId: 3 }),
+      ]);
+    });
+
+    it('keeps the 3 h backstop free of the worker filter', async () => {
+      await service.sweepLostJobs();
+
+      expect(repository.query.mock.calls[0][0]).not.toContain('FROM workers');
+    });
+
+    it('runs the silent-worker pass even when the backstop fails', async () => {
+      repository.query
+        .mockRejectedValueOnce(new Error('db down'))
+        .mockResolvedValueOnce([[], 0]);
+
+      await service.sweepLostJobs();
+
+      expect(repository.query).toHaveBeenCalledTimes(2);
     });
 
     it('swallows a failing sweep instead of crashing the scheduler', async () => {

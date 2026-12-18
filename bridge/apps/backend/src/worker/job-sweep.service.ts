@@ -38,7 +38,14 @@ export class JobSweepService {
 
   // Marks held-but-dead jobs failed so they stop showing as "running" forever.
   async failLostJobs(
-    where: { userId?: number; workerName?: string; workerId?: number },
+    where: {
+      userId?: number;
+      workerName?: string;
+      workerId?: number;
+      // Managed workers only: also require the worker's own lastSeenAt to be older
+      // than this. A live run heartbeats every ~10 s and that touches the worker.
+      workerSilentBefore?: Date;
+    },
     silenceMs: number,
   ): Promise<number> {
     const params: unknown[] = [
@@ -64,6 +71,11 @@ export class JobSweepService {
     if (where.workerId !== undefined) {
       params.push(where.workerId);
       filters += ` AND "workerId" = $${params.length}`;
+    }
+
+    if (where.workerSilentBefore !== undefined) {
+      params.push(where.workerSilentBefore);
+      filters += ` AND "workerId" IS NOT NULL AND "workerId" IN (SELECT id FROM workers WHERE "lastSeenAt" IS NULL OR "lastSeenAt" < $${params.length})`;
     }
 
     // One conditional statement instead of find + save: the status/silence check and
@@ -101,6 +113,19 @@ export class JobSweepService {
     } catch (error) {
       this.logger.warn(
         `Lost-job sweep failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+
+    // A managed worker that has gone quiet holds no live run: fail its jobs now so
+    // they can be re-queued to another worker instead of waiting for the backstop.
+    try {
+      await this.failLostJobs(
+        { workerSilentBefore: new Date(Date.now() - ORPHAN_SILENCE_MS) },
+        ORPHAN_SILENCE_MS,
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Silent-worker sweep failed: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }
