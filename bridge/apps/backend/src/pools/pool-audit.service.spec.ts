@@ -71,6 +71,51 @@ const byId = (
 ) => view.pools.find((pool) => pool.id === id)!;
 
 describe('PoolAuditService.view', () => {
+  it('takes a key the provider refuses, or one with no money, out of its pool — but not one a worker merely could not reach', async () => {
+    const { service } = make({
+      providers: [
+        {
+          provider: 'gpt',
+          name: 'dead',
+          probeStatus: 'auth',
+          probeNote: '401',
+        },
+        {
+          provider: 'gpt',
+          name: 'broke',
+          probeStatus: 'quota',
+          probeNote: null,
+        },
+        { provider: 'gpt', name: 'fine', probeStatus: 'ok', probeNote: null },
+        {
+          provider: 'deepseek',
+          name: 'a',
+          probeStatus: 'unreachable',
+          probeNote: 'таймаут',
+        },
+        { provider: 'deepseek', name: 'b', probeStatus: null, probeNote: null },
+      ],
+    });
+    const view = await service.view(NOW);
+
+    expect(byId(view, 'keys-gpt')).toMatchObject({
+      status: 'single',
+      total: 3,
+      usable: 1,
+    });
+    expect(byId(view, 'keys-gpt').members.map((member) => member.note)).toEqual(
+      [
+        'провайдер не принимает ключ (401)',
+        'на ключе закончились деньги или лимит',
+        undefined,
+      ],
+    );
+    expect(byId(view, 'keys-deepseek')).toMatchObject({
+      status: 'ok',
+      usable: 2,
+    });
+  });
+
   it('counts the members that can take work, per pool', async () => {
     const { service } = make({
       claude: [token('personal'), token('team'), token('old', true)],

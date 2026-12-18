@@ -14,6 +14,7 @@ import { runLoop } from './loop.js';
 import { waitForSession } from './session.js';
 import { sleep } from './sleep.js';
 import { workerVersion } from './version.js';
+import { KeyProbe } from './keyProbe.js';
 import { LimitsProbe } from './limitsProbe.js';
 import { TunnelProbe } from './tunnelProbe.js';
 import { VpnTunnel } from './vpn/tunnel.js';
@@ -83,6 +84,8 @@ async function main(): Promise<void> {
       vpnRequired: !['0', 'off', 'false'].includes((process.env.WORKER_VPN_REQUIRED ?? '').trim().toLowerCase()),
       limitsProbe: new LimitsProbe({ apiUrl: baseConfig.bridgeApiUrl, workDir: baseConfig.workDir, log: logger }),
       // Requests through the tunnel, reported to bridge's «Каналы связи» tile (WORKER_E2E_PROBE=off to switch off).
+      // Is a stored provider key still alive (not revoked, not out of money)? One tiny request per key a day, through the same route a job would take (WORKER_KEY_PROBE=off to switch off).
+      keyProbe: (process.env.WORKER_KEY_PROBE ?? '').trim().toLowerCase() === 'off' ? undefined : new KeyProbe({ apiUrl: baseConfig.bridgeApiUrl, log: logger }),
       tunnelProbe: (process.env.WORKER_E2E_PROBE ?? '').trim().toLowerCase() === 'off' ? undefined : new TunnelProbe({ apiUrl: baseConfig.bridgeApiUrl, log: logger }),
     }),
   );

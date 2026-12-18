@@ -1,6 +1,7 @@
 import { WorkerBridgeClient, type RemoteJob } from './bridgeClient.js';
 import { ChatBridgeClient, type ClaimedChatTurn } from './chatBridgeClient.js';
 import type { WorkerConfig } from './config.js';
+import type { KeyProbeTarget } from './keyProbe.js';
 import { forgetRevokedKey } from './session.js';
 import type { LoopDeps } from './loop.js';
 import { applyRemoteConfig, fetchRemoteConfig, type RemoteWorkerConfig } from './remoteConfig.js';
@@ -25,6 +26,8 @@ export interface WiringInput {
   limitsProbe?: { consider: (remote: RemoteWorkerConfig, key: string) => void };
   /** Requests through the tunnel to Claude, Telegram and GitHub, reported to bridge; absent when this image does not probe. */
   tunnelProbe?: { consider: (remote: { proxyUrl?: string | null }, key: string) => void };
+  /** Tries the stored provider keys the settings hand over (daily, one tiny request each) and reports what the provider said. */
+  keyProbe?: { consider: (remote: { proxyUrl?: string | null; keyProbes?: KeyProbeTarget[] | null }, key: string) => void };
 }
 
 // Joins the loop to the real bridge: clients carry the session's key and the base URL, settings come from that same
@@ -60,6 +63,7 @@ export function buildLoopDeps(input: WiringInput): LoopDeps {
 
         input.limitsProbe?.consider({ ...effective, proxyUrl: runsThrough }, key);
         input.tunnelProbe?.consider({ proxyUrl: runsThrough }, key);
+        input.keyProbe?.consider({ proxyUrl: runsThrough, keyProbes: effective.keyProbes }, key);
       } catch {
         // a probe problem must never break the poll
       }

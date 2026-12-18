@@ -1,5 +1,6 @@
 import { BridgeHttpError, bearer, bridgeFetch } from './bridgeHttp.js';
 import type { WorkerConfig } from './config.js';
+import type { KeyProbeTarget } from './keyProbe.js';
 import { workerVersion } from './version.js';
 
 // What the owner set for this worker on the Worker page. Fetched before every poll, so a change applies within one
@@ -27,6 +28,8 @@ export interface RemoteWorkerConfig {
   limitsRefreshMin?: number;
   limitsRefreshRequestedAt?: string | null;
   limitProbe?: { claudeToken: string } | null;
+  // Stored provider API keys bridge wants tried now (about once a day each): one tiny request per key, the result reported back. Absent on an older bridge.
+  keyProbes?: KeyProbeTarget[] | null;
 }
 
 // bridge no longer accepts this worker's key: it was deleted (or re-enrolled) on the Worker page.

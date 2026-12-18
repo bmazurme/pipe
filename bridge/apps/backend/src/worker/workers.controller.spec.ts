@@ -21,6 +21,7 @@ describe('WorkersController config limitProbe', () => {
     limitsRefreshMin: 0,
     limitsRefreshRequestedAt: null,
     limitProbe: null,
+    keyProbes: [],
     capabilities: [],
     ...overrides,
   });
@@ -87,5 +88,27 @@ describe('WorkersController config limitProbe', () => {
       currentUser,
       '1.2.3',
     );
+  });
+
+  it('hands over the stored keys that are due for their liveness probe, for this worker', async () => {
+    const dueProbes = jest.fn().mockResolvedValue([{ id: 3, apiKey: 'sk-x' }]);
+    const controller = new WorkersController(
+      {
+        configForPrincipal: jest.fn().mockResolvedValue(baseConfig()),
+      } as never,
+      { resolve: jest.fn() } as never,
+      { dueProbes } as never,
+    );
+
+    const result = await controller.config(currentUser);
+
+    expect(dueProbes).toHaveBeenCalledWith(5, 7);
+    expect(result.keyProbes).toEqual([{ id: 3, apiKey: 'sk-x' }]);
+  });
+
+  it('answers with no probes at all when the keys service is not there', async () => {
+    const { controller } = setup(baseConfig());
+
+    expect((await controller.config(currentUser)).keyProbes).toEqual([]);
   });
 });
