@@ -87,6 +87,10 @@ export class VectorService implements OnModuleInit {
         lastSyncAt: null,
         lastSignalsAt: null,
         lastForecastAt: null,
+        sprintEnabled: true,
+        sprintWeekday: 1,
+        sprintHour: 9,
+        sprintItems: 4,
         timezone: DEFAULT_TIMEZONE,
       }),
     );
@@ -120,7 +124,7 @@ export class VectorService implements OnModuleInit {
         ? `Чат для подборок: ${settings.chatTitle ?? settings.chatId}.`
         : 'Чат для подборок: этот (отдельный не привязан).',
       ...extra,
-      'Профиль: /vector_profile · /vector_github · /vector_sync · /vector_llm · вопросы: /vector_ask · направления: /vector_directions · /vector_forecast.',
+      'Профиль: /vector_profile · /vector_github · /vector_sync · /vector_llm · вопросы: /vector_ask · направления: /vector_directions · /vector_forecast · спринт: /vector_sprint · /vector_sprint_plan.',
       'Остальное: /vector_chat · /vector_models · /vector_on · /vector_off',
     ].join('\n');
   }
