@@ -68,11 +68,30 @@ describe('the bundled home-lab landing', () => {
     for (const ref of refs) expect(have.has(ref)).toBe(true);
   });
 
-  it('carries nothing but the page and its images (no start script, no notes)', async () => {
+  it('has every font file that fonts.css loads', async () => {
     const { files } = await readBundle(dir);
+    const have = new Set(files.map((file) => file.path));
+    const css = readFileSync(join(dir, 'fonts', 'fonts.css'), 'utf8');
+    const urls = [...css.matchAll(/url\(["']?([^"')]+)["']?\)/g)].map(
+      (match) => match[1],
+    );
+
+    expect(urls.length).toBeGreaterThan(0);
+
+    for (const url of urls) expect(have.has(`fonts/${url}`)).toBe(true);
+  });
+
+  it('carries nothing but the page, its icons, images and fonts (no start script, no notes)', async () => {
+    const { files } = await readBundle(dir);
+    const icons = ['favicon.svg', 'favicon-32.png', 'apple-touch-icon.png'];
 
     expect(
-      files.map((file) => file.path).filter((path) => !path.startsWith('img/')),
-    ).toEqual(['index.html']);
+      files
+        .map((file) => file.path)
+        .filter(
+          (path) => !path.startsWith('img/') && !path.startsWith('fonts/'),
+        )
+        .sort(),
+    ).toEqual(['index.html', ...icons].sort());
   });
 });
