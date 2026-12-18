@@ -4,6 +4,21 @@
 
 export type DrillStatus = 'ok' | 'warn' | 'bad';
 
+/**
+ * The files a restored database points at (stored_files), looked for in the file backup (red's /srv/uploads-mirror): a restored database whose parcels and
+ * attachments are not in the copy is a half-restored system. `rows` = what the restored database lists; `found` = in the copy with the same size;
+ * `binned` = no longer in the copy's current files but kept in its deleted-files bin (a mailbox file taken after the dump: fine); `mismatched` = in the
+ * copy, a different size; `missing` = nowhere: lost. `sample` = a few names of the missing ones.
+ */
+export interface UploadsCheck {
+  rows: number;
+  found: number;
+  binned: number;
+  mismatched: number;
+  missing: number;
+  sample?: string[];
+}
+
 export interface DrillData {
   /** What was restored, when it is not the main database dump: `vm` / `white` (the other site's dump), `notes-db`, `places`… Absent = the main dump (`latest`). */
   source?: string | null;
@@ -19,6 +34,8 @@ export interface DrillData {
   // Exact row counts of the key tables.
   counts?: Record<string, number> | null;
   lastMigration?: string | null;
+  // Absent: not checked (no file copy reachable from where the drill ran, or this dump has no stored_files).
+  uploads?: UploadsCheck | null;
   error?: string | null;
 }
 
@@ -36,6 +53,8 @@ export interface DrillAssessment {
   backupAgeHours: number | null;
   restoreSeconds: number | null;
   nextDueAt: string | null;
+  // What the last good drill found when it looked for the database's files in the file backup; null = not checked.
+  uploads: UploadsCheck | null;
 }
 
 const DAY = 86_400_000;
@@ -96,6 +115,7 @@ export function assessDrills(
       backupAgeHours: null,
       restoreSeconds: null,
       nextDueAt: null,
+      uploads: null,
     };
   }
 
@@ -145,6 +165,24 @@ export function assessDrills(
     );
   }
 
+  const uploads = lastOk?.data.uploads ?? null;
+
+  if (uploads && uploads.missing > 0) {
+    const names = uploads.sample?.length
+      ? `, например ${uploads.sample.join(', ')}`
+      : '';
+
+    bad.push(
+      `Файлов, на которые ссылается восстановленная база, нет в копии файлов: ${uploads.missing} из ${uploads.rows}${names}`,
+    );
+  }
+
+  if (uploads && uploads.mismatched > 0) {
+    warn.push(
+      `Размер ${uploads.mismatched} файлов в копии не совпадает с базой (из ${uploads.rows})`,
+    );
+  }
+
   if (lastOk && previousOk) {
     const before = previousOk.data.counts ?? {};
     const after = lastOk.data.counts ?? {};
@@ -174,6 +212,7 @@ export function assessDrills(
     lastOkAt: lastOk ? lastOk.ranAt.toISOString() : null,
     backupAgeHours,
     restoreSeconds,
+    uploads,
     nextDueAt: lastOk
       ? new Date(lastOk.ranAt.getTime() + DRILL_DUE_DAYS * DAY).toISOString()
       : null,

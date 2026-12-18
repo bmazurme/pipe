@@ -4901,6 +4901,14 @@ export interface components {
             volume: components["schemas"]["NasVolumeDto"];
             disks: components["schemas"]["NasDiskDto"][];
         };
+        UploadsCheckDto: {
+            rows: number;
+            found: number;
+            binned: number;
+            mismatched: number;
+            missing: number;
+            sample?: string[];
+        };
         RestoreDrillReportDto: {
             source?: string | null;
             host: string;
@@ -4909,6 +4917,7 @@ export interface components {
             restoreSeconds?: number | null;
             tables?: number | null;
             rows?: number | null;
+            uploads?: components["schemas"]["UploadsCheckDto"] | null;
             counts?: {
                 [key: string]: number;
             } | null;

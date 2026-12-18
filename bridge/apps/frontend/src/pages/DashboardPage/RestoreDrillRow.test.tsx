@@ -57,6 +57,24 @@ describe('drillFacts', () => {
   });
 });
 
+describe('the files fact', () => {
+  const uploads = { rows: 120, found: 117, binned: 2, mismatched: 0, missing: 1 };
+
+  it('says how many of the database\'s files are in the file copy, counting the bin', () => {
+    expect(drillFacts({ ...GOOD, uploads })).toContain('файлы: 119 из 120 в копии (2 в корзине)');
+    expect(drillFacts({ ...GOOD, uploads: { ...uploads, binned: 0, found: 120, missing: 0 } })).toContain('файлы: 120 из 120 в копии');
+  });
+
+  it('is left out when the drill did not look for files', () => {
+    expect(drillFacts({ ...GOOD, uploads: null }).some((fact) => fact.startsWith('файлы'))).toBe(false);
+    expect(drillFacts(GOOD).some((fact) => fact.startsWith('файлы'))).toBe(false);
+  });
+
+  it('is shown for another source too', () => {
+    expect(sourceFacts({ source: 'vm', status: 'ok', reasons: [], lastAt: null, lastOkAt: null, backupAgeHours: null, restoreSeconds: null, nextDueAt: null, uploads })).toEqual(['файлы: 119 из 120 в копии (2 в корзине)']);
+  });
+});
+
 describe('sourceFacts', () => {
   it('lists what is known and nothing else', () => {
     expect(sourceFacts({ source: 'vm', status: 'ok', reasons: [], lastAt: null, lastOkAt: null, backupAgeHours: 3, restoreSeconds: 600, nextDueAt: null })).toEqual(['копия была старше базы на 3 ч', 'загрузилась за 10 мин']);

@@ -14,6 +14,12 @@
 #   SOURCE_HOST=192.168.50.12         ssh pi@HOST 'sudo tar -C $SOURCE_DIR -c .' (a workstation; the default, red)
 #   SOURCE_DIR=/srv/backups/latest    which `latest` on that host (default: the canonical one). The other site's dump is
 #                                     /srv/backups-vm/latest on red — drill it too, it is the one a move will have to restore.
+#   UPLOADS_DIR=/srv/uploads-mirror   after the restore, look for the files the restored database lists (stored_files: the parcels in transit and the chat
+#                                     attachments the dump does not hold) in the FILE copy on the same host (UPLOADS_HOST, default SOURCE_HOST): in
+#                                     UPLOADS_DIR/current, then in its deleted-files bin. A restored database whose files are not in the copy is a
+#                                     half-restored system. Default /srv/uploads-mirror for the canonical dump, nothing for another source (set it
+#                                     to check one); `UPLOADS_CHECK=off` switches it off. The check is skipped quietly when the copy is not there
+#                                     or cannot be listed — it never fails a drill that restored the database, the report just carries no `uploads`.
 #   DRILL_SOURCE=vm                   a label for what is restored when it is not the canonical dump (a–z, 0–9, . _ -; at most 32). It goes into
 #                                     the report, so bridge judges «last restored N days ago» per source, and into STATE_DIR (so the sources do
 #                                     not share a «last good drill» clock). Leave empty for the canonical one.
@@ -59,6 +65,15 @@ case "$DRILL_SOURCE" in
 esac
 case "$SOURCE_DIR" in /*) ;; *) echo "SOURCE_DIR must be an absolute path" >&2; exit 64;; esac
 case "$SOURCE_DIR" in *[!A-Za-z0-9_./-]*|*..*) echo "SOURCE_DIR: only plain path characters are allowed" >&2; exit 64;; esac
+# The file copy: set (even to empty) wins; unset means the canonical copy for the canonical dump and no check for another source.
+if [ -z "${UPLOADS_DIR+x}" ]; then
+  if [ -z "$DRILL_SOURCE" ]; then UPLOADS_DIR=/srv/uploads-mirror; else UPLOADS_DIR=""; fi
+fi
+UPLOADS_HOST="${UPLOADS_HOST:-$SOURCE_HOST}"
+if [ -n "$UPLOADS_DIR" ]; then
+  case "$UPLOADS_DIR" in /*) ;; *) echo "UPLOADS_DIR must be an absolute path" >&2; exit 64;; esac
+  case "$UPLOADS_DIR" in *[!A-Za-z0-9_./-]*|*..*) echo "UPLOADS_DIR: only plain path characters are allowed" >&2; exit 64;; esac
+fi
 SUFFIX=""; [ -z "$DRILL_SOURCE" ] || SUFFIX="-$DRILL_SOURCE"
 if [ "$(id -u)" = 0 ]; then STATE_DIR="${STATE_DIR:-/var/lib/pipe-restore-drill$SUFFIX}"; else STATE_DIR="${STATE_DIR:-$HOME/.local/state/pipe-restore-drill$SUFFIX}"; fi
 DRILL_HOST="${DRILL_HOST:-$(hostname -s 2>/dev/null | tr -c 'A-Za-z0-9._\n-' '-' | sed 's/^[^A-Za-z0-9]*//' | cut -c1-60)}"
@@ -222,11 +237,51 @@ migration="$(q "select name from migrations order by id desc limit 1" || true)"
 
 log "restored in ${restore_seconds}s: $tables tables with rows, $rows rows; key tables: {${counts}}; last migration: ${migration:-unknown}"
 
+# ---------------------------------------------------------------- the files the restored database points at
+# Prints the report fragment (`,"uploads":{…}`) or nothing. Never fails the drill: the database restored, and that is already proven.
+uploads_check() {
+  [ "${UPLOADS_CHECK:-on}" != off ] && [ -n "$UPLOADS_DIR" ] || return 0
+
+  q "select \"storedName\" || E'\\t' || size from stored_files" > "$TMP/db-files.tsv" || { log "files: this dump has no stored_files — not checked" >&2; return 0; }
+
+  # One listing: C = a file in the copy (path, size), D = one in the deleted-files bin (name, size). The marker line says the copy exists.
+  listing="cd $UPLOADS_DIR/current || exit 0; echo DIRS; find . -type f -printf 'C\\t%P\\t%s\\n'; cd $UPLOADS_DIR/deleted 2>/dev/null && find . -type f -printf 'D\\t%f\\t%s\\n'; true"
+  if [ -n "${BACKUP_DIR:-}" ]; then
+    sh -c "$listing" > "$TMP/up-files.tsv" 2>/dev/null || { log "files: cannot list $UPLOADS_DIR here — not checked" >&2; return 0; }
+  else
+    $SSH -n -o BatchMode=yes -o ConnectTimeout=20 "pi@$UPLOADS_HOST" "sudo sh -c \"$listing\"" > "$TMP/up-files.tsv" 2>/dev/null || { log "files: cannot list $UPLOADS_DIR on $UPLOADS_HOST — not checked" >&2; return 0; }
+  fi
+  [ "$(head -n 1 "$TMP/up-files.tsv" 2>/dev/null)" = DIRS ] || { log "files: no file copy in $UPLOADS_DIR on ${BACKUP_DIR:+this machine}${BACKUP_DIR:-$UPLOADS_HOST} — not checked" >&2; return 0; }
+
+  verdict="$(awk -F'\t' '
+    FILENAME == ARGV[1] { if ($1 == "C") cur[$2] = $3; else if ($1 == "D") bin[$2] = 1; next }
+    { rows++
+      if ($1 in cur) { if (cur[$1] == $2) found++; else mism++ }
+      else if ($1 in bin) binned++
+      else { missing++; if (n < 3 && $1 ~ /^[A-Za-z0-9._-]+$/ && length($1) <= 80) sample[n++] = $1 } }
+    END { printf "%d %d %d %d %d", rows + 0, found + 0, binned + 0, mism + 0, missing + 0; for (i = 0; i < n; i++) printf " %s", sample[i]; printf "\n" }
+  ' "$TMP/up-files.tsv" "$TMP/db-files.tsv")" || { log "files: could not compare the lists — not checked" >&2; return 0; }
+
+  # shellcheck disable=SC2086
+  set -- $verdict
+  log "files: the restored database lists $1; in the copy $2, in its bin $3, other size $4, missing $5" >&2
+  printf ',"uploads":{"rows":%s,"found":%s,"binned":%s,"mismatched":%s,"missing":%s' "$1" "$2" "$3" "$4" "$5"
+  if [ "$#" -gt 5 ]; then
+    shift 5
+    printf ',"sample":['
+    sep=""; for name in "$@"; do printf '%s"%s"' "$sep" "$name"; sep=","; done
+    printf ']'
+  fi
+  printf '}'
+}
+uploads_json="$(uploads_check)"
+
 {
   printf '{"host":"%s","ok":true,"backupCreatedAt":"%s","restoreSeconds":%s,"tables":%s,"rows":%s,"counts":{%s}' \
     "$(json_str "$DRILL_HOST")" "$(json_str "$CREATED")" "$restore_seconds" "$tables" "$rows" "$counts"
   [ -z "$DRILL_SOURCE" ] || printf ',"source":"%s"' "$DRILL_SOURCE"
   [ -z "$migration" ] || printf ',"lastMigration":"%s"' "$(json_str "$migration")"
+  printf '%s' "$uploads_json"
   printf '}\n'
 } > "$TMP/report.json"
 

@@ -4,7 +4,10 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
 import { NotifyService } from '../telegram/notify.service';
-import { RestoreDrillReportDto } from './dto/restore-drill.dto';
+import {
+  RestoreDrillReportDto,
+  UploadsCheckDto,
+} from './dto/restore-drill.dto';
 import { RestoreDrill } from './entities/restore-drill.entity';
 import {
   assessDrills,
@@ -13,6 +16,7 @@ import {
   drillAlert,
   type DrillRow,
   splitBySource,
+  type UploadsCheck,
 } from './restore-drill';
 import { LeaderOnly } from '../leader/leader-only.decorator';
 
@@ -71,6 +75,20 @@ function recentOf(row: DrillRow): DrillRecent {
   };
 }
 
+// The numbers are whole and non-negative by validation; the sample is kept only as plain file names (what a stored name looks like), at most three.
+function cleanUploads(dto: UploadsCheckDto): UploadsCheck {
+  return {
+    rows: dto.rows,
+    found: dto.found,
+    binned: dto.binned,
+    mismatched: dto.mismatched,
+    missing: dto.missing,
+    sample: (dto.sample ?? [])
+      .filter((name) => /^[A-Za-z0-9._-]{1,80}$/.test(name))
+      .slice(0, 3),
+  };
+}
+
 function cleanCounts(
   counts: Record<string, unknown> | null | undefined,
 ): Record<string, number> {
@@ -118,6 +136,7 @@ export class RestoreDrillService {
       rows: dto.rows ?? null,
       counts: cleanCounts(dto.counts),
       lastMigration: dto.lastMigration ?? null,
+      uploads: dto.uploads ? cleanUploads(dto.uploads) : null,
       error: dto.ok ? null : (dto.error ?? null),
     };
 

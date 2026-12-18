@@ -27,6 +27,7 @@ case "$1" in
         sql="${*: -1}"
         case "$sql" in
           *query_to_xml*) echo "${FAKE_TOTALS:-12|3456}";;
+          *stored_files*) [ -n "${FAKE_STORED_FILES+x}" ] || exit 1; printf '%b' "$FAKE_STORED_FILES";;
           *"from migrations"*) echo "${FAKE_MIGRATION:-AddRestoreDrills1800300000000}";;
           *'public."'*)
             t="${sql#*public.\"}"; t="${t%\"*}"
@@ -41,6 +42,9 @@ cat > "$T/ssh" <<'SH'
 #!/usr/bin/env bash
 [ -z "${FAKE_SSH_DOWN:-}" ] || exit 255
 echo "$*" >> "$SSH_LOG"
+case "$*" in
+  *" find "*|*"printf 'C"*) [ -z "${FAKE_LISTING_FAIL:-}" ] || exit 255; printf '%b' "${FAKE_LISTING-}"; exit 0;;
+esac
 tar -C "$FAKE_LATEST" -c .
 SH
 cat > "$T/curl" <<'SH'
@@ -76,7 +80,7 @@ make_backup() { # encrypted? (yes|no)
   ln -s snapshots/s1 "$BK/latest"
 }
 
-reset() { rm -rf "$STATE_DIR" "$T/out" "$DOCKER_LOG" "$SSH_LOG" "$CURL_LOG" "$POSTED"; : > "$DOCKER_LOG"; : > "$CURL_LOG"; unset FAKE_DOCKER_DOWN FAKE_RESTORE_FAIL FAKE_TOTALS FAKE_MISSING FAKE_COUNT_users FAKE_SSH_DOWN FAKE_CURL_FAIL FAKE_HTTP KEY_TABLES REQUIRED_TABLES; }
+reset() { rm -rf "$STATE_DIR" "$T/out" "$DOCKER_LOG" "$SSH_LOG" "$CURL_LOG" "$POSTED"; : > "$DOCKER_LOG"; : > "$CURL_LOG"; unset FAKE_STORED_FILES FAKE_LISTING FAKE_LISTING_FAIL UPLOADS_DIR UPLOADS_HOST UPLOADS_CHECK FAKE_DOCKER_DOWN FAKE_RESTORE_FAIL FAKE_TOTALS FAKE_MISSING FAKE_COUNT_users FAKE_SSH_DOWN FAKE_CURL_FAIL FAKE_HTTP KEY_TABLES REQUIRED_TABLES; }
 run() { "$HERE/restore-drill.sh" "$@" >"$T/out" 2>&1; }
 check() { if [ "$2" -eq 0 ]; then PASS=$((PASS + 1)); echo "ok   $1"; else FAILED=$((FAILED + 1)); echo "FAIL $1"; sed 's/^/     | /' "$T/out"; fi; }
 posted_has() { grep -q "$1" "$POSTED" 2>/dev/null; }
@@ -136,6 +140,45 @@ reset; ( unset BACKUP_DIR; export SOURCE_HOST=10.0.0.9 FAKE_SSH_DOWN=1; run ); [
 
 reset; export FAKE_LATEST="$BK/latest"; ( unset BACKUP_DIR; export SOURCE_HOST=10.0.0.9; run ); [ $? -eq 0 ]; check "a drill from a remote board (ssh + tar) works" $?
 grep -q "pi@10.0.0.9" "$SSH_LOG"; check "…asking that board" $?
+
+# 3b. the files the restored database points at (ssh mode: the listing comes from the file copy on the board)
+remote() { ( unset BACKUP_DIR; export SOURCE_HOST=10.0.0.9 FAKE_LATEST="$BK/latest"; "$@" ); }
+DBFILES='a1.zip\t100\nb2.zip\t200\nc3.png\t300\nd4.png\t400\ne5.png\t500\n'
+
+reset; export FAKE_STORED_FILES="$DBFILES" FAKE_LISTING='DIRS\nC\ta1.zip\t100\nC\tb2.zip\t200\nC\tc3.png\t300\nC\td4.png\t400\nC\te5.png\t500\n'
+remote run; check "files: all present → the drill passes" $?
+posted_has '"uploads":{"rows":5,"found":5,"binned":0,"mismatched":0,"missing":0}'; check "…and the report says so (5 of 5)" $?
+grep -q "pi@10.0.0.9" "$SSH_LOG" && grep -q "/srv/uploads-mirror/current" "$SSH_LOG"; check "…listing the default copy on that board" $?
+
+reset; export FAKE_STORED_FILES="$DBFILES" FAKE_LISTING='DIRS\nC\ta1.zip\t100\nC\tb2.zip\t999\nD\tc3.png\t300\n'
+remote run; [ $? -eq 0 ]; check "files: missing, resized and binned files do not fail the drill" $?
+posted_has '"rows":5,"found":1,"binned":1,"mismatched":1,"missing":2,"sample":\["d4.png","e5.png"\]'; check "…they are counted: 1 found, 1 binned, 1 other size, 2 missing, named" $?
+
+reset; export FAKE_STORED_FILES="$DBFILES" FAKE_LISTING='DIRS\n'
+remote run; posted_has '"missing":5,"sample":\["a1.zip","b2.zip","c3.png"\]'; check "files: at most three names in the sample" $?
+
+reset; export FAKE_STORED_FILES="$DBFILES" FAKE_LISTING_FAIL=1
+remote run; [ $? -eq 0 ]; check "files: a listing that cannot be fetched does not fail the drill" $?
+! posted_has '"uploads"'; check "…and the report has no uploads part" $?
+
+reset; export FAKE_STORED_FILES="$DBFILES" FAKE_LISTING=''
+remote run; [ $? -eq 0 ] && ! posted_has '"uploads"'; check "files: no file copy on the board (no marker line) → not checked, no uploads part" $?
+
+reset
+remote run; [ $? -eq 0 ] && ! posted_has '"uploads"'; check "files: a dump without stored_files → not checked" $?
+
+reset; export FAKE_STORED_FILES="$DBFILES" FAKE_LISTING='DIRS\n'
+( export UPLOADS_CHECK=off; remote run ); ! posted_has '"uploads"'; check "files: UPLOADS_CHECK=off skips it" $?
+! grep -q "printf 'C" "$SSH_LOG"; check "…without even asking the board" $?
+
+reset; export FAKE_STORED_FILES="$DBFILES" FAKE_LISTING='DIRS\n'
+( export DRILL_SOURCE=vm; remote run ); ! posted_has '"uploads"'; check "files: another source is not checked unless UPLOADS_DIR is set" $?
+reset; export FAKE_STORED_FILES="$DBFILES" FAKE_LISTING='DIRS\n'
+( export DRILL_SOURCE=vm UPLOADS_DIR=/srv/uploads-mirror-vm UPLOADS_HOST=10.0.0.7; remote run ); posted_has '"uploads"' && grep -q "pi@10.0.0.7" "$SSH_LOG" && grep -q "/srv/uploads-mirror-vm/current" "$SSH_LOG"; check "files: …with UPLOADS_DIR and UPLOADS_HOST it checks that copy" $?
+
+reset; ( export UPLOADS_DIR='/srv/x; rm -rf /'; run ); [ $? -eq 64 ]; check "files: an UPLOADS_DIR with shell characters is refused" $?
+reset; ( export UPLOADS_DIR='/srv/../etc'; run ); [ $? -eq 64 ]; check "files: an UPLOADS_DIR with .. is refused" $?
+unset FAKE_STORED_FILES FAKE_LISTING FAKE_LISTING_FAIL
 
 # 4. --if-due
 reset; run --if-due 30; check "--if-due with no history does the drill" $?
