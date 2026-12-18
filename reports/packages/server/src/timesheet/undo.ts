@@ -9,7 +9,7 @@ const TIMELOG_DELETE = `mutation ($input: TimelogDeleteInput!) {
 // What this reports instance logged from a draft, and when. Only these can be taken back from here: «undo» is for the mistake just made, not a way to
 // delete whatever timelog an id happens to name. A restart forgets them (the person then deletes the entry in GitLab itself), and so does a day.
 export const UNDO_TTL_MS = 24 * 60 * 60 * 1000;
-export const UNDO_MAX_REMEMBERED = 200;
+export const UNDO_MAX_REMEMBERED = 500;
 const made = new Map<string, number>();
 
 const GID = /^gid:\/\/gitlab\/Timelog\/\d+$/;
@@ -26,7 +26,7 @@ export function forgetTimelogs(): void {
   made.clear();
 }
 
-export const MAX_UNDO = 20;
+export const MAX_UNDO = 100;
 
 export function parseTimelogIds(raw: unknown): string[] {
   if (!Array.isArray(raw) || raw.length === 0) throw new Error('Нечего отменять: список пуст');

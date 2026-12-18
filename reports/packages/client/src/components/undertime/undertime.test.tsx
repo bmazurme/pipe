@@ -29,6 +29,11 @@ const query = vi.fn((arg: { year: string; month: string }) => {
   return result;
 });
 
+const monthQuery = vi.fn((arg: { year: string; month: string }) => {
+  void arg;
+  return { data: undefined, isFetching: true, refetch: vi.fn() };
+});
+
 const draftQuery = vi.fn((arg: { date: string }) => {
   void arg;
   return { data: undefined, isFetching: true, refetch: vi.fn() };
@@ -39,6 +44,7 @@ vi.mock('../../store/api', async (importOriginal) => ({
   useGetUndertimeQuery: (arg: { year: string; month: string }) => query(arg),
   useGetTimesheetDraftQuery: (arg: { date: string }) => draftQuery(arg),
   useApplyTimesheetDraftMutation: () => [vi.fn(), { isLoading: false }],
+  useGetMonthDraftsQuery: (arg: { year: string; month: string }) => monthQuery(arg),
 }));
 
 const renderCard = () =>
@@ -51,6 +57,7 @@ const renderCard = () =>
 beforeEach(() => {
   query.mockClear();
   draftQuery.mockClear();
+  monthQuery.mockClear();
   result = { data: VIEW, isFetching: false, refetch: vi.fn() };
 });
 
@@ -83,6 +90,23 @@ describe('Undertime', () => {
 
     expect(draftQuery).toHaveBeenCalledWith({ date: '2026-12-03' });
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('offers to close the whole month when more than one day is short, and opens it for this month only when asked', async () => {
+    renderCard();
+
+    expect(monthQuery).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Закрыть месяц' }));
+
+    expect(monthQuery).toHaveBeenCalledWith({ year: '2026', month: '12' });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('does not offer it when only one day is short', () => {
+    result = { ...result, data: { ...VIEW, days: [day('2026-12-02', 8, 6)] } };
+    renderCard();
+
+    expect(screen.queryByRole('button', { name: 'Закрыть месяц' })).toBeNull();
   });
 
   it('reminds near the end of the month with what each remaining day has to carry', () => {

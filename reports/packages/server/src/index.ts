@@ -52,7 +52,7 @@ import {
   handleUpdateMilestone,
 } from './milestones/handler';
 import { handleUndertime } from './timesheet/handler';
-import { handleApplyTimesheetDraft, handleTimesheetDraft, handleUndoTimesheetDraft } from './timesheet/draft-handler';
+import { handleApplyMonthDrafts, handleApplyTimesheetDraft, handleMonthDrafts, handleTimesheetDraft, handleUndoTimesheetDraft } from './timesheet/draft-handler';
 import { startAutopilot } from './subscription/autopilot';
 import { startUndertimeReminder } from './timesheet/undertime-reminder';
 import { handleApplyUpdate, handleForceStopUpdate, handleRollbackUpdate, handleUpdateProgress, handleUpdateStatus } from './updates/handler';
@@ -163,6 +163,8 @@ app.post('/api/subscription/purge/apply', handlePurgeApply);
 
 app.get('/api/timesheet/undertime', handleUndertime);
 app.get('/api/timesheet/draft', handleTimesheetDraft);
+app.get('/api/timesheet/draft/month', handleMonthDrafts);
+app.post('/api/timesheet/draft/month/apply', handleApplyMonthDrafts);
 app.post('/api/timesheet/draft/apply', handleApplyTimesheetDraft);
 app.post('/api/timesheet/draft/undo', handleUndoTimesheetDraft);
 app.get('/api/gitlab/groups', handleListGroups);

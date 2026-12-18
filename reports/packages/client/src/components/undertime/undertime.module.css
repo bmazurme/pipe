@@ -63,3 +63,19 @@
   grid-column: 1 / -1;
   padding-left: 24px;
 }
+
+.monthDay {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--g-color-line-generic);
+}
+
+.monthDayHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
