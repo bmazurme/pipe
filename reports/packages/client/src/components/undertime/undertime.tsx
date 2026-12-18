@@ -7,6 +7,7 @@ import { describeError } from '../../utils/describe-error';
 
 import DraftDialog from './draft-dialog';
 import MonthDraftDialog from './month-draft-dialog';
+import MonthLogExport from './month-log-export';
 
 import style from './undertime.module.css';
 
@@ -51,6 +52,7 @@ function Undertime({ year, month }: { year: string; month: string }) {
           Списано {formatHours(data.logged)} из {formatHours(data.norm)}
           {data.deficit > 0 ? ` · не хватает ${formatHours(data.deficit)}` : ''}
         </Text>
+        <MonthLogExport year={year} month={month} undertime={data} />
       </div>
 
       {data.reminder && (

@@ -1,4 +1,5 @@
 import { GitlabApiError, gitlabFetch } from '@pipe/protocol';
+import type { TimesheetLogEntryType } from '@reports/shared';
 
 import { describeFetchError } from '../utils/describe-fetch-error';
 import { getSettings } from '../settings/props';
@@ -12,6 +13,18 @@ const TIMELOGS = `query ($username: String!, $start: Time!, $end: Time!, $after:
   timelogs(username: $username, startDate: $start, endDate: $end, first: ${PAGE_SIZE}, after: $after) {
     pageInfo { hasNextPage endCursor }
     nodes { spentAt timeSpent }
+  }
+}`;
+
+// The same entries with what they were logged on. `reference(full: true)` gives «group/project#12» (an issue's own `project` field does not exist in GraphQL).
+const TIMELOG_ENTRIES = `query ($username: String!, $start: Time!, $end: Time!, $after: String) {
+  timelogs(username: $username, startDate: $start, endDate: $end, first: ${PAGE_SIZE}, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      spentAt timeSpent summary
+      issue { iid title webUrl reference(full: true) }
+      mergeRequest { iid title webUrl reference(full: true) }
+    }
   }
 }`;
 
@@ -105,4 +118,59 @@ export async function fetchSpentByDay(year: number, month: number, call: Graphql
   }
 
   return seconds;
+}
+
+interface TimelogEntryNode extends TimelogNode {
+  summary?: unknown;
+  issue?: { iid?: unknown; title?: unknown; webUrl?: unknown; reference?: unknown } | null;
+  mergeRequest?: { iid?: unknown; title?: unknown; webUrl?: unknown; reference?: unknown } | null;
+}
+
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+// What was logged in the month, one entry per task and day (several entries on the same task that day are added up, their comments kept). The token's
+// owner only, like fetchSpentByDay; the day is the UTC date of `spentAt`. Entries on neither an issue nor a merge request (there are none in GitLab,
+// but a future schema might add them) are left out rather than guessed at.
+export async function fetchMonthEntries(year: number, month: number, call: GraphqlCall = realGraphql): Promise<TimesheetLogEntryType[]> {
+  const who = (await call(WHO)) as { currentUser?: { username?: string } | null } | undefined;
+  const username = who?.currentUser?.username;
+
+  if (!username) throw new Error('GitLab не назвал владельца токена — проверьте токен в Settings');
+
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const start = `${year}-${pad(month)}-01T00:00:00Z`;
+  const end = `${year}-${pad(month)}-${pad(lastDay)}T23:59:59Z`;
+  const monthPrefix = `${year}-${pad(month)}-`;
+  const byKey = new Map<string, TimesheetLogEntryType & { seconds: number }>();
+  let after: string | null = null;
+
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const data = (await call(TIMELOG_ENTRIES, { username, start, end, after })) as { timelogs?: { pageInfo?: TimelogPage['pageInfo']; nodes?: TimelogEntryNode[] } } | undefined;
+    const timelogs = data?.timelogs;
+
+    for (const node of timelogs?.nodes ?? []) {
+      const date = typeof node.spentAt === 'string' ? node.spentAt.slice(0, 10) : '';
+      const spent = Number(node.timeSpent);
+      const kind = node.issue ? 'Issue' : node.mergeRequest ? 'MergeRequest' : null;
+      const target = node.issue ?? node.mergeRequest;
+
+      if (!date.startsWith(monthPrefix) || !Number.isFinite(spent) || !kind || !target) continue;
+
+      const reference = text(target.reference) || `${kind === 'Issue' ? '#' : '!'}${String(target.iid ?? '')}`;
+      const key = `${date}|${reference}`;
+      const entry = byKey.get(key) ?? { date, kind, reference, title: text(target.title), url: text(target.webUrl), hours: 0, summaries: [], seconds: 0 };
+      const summary = text(node.summary).trim();
+
+      entry.seconds += spent;
+      if (summary && !entry.summaries.includes(summary)) entry.summaries.push(summary);
+      byKey.set(key, entry);
+    }
+
+    if (!timelogs?.pageInfo?.hasNextPage || !timelogs.pageInfo.endCursor) break;
+    after = timelogs.pageInfo.endCursor;
+  }
+
+  return [...byKey.values()]
+    .map(({ seconds, ...entry }) => ({ ...entry, hours: Math.round(seconds / 60) / 60 }))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.reference.localeCompare(b.reference));
 }

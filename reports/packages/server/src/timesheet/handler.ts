@@ -1,9 +1,9 @@
 import type { Request, Response } from 'express';
-import type { UndertimeType } from '@reports/shared';
+import type { TimesheetMonthLogType, UndertimeType } from '@reports/shared';
 
 import { getProps } from '../counts/props';
 import { withStream } from '../utils/stream';
-import { fetchSpentByDay, type GraphqlCall } from './gitlab-timelogs';
+import { fetchMonthEntries, fetchSpentByDay, type GraphqlCall } from './gitlab-timelogs';
 import { buildUndertime } from './undertime';
 
 const pad = (value: number) => String(value).padStart(2, '0');
@@ -26,6 +26,18 @@ export async function computeUndertime(query: Request['query'], now: Date = new 
   const spentSeconds = await fetchSpentByDay(year, month, call);
 
   return buildUndertime({ year, month, spentSeconds, props: getProps(year), today: localToday(now) });
+}
+
+// What was actually logged in the month, entry by entry (for the file the month is handed in with). Reads only.
+export async function computeMonthLog(query: Request['query'], now: Date = new Date(), call?: GraphqlCall): Promise<TimesheetMonthLogType> {
+  const { year, month } = parsePeriod(query, now);
+  const entries = await fetchMonthEntries(year, month, call);
+
+  return { year, month, entries, totalHours: Math.round(entries.reduce((sum, entry) => sum + entry.hours, 0) * 100) / 100 };
+}
+
+export async function handleMonthLog(req: Request, res: Response) {
+  await withStream(res, 'Timesheet month log', async () => computeMonthLog(req.query));
 }
 
 export async function handleUndertime(req: Request, res: Response) {

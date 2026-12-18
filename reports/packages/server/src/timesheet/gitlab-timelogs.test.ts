@@ -4,8 +4,8 @@ import type { SettingsType } from '@reports/shared';
 const getSettingsMock = vi.fn<() => SettingsType>();
 vi.mock('../settings/props', () => ({ getSettings: () => getSettingsMock() }));
 
-const { fetchSpentByDay, graphqlUrl, realGraphql } = await import('./gitlab-timelogs');
-const { computeUndertime, parsePeriod, localToday } = await import('./handler');
+const { fetchMonthEntries, fetchSpentByDay, graphqlUrl, realGraphql } = await import('./gitlab-timelogs');
+const { computeMonthLog, computeUndertime, parsePeriod, localToday } = await import('./handler');
 
 const settings = (over: Partial<SettingsType> = {}): SettingsType => ({ gitlabUrl: 'https://gitlab.example.com/api/v4/', privateToken: 'tok', userId: '', employee: '', company: '', bridgeApiUrl: '', bridgeApiKey: '', ...over });
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
@@ -102,5 +102,91 @@ describe('computeUndertime', () => {
 
     expect(view).toMatchObject({ year: 2026, month: 12, logged: 8 });
     expect(view.missedDays).toEqual(['2026-12-02']);
+  });
+});
+
+describe('fetchMonthEntries', () => {
+  const issue = (iid: number, title: string, reference: string) => ({ iid, title, webUrl: `https://gitlab.example.com/${reference}`, reference });
+  const entry = (spentAt: string, timeSpent: number, target: object, summary: string | null = null) => ({ spentAt, timeSpent, summary, ...target });
+  const asks = (pages: object[]) => {
+    const calls: { query: string; variables?: Record<string, unknown> }[] = [];
+    const call = vi.fn(async (query: string, variables?: Record<string, unknown>) => {
+      calls.push({ query, variables });
+
+      return query.includes('currentUser') ? { currentUser: { username: 'anna' } } : pages.shift();
+    });
+
+    return { call, calls };
+  };
+
+  it('adds up the entries of one task and day, keeps each comment once, and orders by day then task', async () => {
+    const { call, calls } = asks([
+      {
+        timelogs: {
+          pageInfo: { hasNextPage: true, endCursor: 'c1' },
+          nodes: [
+            entry('2026-12-02T09:00:00Z', 3600, { issue: issue(15, 'Вход', 'g/p#15') }, 'починил вход'),
+            entry('2026-12-01T09:00:00Z', 1800, { mergeRequest: issue(7, 'MR семь', 'g/p!7') }),
+            entry('2026-12-02T14:00:00Z', 1800, { issue: issue(15, 'Вход', 'g/p#15') }, 'починил вход'),
+          ],
+        },
+      },
+      { timelogs: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [entry('2026-12-02T15:00:00Z', 900, { issue: issue(15, 'Вход', 'g/p#15') }, 'тесты')] } },
+    ]);
+
+    const entries = await fetchMonthEntries(2026, 12, call);
+
+    expect(entries).toEqual([
+      { date: '2026-12-01', kind: 'MergeRequest', reference: 'g/p!7', title: 'MR семь', url: 'https://gitlab.example.com/g/p!7', hours: 0.5, summaries: [] },
+      { date: '2026-12-02', kind: 'Issue', reference: 'g/p#15', title: 'Вход', url: 'https://gitlab.example.com/g/p#15', hours: 1.75, summaries: ['починил вход', 'тесты'] },
+    ]);
+    expect(calls[1].variables).toMatchObject({ username: 'anna', start: '2026-12-01T00:00:00Z', end: '2026-12-31T23:59:59Z', after: null });
+    expect(calls[2].variables).toMatchObject({ after: 'c1' });
+    expect(calls[1].query).toContain('reference(full: true)');
+  });
+
+  it('counts time taken back, and leaves out entries outside the month, without a date, or on neither an issue nor a merge request', async () => {
+    const { call } = asks([
+      {
+        timelogs: {
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [
+            entry('2026-12-03T09:00:00Z', 7200, { issue: issue(1, 'A', 'g/p#1') }),
+            entry('2026-12-03T10:00:00Z', -1800, { issue: issue(1, 'A', 'g/p#1') }),
+            entry('2026-11-30T23:00:00Z', 3600, { issue: issue(1, 'A', 'g/p#1') }),
+            entry(null as never, 3600, { issue: issue(1, 'A', 'g/p#1') }),
+            entry('2026-12-04T09:00:00Z', 3600, {}),
+            entry('2026-12-04T09:00:00Z', Number.NaN, { issue: issue(2, 'B', 'g/p#2') }),
+          ],
+        },
+      },
+    ]);
+
+    const entries = await fetchMonthEntries(2026, 12, call);
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ reference: 'g/p#1', hours: 1.5 });
+  });
+
+  it('falls back to #iid / !iid when GitLab gives no reference, and says so when the token has no owner', async () => {
+    const { call } = asks([{ timelogs: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [entry('2026-12-01T09:00:00Z', 3600, { issue: { iid: 4, title: 'T', webUrl: 'u' } }), entry('2026-12-01T09:00:00Z', 3600, { mergeRequest: { iid: 5, title: 'M', webUrl: 'v' } })] } }]);
+
+    expect((await fetchMonthEntries(2026, 12, call)).map((e) => e.reference)).toEqual(['!5', '#4']);
+    await expect(fetchMonthEntries(2026, 12, async () => ({ currentUser: null }))).rejects.toThrow('владельца токена');
+  });
+});
+
+describe('computeMonthLog', () => {
+  it('returns the entries of the asked month with their total, and refuses a bad month', async () => {
+    const call = async (query: string) =>
+      query.includes('currentUser')
+        ? { currentUser: { username: 'anna' } }
+        : { timelogs: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ spentAt: '2026-12-01T09:00:00Z', timeSpent: 5400, issue: { iid: 1, title: 'A', webUrl: 'u', reference: 'g/p#1' } }, { spentAt: '2026-12-02T09:00:00Z', timeSpent: 1800, issue: { iid: 2, title: 'B', webUrl: 'u', reference: 'g/p#2' } }] } };
+
+    const log = await computeMonthLog({ year: '2026', month: '12' }, new Date('2026-12-18T12:00:00Z'), call);
+
+    expect(log).toMatchObject({ year: 2026, month: 12, totalHours: 2 });
+    expect(log.entries).toHaveLength(2);
+    await expect(computeMonthLog({ year: '2026', month: '13' }, new Date(), call)).rejects.toThrow('Месяц');
   });
 });

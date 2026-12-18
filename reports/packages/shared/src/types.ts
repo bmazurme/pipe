@@ -544,6 +544,28 @@ export type TimesheetMonthApplyResultType = {
   days: TimesheetApplyResultType[];
 };
 
+/** One thing time was logged on, on one day, as GitLab has it (the entries of the same task and day are added up). */
+export type TimesheetLogEntryType = {
+  date: string;
+  kind: 'Issue' | 'MergeRequest';
+  /** «group/project#12» (an issue) or «group/project!7» (a merge request). */
+  reference: string;
+  title: string;
+  url: string;
+  /** Hours, to the minute: 1.25 = 1 h 15 min. Negative when time was taken back. */
+  hours: number;
+  /** What the person wrote in the entries («/spend 2h fixed login»), each once. */
+  summaries: string[];
+};
+
+/** What was actually logged in a month, entry by entry: the file the month is handed in with. */
+export type TimesheetMonthLogType = {
+  year: number;
+  month: number;
+  entries: TimesheetLogEntryType[];
+  totalHours: number;
+};
+
 export type TimesheetUndoResultType = {
   results: { id: string; ok: boolean; error?: string }[];
 };
