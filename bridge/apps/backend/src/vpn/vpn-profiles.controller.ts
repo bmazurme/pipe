@@ -19,6 +19,7 @@ import type { Response } from 'express';
 
 import { JwtGuard } from '../auth/guards/jwt.guard';
 import { OwnerGuard } from '../auth/guards/owner.guard';
+import { RequireStepUp } from '../auth/step-up/require-step-up.decorator';
 import {
   CreatedVpnProfileDto,
   CreateVpnProfileDto,
@@ -38,7 +39,9 @@ export class VpnProfilesController {
     return this.profiles.list();
   }
 
-  // The token comes back in this answer and never again.
+  // The token comes back in this answer and never again. It is a bearer credential for every connection's keys: a fresh
+  // second factor is needed to mint one.
+  @RequireStepUp()
   @Post()
   @Header('Cache-Control', 'no-store')
   create(@Body() dto: CreateVpnProfileDto): Promise<CreatedVpnProfileDto> {
@@ -54,6 +57,7 @@ export class VpnProfilesController {
     return this.profiles.rename(id, dto.label);
   }
 
+  @RequireStepUp()
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   async revoke(@Param('id', ParseIntPipe) id: number): Promise<void> {
@@ -61,6 +65,7 @@ export class VpnProfilesController {
   }
 
   // Takes an already REVOKED entry off the list (a live one is refused — revoke it first).
+  @RequireStepUp()
   @Delete(':id/entry')
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(@Param('id', ParseIntPipe) id: number): Promise<void> {
