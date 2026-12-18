@@ -77,6 +77,50 @@ describe('RestoreDrillService', () => {
     });
   });
 
+  it('stores the files check, keeping only plain names in the sample', async () => {
+    const { repo, service } = setup();
+
+    await service.record(
+      7,
+      {
+        ...good,
+        uploads: {
+          rows: 10,
+          found: 7,
+          binned: 1,
+          mismatched: 0,
+          missing: 2,
+          sample: [
+            'ok-name.zip',
+            '../etc/passwd',
+            'x'.repeat(90),
+            'b.png',
+            'c.png',
+            'd.png',
+          ],
+        },
+      } as never,
+      NOW,
+    );
+
+    expect(repo.insert.mock.calls[0][0].data.uploads).toEqual({
+      rows: 10,
+      found: 7,
+      binned: 1,
+      mismatched: 0,
+      missing: 2,
+      sample: ['ok-name.zip', 'b.png', 'c.png'],
+    });
+  });
+
+  it('stores null when the files were not looked for', async () => {
+    const { repo, service } = setup();
+
+    await service.record(7, good as never, NOW);
+
+    expect(repo.insert.mock.calls[0][0].data.uploads).toBeNull();
+  });
+
   it('tells the owner at once about a failed drill, not about a good one', async () => {
     const { notifier, service } = setup([
       {
@@ -238,5 +282,33 @@ describe('RestoreDrillReportDto', () => {
     [{ host: 'mac', ok: true, source: 'x'.repeat(33) }],
   ])('refuses %j', async (input) => {
     expect((await check(input)).length).toBeGreaterThan(0);
+  });
+});
+
+describe('RestoreDrillReportDto uploads', () => {
+  const errors = (body: object) =>
+    validate(plainToInstance(RestoreDrillReportDto, body));
+  const uploads = { rows: 10, found: 9, binned: 0, mismatched: 0, missing: 1 };
+
+  it('accepts a files check and a report without one', async () => {
+    expect(await errors({ ...good, uploads })).toEqual([]);
+    expect(await errors(good)).toEqual([]);
+  });
+
+  it('rejects negative or fractional numbers and a long sample', async () => {
+    expect(
+      (await errors({ ...good, uploads: { ...uploads, missing: -1 } })).length,
+    ).toBeGreaterThan(0);
+    expect(
+      (await errors({ ...good, uploads: { ...uploads, found: 1.5 } })).length,
+    ).toBeGreaterThan(0);
+    expect(
+      (
+        await errors({
+          ...good,
+          uploads: { ...uploads, sample: ['a', 'b', 'c', 'd', 'e', 'f'] },
+        })
+      ).length,
+    ).toBeGreaterThan(0);
   });
 });

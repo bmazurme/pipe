@@ -131,6 +131,60 @@ describe('assessDrills', () => {
   });
 });
 
+describe('assessDrills: the files the restored database points at', () => {
+  const withUploads = (uploads: NonNullable<DrillData['uploads']>) =>
+    ok(2, { uploads });
+  const all = { rows: 120, found: 118, binned: 2, mismatched: 0, missing: 0 };
+
+  it('says nothing about files that were not looked for, and nothing when all are there', () => {
+    expect(assessDrills([ok(2)], NOW).uploads).toBeNull();
+    expect(assessDrills([withUploads(all)], NOW)).toMatchObject({
+      status: 'ok',
+      uploads: all,
+    });
+  });
+
+  it('is bad when files the database lists are in neither the copy nor its bin, naming a few', () => {
+    const result = assessDrills(
+      [
+        withUploads({
+          ...all,
+          found: 115,
+          binned: 2,
+          missing: 3,
+          sample: ['a1.zip', 'b2.png'],
+        }),
+      ],
+      NOW,
+    );
+
+    expect(result.status).toBe('bad');
+    expect(result.reasons[0]).toContain('нет в копии файлов: 3 из 120');
+    expect(result.reasons[0]).toContain('a1.zip, b2.png');
+  });
+
+  it('warns about files whose size differs, and a failed newest drill still wins as bad', () => {
+    const result = assessDrills(
+      [withUploads({ ...all, found: 116, mismatched: 2 })],
+      NOW,
+    );
+
+    expect(result.status).toBe('warn');
+    expect(result.reasons[0]).toContain('Размер 2 файлов');
+  });
+
+  it('judges by the last GOOD drill, not by a failed one that has no files data', () => {
+    const result = assessDrills(
+      [failed(0), withUploads({ ...all, found: 100, missing: 18 })],
+      NOW,
+    );
+
+    expect(
+      result.reasons.some((r) => r.includes('нет в копии файлов: 18')),
+    ).toBe(true);
+  });
+});
+
 describe('drillAlert', () => {
   it('speaks only for a bad verdict', () => {
     expect(drillAlert(assessDrills([ok(3)], NOW))).toBeNull();

@@ -11874,6 +11874,51 @@
           "disks"
         ]
       },
+      "UploadsCheckDto": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000000000
+          },
+          "found": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000000000
+          },
+          "binned": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000000000
+          },
+          "mismatched": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000000000
+          },
+          "missing": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000000000
+          },
+          "sample": {
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 100
+            }
+          }
+        },
+        "required": [
+          "rows",
+          "found",
+          "binned",
+          "mismatched",
+          "missing"
+        ]
+      },
       "RestoreDrillReportDto": {
         "type": "object",
         "properties": {
@@ -11910,6 +11955,15 @@
             "nullable": true,
             "minimum": 0,
             "maximum": 1000000000000000
+          },
+          "uploads": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UploadsCheckDto"
+              }
+            ]
           },
           "counts": {
             "type": "object",

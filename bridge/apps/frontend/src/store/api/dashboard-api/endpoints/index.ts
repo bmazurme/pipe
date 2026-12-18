@@ -23,6 +23,16 @@ export interface BackupStatus {
 
 export type RestoreDrillStatus = 'ok' | 'warn' | 'bad';
 
+/** What a drill found when it looked for the restored database's files in the file backup: found / in the deleted-files bin / different size / lost. */
+export interface DashboardDrillUploads {
+  rows: number;
+  found: number;
+  binned: number;
+  mismatched: number;
+  missing: number;
+  sample?: string[];
+}
+
 /** The drills of something other than the main dump (the other site's dump `vm`, the notes/places backup `nas`…), judged on their own. */
 export interface DashboardRestoreDrillSource {
   source: string;
@@ -33,6 +43,7 @@ export interface DashboardRestoreDrillSource {
   backupAgeHours: number | null;
   restoreSeconds: number | null;
   nextDueAt: string | null;
+  uploads?: DashboardDrillUploads | null;
 }
 
 /** R7: the monthly restore drill (infra/backup/restore-drill.sh), with bridge's verdict. */
@@ -47,6 +58,8 @@ export interface DashboardRestoreDrill {
   backupAgeHours: number | null;
   /** How long loading it into a fresh Postgres took. */
   restoreSeconds: number | null;
+  /** What the last good drill found when it looked for the database's files in the file backup; null / absent = not checked. */
+  uploads?: DashboardDrillUploads | null;
   nextDueAt: string | null;
   /** Exact row counts of the key tables in the last good drill. */
   counts: Record<string, number>;
