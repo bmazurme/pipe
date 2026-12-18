@@ -436,10 +436,7 @@ describe('Step-up confirmation (e2e)', () => {
     // Each grant spends its code (a TOTP step or a recovery code), so the later ones use recovery codes.
     const token = await grant(user);
     const created = await authed(
-      http()
-        .post('/api/v1/vpn/profiles')
-        .set('X-Step-Up', token)
-        .send(body),
+      http().post('/api/v1/vpn/profiles').set('X-Step-Up', token).send(body),
       user.accessToken,
     ).expect(201);
     expect(created.body.token).toMatch(/^brp_/);
