@@ -389,7 +389,9 @@ export class PromoLandingService implements OnModuleInit {
       await mkdir(legacy, { recursive: true });
 
       for (const name of await readdir(root)) {
-        if (name === 'releases' || name.startsWith('.')) continue;
+        // `sites` holds the pages that ship with bridge (site-sync.ts): they are not part of the flat site being moved.
+        if (name === 'releases' || name === 'sites' || name.startsWith('.'))
+          continue;
 
         await rename(join(root, name), join(legacy, name));
       }

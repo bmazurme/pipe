@@ -295,6 +295,25 @@ describe('PromoPage: landing', () => {
     expect(await screen.findByText('Лендинг не настроен')).toBeTruthy();
   });
 
+  it('offers the home-lab landing that ships with bridge even when the volume is not mounted', async () => {
+    landing = { configured: false, url: null, activeDirName: null, releases: [] };
+    renderPage('landing');
+
+    const link = await screen.findByRole('link', { name: /Открыть home-lab\.ntlstl\.dev/ });
+
+    expect(link.getAttribute('href')).toBe('https://home-lab.ntlstl.dev');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(screen.getByText('Лендинг home-lab')).toBeTruthy();
+  });
+
+  it('shows the home-lab landing next to the zip releases when the volume is mounted', async () => {
+    landing = { configured: true, url: 'https://proto450.example', activeDirName: null, releases: [] };
+    renderPage('landing');
+
+    expect(await screen.findByText('Релизов нет')).toBeTruthy();
+    expect(screen.getByText('Лендинг home-lab')).toBeTruthy();
+  });
+
   it('shows the live release, switches to another, and does not offer to delete the live one', async () => {
     const user = userEvent.setup();
     landing = {

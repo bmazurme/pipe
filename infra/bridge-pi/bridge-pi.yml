@@ -238,6 +238,11 @@ services:
       # the three below. Set APPS_MODE=apps_on in ~/.pipe/bridge.env only after their DNS names point at this board. It must never be empty or
       # misspelled — Caddy would not start — so deploy.sh refuses anything else.
       APPS_MODE: ${APPS_MODE:-apps_off}
+      # The home-lab landing page (shipped with bridge's release, published into the landing volume by the backend at start). `home_lab_off` serves
+      # nothing and asks for no certificate; `home_lab_on` serves HOME_LAB_HOST. Switch on once its DNS name points at this board. Never empty or
+      # misspelled — deploy.sh refuses anything else.
+      HOME_LAB_HOST: ${HOME_LAB_HOST:-home-lab.ntlstl.dev}
+      HOME_LAB_MODE: ${HOME_LAB_MODE:-home_lab_off}
       DEMO_HOST: ${DEMO_HOST:-demo.ntlstl.dev}
       PLACE_HOST: ${PLACE_HOST:-place.ntlstl.dev}
       CORE_HOST: ${CORE_HOST:-core.ntlstl.dev}

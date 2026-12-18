@@ -12,6 +12,7 @@ import {
   useUploadLandingReleaseMutation,
 } from '../../store/api';
 import { EmptyState } from '../../widgets/EmptyState';
+import { OtherLandings } from './OtherLandings';
 import styles from './PromoPage.module.css';
 
 // The landing page: upload a zip (index.html in its root), then switch it on; the same button goes back to an earlier release.
@@ -43,12 +44,15 @@ export function LandingTab() {
 
   if (!configured) {
     return (
-      <Alert
-        theme="info"
-        view="filled"
-        title="Лендинг не настроен"
-        message="На этом bridge не задан LANDING_DIR: раздел работает там, где к backend подключён volume landing_site (на проде)."
-      />
+      <div className={styles.stack}>
+        <Alert
+          theme="info"
+          view="filled"
+          title="Лендинг не настроен"
+          message="На этом bridge не задан LANDING_DIR: раздел работает там, где к backend подключён volume landing_site (на проде)."
+        />
+        <OtherLandings />
+      </div>
     );
   }
 
@@ -131,6 +135,8 @@ export function LandingTab() {
           </Card>
         ))
       )}
+
+      <OtherLandings />
     </div>
   );
 }

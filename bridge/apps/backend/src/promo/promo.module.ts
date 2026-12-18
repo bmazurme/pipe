@@ -15,6 +15,7 @@ import { PromoHitsService } from './promo-hits.service';
 import { PromoLandingService } from './promo-landing.service';
 import { PromoOverviewService } from './promo-overview.service';
 import { PromoPostsService } from './promo-posts.service';
+import { PromoSitesService } from './promo-sites.service';
 import { PromoPublisherService } from './promo-publisher.service';
 import { PromoTelegramService } from './promo-telegram.service';
 import { PromoController } from './promo.controller';
@@ -43,6 +44,7 @@ import { PromoController } from './promo.controller';
     PromoOverviewService,
     PromoTelegramService,
     PromoPublisherService,
+    PromoSitesService,
   ],
 })
 export class PromoModule {}

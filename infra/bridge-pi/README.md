@@ -44,6 +44,13 @@ cd ~/bridge-pi
 The same Caddy can also serve `demo`, `place` and `core` (`ntlstl.dev`) from the stack `apps` over the shared network `apps-net`. It is off unless `APPS_MODE=apps_on` is in `~/.pipe/bridge.env`; the why, the
 switch-on steps and the limits are in `infra/pi-apps/README.md`.
 
+## The home-lab landing page (Caddy, `HOME_LAB_MODE`)
+Unlike the Proto 450 page below, this one ships with bridge's own release (`bridge/apps/backend/src/promo/sites/home-lab`, copied into `dist/` by `nest-cli.json`).
+At start the backend puts it into the `landing_site` volume as `sites/home-lab` — a symlink, swapped atomically, to a versioned directory (the last two versions are kept) — and
+Caddy serves plain files from there for `HOME_LAB_HOST` (default `home-lab.ntlstl.dev`), so the page does not depend on a running backend while it is served, and any board that
+starts bridge against the volume publishes the current version. It is off unless `HOME_LAB_MODE=home_lab_on` is in `~/.pipe/bridge.env` (a certificate is requested the moment the
+block loads, so switch on only once the DNS name points at this board); `deploy.sh` refuses any other value. The page's Boosty button is a placeholder until the real link is put in `index.html`.
+
 ## A static landing page (Caddy, `LANDING_HOST`)
 
 The same Caddy also serves one static site from the `landing_site` volume for `LANDING_HOST` (default

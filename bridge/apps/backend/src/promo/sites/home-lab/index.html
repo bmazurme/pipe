@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>home-lab — 10″ стойка, напечатанная на 3D-принтере</title>
+<meta name="description" content="Тихая обслуживаемая 10″ стойка 5U для домашнего кластера Raspberry Pi. Полностью на 3D-принтере.">
+<style>
+:root{--ink:#16181c;--mute:#6b7280;--line:#e8e8e6;--acc:#f0781e}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth}
+body{font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:#fff;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+.wrap{max-width:1040px;margin:0 auto;padding:0 28px}
+nav{display:flex;justify-content:space-between;align-items:center;padding:28px 0;font-size:15px}
+nav b{letter-spacing:.02em}
+nav a{text-decoration:none;color:var(--mute)}
+nav a:hover{color:var(--ink)}
+.hero{padding:56px 0 24px;text-align:center}
+.tag{display:inline-block;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--acc);margin-bottom:20px}
+h1{font-size:clamp(36px,6vw,64px);line-height:1.08;letter-spacing:-.02em;font-weight:700;max-width:16ch;margin:0 auto 22px}
+.lead{color:var(--mute);font-size:19px;max-width:34em;margin:0 auto 34px}
+.btn{display:inline-block;background:var(--ink);color:#fff;text-decoration:none;padding:14px 28px;border-radius:999px;font-weight:600;font-size:16px;transition:background .2s}
+.btn:hover{background:var(--acc)}
+.hero img{width:100%;max-width:760px;display:block;margin:40px auto 0}
+section{padding:84px 0;border-top:1px solid var(--line)}
+h2{font-size:clamp(26px,3.6vw,38px);letter-spacing:-.015em;line-height:1.15;margin-bottom:14px}
+.sub{color:var(--mute);max-width:36em;margin-bottom:48px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:40px}
+.grid h3{font-size:18px;margin-bottom:8px}
+.grid h3:before{content:"";display:block;width:28px;height:3px;background:var(--acc);margin-bottom:16px}
+.grid p{color:var(--mute);font-size:16px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:center}
+.two img{width:100%}
+.nums{display:grid;grid-template-columns:repeat(4,1fr);gap:24px;text-align:left}
+.nums div b{display:block;font-size:40px;letter-spacing:-.02em;color:var(--acc)}
+.nums div span{color:var(--mute);font-size:15px}
+.cta{text-align:center}
+.cta .sub{margin-left:auto;margin-right:auto}
+footer{border-top:1px solid var(--line);padding:32px 0;color:var(--mute);font-size:14px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+@media(max-width:760px){.grid,.two,.nums{grid-template-columns:1fr 1fr}.grid{grid-template-columns:1fr}.two{grid-template-columns:1fr}section{padding:56px 0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav><b>home-lab</b><a href="#boosty">Boosty</a></nav>
+
+  <header class="hero">
+    <span class="tag">10″ · 5U · 3D-печать</span>
+    <h1>Стойка для домашнего кластера</h1>
+    <p class="lead">Тихая, обслуживаемая, без клея. Каждая деталь печатается отдельно и собирается на винты в латунные вставки.</p>
+    <a class="btn" href="#boosty">Следить за проектом</a>
+    <img src="img/c1_iso_front.jpg" alt="Модель 10-дюймовой стойки 5U с цветными салазками Raspberry Pi">
+  </header>
+</div>
+
+<section>
+  <div class="wrap">
+    <h2>Продумано для квартиры</h2>
+    <p class="sub">Стойка стоит в жилой комнате, поэтому шум, пыль и аккуратность важнее рекордов охлаждения.</p>
+    <div class="grid">
+      <div><h3>Воздух — через фильтр</h3><p>В корпусе разрежение: приток только через фильтр в дне, вытяжка сверху и сзади. Щелей в лицевых панелях нет.</p></div>
+      <div><h3>Салазки для плат</h3><p>Raspberry Pi стоят на цветных салазках: вынуть, заменить, вставить обратно — за минуту и без инструмента.</p></div>
+      <div><h3>Умное охлаждение</h3><p>Контроллер ESP32 следит за температурами и оборотами, отдаёт данные в Home Assistant. Если он откажет — вентиляторы переходят на максимум.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap two">
+    <div>
+      <h2>Всё на своих местах</h2>
+      <p class="sub" style="margin-bottom:0">Сверху вниз: служебный блок с контроллером, патч-панель на 12 портов, два PoE-коммутатора и отсек на шесть салазок. Кабели уходят в задний желоб.</p>
+    </div>
+    <img src="img/c1_front.jpg" alt="Вид спереди: служебный блок, патч-панель, коммутаторы, салазки">
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="nums">
+      <div><b>5U</b><span>10″ формат</span></div>
+      <div><b>6</b><span>салазок под платы</span></div>
+      <div><b>43</b><span>файла STL</span></div>
+      <div><b>2</b><span>принтера Voron</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="boosty">
+  <div class="wrap cta">
+    <h2>Проект на Boosty</h2>
+    <p class="sub">Модели, список деталей, схемы и инструкция по сборке — для подписчиков. Показываю весь путь от чертежа до собранной стойки, включая ошибки.</p>
+    <a class="btn" href="#" aria-disabled="true">Открыть на Boosty</a>
+  </div>
+</section>
+
+<div class="wrap"><footer><span>home-lab v2</span><span>Проект в разработке</span></footer></div>
+</body>
+</html>
