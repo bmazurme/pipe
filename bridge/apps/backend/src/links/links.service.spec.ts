@@ -62,13 +62,12 @@ function build(
     ),
   };
   const connections = { findAll: jest.fn(async () => over.connections ?? []) };
+  // The resolver's cached view: a connection whose panel is down (an Error pool) has no links to give, and nothing is awaited.
   const links = {
-    resolveMany: jest.fn(async (id: number) => {
-      const pool = over.pools?.[id];
+    cachedLinks: jest.fn((connection: { id: number }) => {
+      const pool = over.pools?.[connection.id];
 
-      if (pool instanceof Error) throw pool;
-
-      return pool ?? [];
+      return pool instanceof Error ? [] : (pool ?? []);
     }),
   };
 
@@ -157,6 +156,28 @@ describe('LinksService.channels', () => {
     expect(channels).toHaveLength(1);
     // its pool had two entries (one of them broken), so the name is numbered
     expect(channels[0].name).toBe('a-1');
+  });
+
+  it('never waits on a panel: connections with no links yet are left out and the rest answer at once', async () => {
+    const { service, links } = build({
+      connections: [
+        { id: 1, name: 'cold', isActive: true },
+        { id: 2, name: 'warm', isActive: false },
+      ],
+      pools: { 2: [link('203.0.113.9')] },
+    });
+
+    // the resolver's waiting path would hang forever on the cold panel; channels() must not touch it
+    (links as Record<string, unknown>).resolveMany = jest.fn(
+      () => new Promise(() => undefined),
+    );
+
+    await expect(service.channels()).resolves.toEqual([
+      expect.objectContaining({ key: '203.0.113.9:443', name: 'warm' }),
+    ]);
+    expect(
+      (links as unknown as { resolveMany: jest.Mock }).resolveMany,
+    ).not.toHaveBeenCalled();
   });
 
   it('puts an IPv6 host without its brackets', async () => {

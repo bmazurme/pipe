@@ -38,6 +38,8 @@ export class LinksService {
 
   // Every host:port a link of any connection points at, named after its connection (numbered when its pool has several links). A
   // connection that cannot be read now is left out, like in a device profile; the same host:port under two names is one channel.
+  // Answered from the resolver's cache and never waits on a panel: every vantage point asks this each minute, and a down panel used to
+  // cost a 10 s timeout per connection. A connection with no cached links yet appears on the next call, once its background refresh lands.
   async channels(): Promise<Channel[]> {
     const all = await this.connections.findAll();
     const ordered = [
@@ -47,13 +49,7 @@ export class LinksService {
     const found = new Map<string, Channel>();
 
     for (const connection of ordered) {
-      let pool: string[];
-
-      try {
-        pool = await this.links.resolveMany(connection.id);
-      } catch {
-        continue;
-      }
+      const pool = this.links.cachedLinks(connection);
 
       pool.forEach((link, index) => {
         try {
