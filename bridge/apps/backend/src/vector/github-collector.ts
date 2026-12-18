@@ -22,8 +22,8 @@ export type Fetcher = (
   token: string | undefined,
 ) => Promise<Response>;
 
-// Pool: the configured token first (a higher rate limit), then the same request without it when GitHub refuses the token (a fine-grained token of another
-// account is refused on foreign repositories) — public data needs neither. A rate limit is an error, said as such.
+// Pool: the tokens in order (a higher rate limit, and the account's own private repositories), then the same request without any when GitHub refuses them
+// (a fine-grained token of another account is refused on foreign repositories) — public data needs none. A rate limit is an error, said as such.
 export const githubFetch: Fetcher = (url, token) =>
   fetch(url, {
     headers: {
@@ -38,29 +38,63 @@ export const githubFetch: Fetcher = (url, token) =>
 
 async function getJson<T>(
   url: string,
-  token: string | undefined,
+  tokens: string[],
   fetcher: Fetcher,
 ): Promise<T> {
-  let response = await fetcher(url, token);
+  // Pool: each token in order, then no token at all — public data needs none.
+  const order: Array<string | undefined> = [...tokens, undefined];
+  let response: Response | undefined;
 
-  if (token && (response.status === 401 || response.status === 403)) {
-    response = await fetcher(url, undefined);
+  for (const token of order) {
+    response = await fetcher(url, token);
+
+    if (
+      token !== undefined &&
+      (response.status === 401 || response.status === 403)
+    ) {
+      continue;
+    }
+
+    break;
   }
 
-  if (!response.ok) {
+  if (!response || !response.ok) {
     if (
-      response.status === 403 &&
+      response?.status === 403 &&
       response.headers.get('x-ratelimit-remaining') === '0'
     ) {
       throw new Error('GitHub: исчерпан лимит запросов, повторю позже');
     }
 
-    if (response.status === 404) throw new Error('GitHub: аккаунт не найден');
+    if (response?.status === 404) throw new Error('GitHub: аккаунт не найден');
 
-    throw new Error(`GitHub ${response.status}`);
+    throw new Error(`GitHub ${response?.status ?? 'без ответа'}`);
   }
 
   return (await response.json()) as T;
+}
+
+/** The token (of those given) that belongs to `login`, i.e. may list that account's private repositories too; undefined when none does. */
+async function ownTokenOf(
+  login: string,
+  tokens: string[],
+  fetcher: Fetcher,
+): Promise<string | undefined> {
+  for (const token of tokens) {
+    try {
+      const me = await getJson<{ login?: string }>(
+        `${API}/user`,
+        [token],
+        fetcher,
+      );
+
+      if (me.login?.toLowerCase() === login.toLowerCase()) return token;
+    } catch {
+      // A token that cannot even say whose it is is no better than none for this.
+    }
+  }
+
+  return undefined;
 }
 
 async function mapLimit<T, R>(
@@ -81,20 +115,38 @@ async function mapLimit<T, R>(
   return out;
 }
 
-/** The public, non-fork repositories of one account (the newest MAX_REPOS by push) with their languages. Throws when the account cannot be read at all. */
+/**
+ * The non-fork repositories of one account (the newest MAX_REPOS by push) with their languages. Public ones always; the account's private ones too when one of
+ * the tokens is that account's own (`VECTOR_GITHUB_TOKEN`: the owner keeps their repositories private by default, so a profile of public ones alone would be empty).
+ * Throws when the account cannot be read at all.
+ */
 export async function collectGithub(
   login: string,
-  token?: string,
+  tokens: string[] = [],
   fetcher: Fetcher = githubFetch,
 ): Promise<RepoFact[]> {
   if (!LOGIN_RE.test(login))
     throw new Error(`«${login.slice(0, 40)}» — не логин GitHub`);
 
-  const repos = await getJson<ApiRepo[]>(
-    `${API}/users/${login}/repos?type=owner&sort=pushed&per_page=100`,
-    token,
-    fetcher,
-  );
+  const own = await ownTokenOf(login, tokens, fetcher);
+  const pool = own ? [own, ...tokens.filter((token) => token !== own)] : tokens;
+  const publicList = `${API}/users/${login}/repos?type=owner&sort=pushed&per_page=100`;
+  let repos: ApiRepo[];
+
+  try {
+    repos = await getJson<ApiRepo[]>(
+      own
+        ? `${API}/user/repos?affiliation=owner&sort=pushed&per_page=100`
+        : publicList,
+      pool,
+      fetcher,
+    );
+  } catch (error) {
+    // The own listing needs more than the token may allow: the public one still works.
+    if (!own) throw error;
+
+    repos = await getJson<ApiRepo[]>(publicList, pool, fetcher);
+  }
   const chosen = repos
     .filter((repo) => !repo.fork && repo.pushed_at)
     .sort((a, b) => Date.parse(b.pushed_at!) - Date.parse(a.pushed_at!))
@@ -107,7 +159,7 @@ export async function collectGithub(
       try {
         const languages = await getJson<Record<string, number>>(
           `${API}/repos/${repo.full_name}/languages`,
-          token,
+          pool,
           fetcher,
         );
 

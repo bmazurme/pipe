@@ -21,13 +21,19 @@ const repoFact = (ref: string, over: Partial<RepoFact> = {}): RepoFact => ({
 
 // In-memory stand-ins for the repositories the service uses (just what it calls).
 function build(
-  over: { logins?: string[]; llm?: Partial<{ refine: jest.Mock }> } = {},
+  over: {
+    logins?: string[];
+    llm?: Partial<{ refine: jest.Mock }>;
+    secret?: string | null | Error;
+    loopToken?: string;
+  } = {},
 ) {
   const settings = {
     id: 1,
     enabled: true,
     githubLogins: over.logins ?? ['me'],
     llmEnabled: true,
+    newReposPrivate: true,
     models: ['haiku', 'deepseek'],
     lastSyncAt: null as Date | null,
   };
@@ -126,8 +132,16 @@ function build(
     snapshots as never,
     llm as never,
     notifier as never,
-    { get: () => undefined } as never,
+    { get: () => over.loopToken } as never,
     commands,
+    {
+      findValueByName: jest.fn(async () => {
+        if (over.secret instanceof Error) throw over.secret;
+
+        return over.secret ?? null;
+      }),
+    } as never,
+    { ownerId: jest.fn(async () => 1) } as never,
   );
 
   service.onModuleInit();
@@ -193,6 +207,55 @@ describe('VectorProfileService.sync', () => {
     expect(db.sources.get('github:me')).toMatchObject({
       lastError: 'GitHub 502',
     });
+  });
+});
+
+describe('VectorProfileService GitHub tokens', () => {
+  it('tries the owner’s own token from Secrets first, then the loop’s, and says which it has', async () => {
+    const { service } = build({
+      secret: ' ghp_mine ',
+      loopToken: 'ghp_loop',
+    });
+
+    collect.mockResolvedValue([repoFact('me/a')]);
+    await service.sync();
+
+    expect(collect).toHaveBeenCalledWith('me', ['ghp_mine', 'ghp_loop']);
+    expect((await service.statusLines())[0]).toContain(
+      'VECTOR_GITHUB_TOKEN из Secrets',
+    );
+    expect((await service.statusLines())[1]).toContain('приватные');
+  });
+
+  it('goes on with the loop’s token, or none, when the secret is missing, blank or unreadable — and never throws', async () => {
+    for (const secret of [null, '   ', new Error('decrypt failed')]) {
+      const { service } = build({ secret, loopToken: 'ghp_loop' });
+
+      collect.mockReset();
+      collect.mockResolvedValue([repoFact('me/a')]);
+      await service.sync();
+
+      expect(collect).toHaveBeenCalledWith('me', ['ghp_loop']);
+      expect((await service.statusLines())[0]).toContain('в Secrets не найден');
+    }
+
+    const bare = build();
+
+    collect.mockReset();
+    collect.mockResolvedValue([]);
+    await bare.service.sync();
+
+    expect(collect).toHaveBeenCalledWith('me', []);
+  });
+
+  it('never repeats a token and never prints one', async () => {
+    const { service } = build({ secret: 'same', loopToken: 'same' });
+
+    collect.mockResolvedValue([]);
+    await service.sync();
+
+    expect(collect).toHaveBeenCalledWith('me', ['same']);
+    expect((await service.statusLines()).join('\n')).not.toContain('same');
   });
 });
 

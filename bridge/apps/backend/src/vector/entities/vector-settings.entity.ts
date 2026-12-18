@@ -25,6 +25,11 @@ export class VectorSettings {
   @Column({ type: 'jsonb', default: () => `'[]'` })
   githubLogins: string[];
 
+  // Every repository Vector creates is private unless the owner says otherwise for that one repository at creation (stage 5 reads this; there is no
+  // switch that makes new repositories public by default).
+  @Column({ type: 'boolean', default: true })
+  newReposPrivate: boolean;
+
   // Whether a model may refine the counters' levels. What it sees is aggregated (languages, topics, counts), never a repository's name or description.
   @Column({ type: 'boolean', default: true })
   llmEnabled: boolean;

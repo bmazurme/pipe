@@ -58,6 +58,8 @@ describe('VectorService', () => {
     const second = await service.settings();
 
     expect(first.models).toEqual(['haiku', 'deepseek', 'qwen', 'gpt']);
+    expect(first.githubLogins).toEqual(['ntlstl']);
+    expect(first.newReposPrivate).toBe(true);
     expect(first.enabled).toBe(true);
     expect(second).toBe(first);
     expect(repo.save).toHaveBeenCalledTimes(1);

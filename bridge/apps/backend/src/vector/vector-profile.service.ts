@@ -4,8 +4,10 @@ import { Interval } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Not, Repository } from 'typeorm';
 
+import { DeploymentAccessService } from '../auth/deployment-access';
 import { LeaderOnly } from '../leader/leader-only.decorator';
 import { TelegramCommandRegistry } from '../loop/telegram-callbacks';
+import { SecretsService } from '../secrets/secrets.service';
 import { NotifyService } from '../telegram/notify.service';
 import { VectorEvidence } from './entities/vector-evidence.entity';
 import { VectorSkill } from './entities/vector-skill.entity';
@@ -17,6 +19,7 @@ import { countersOf, evidenceHash } from './profile-counters';
 import type { SkillDigest } from './profile-llm';
 import { diffText, profileText } from './profile-text';
 import { SKILLS, TAXONOMY_VERSION, findSkill } from './taxonomy';
+import { GITHUB_TOKEN_SECRET } from './vector-defaults';
 import { VectorProfileLlmService } from './vector-profile-llm.service';
 import { VectorService } from './vector.service';
 
@@ -55,6 +58,9 @@ export class VectorProfileService implements OnModuleInit {
     @Optional() private readonly notifier?: NotifyService,
     @Optional() private readonly config?: ConfigService,
     @Optional() private readonly commands?: TelegramCommandRegistry,
+    // The owner's own GitHub token lives in their Secrets (VECTOR_GITHUB_TOKEN); it is read here, on the server, and never leaves it.
+    @Optional() private readonly secrets?: SecretsService,
+    @Optional() private readonly access?: DeploymentAccessService,
   ) {}
 
   onModuleInit(): void {
@@ -75,7 +81,7 @@ export class VectorProfileService implements OnModuleInit {
   /** Reads every configured account. One that fails keeps its old evidence; the others are still read. */
   async sync(now = new Date()): Promise<SyncResult[]> {
     const settings = await this.vector.settings();
-    const token = this.config?.get<string>('LOOP_GITHUB_TOKEN') || undefined;
+    const { tokens } = await this.githubTokens();
     const results: SyncResult[] = [];
 
     for (const login of settings.githubLogins) {
@@ -87,7 +93,7 @@ export class VectorProfileService implements OnModuleInit {
       source.lastSyncAt = now;
 
       try {
-        const facts = await collectGithub(login, token);
+        const facts = await collectGithub(login, tokens);
         const items = facts.flatMap(evidenceOf);
 
         await this.replaceEvidence(key, items);
@@ -125,6 +131,36 @@ export class VectorProfileService implements OnModuleInit {
         );
       }
     });
+  }
+
+  // The GitHub tokens, in the order they are tried: the owner's own one from their Secrets (it sees their private repositories), then the loop's, then none at
+  // all (public data). A missing or unreadable one only means the next is used.
+  async githubTokens(): Promise<{ tokens: string[]; own: boolean }> {
+    const tokens: string[] = [];
+    let own = false;
+
+    try {
+      const ownerId = await this.access?.ownerId();
+      const secret =
+        ownerId == null
+          ? null
+          : await this.secrets?.findValueByName(ownerId, GITHUB_TOKEN_SECRET);
+
+      if (secret?.trim()) {
+        tokens.push(secret.trim());
+        own = true;
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Vector: ${GITHUB_TOKEN_SECRET} could not be read: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+
+    const loop = this.config?.get<string>('LOOP_GITHUB_TOKEN');
+
+    if (loop && !tokens.includes(loop)) tokens.push(loop);
+
+    return { tokens, own };
   }
 
   // ---- building the profile
@@ -303,7 +339,10 @@ export class VectorProfileService implements OnModuleInit {
     const settings = await this.vector.settings();
     const sources = await this.sources.find({ order: { key: 'ASC' } });
     const count = await this.skills.count();
+    const { own } = await this.githubTokens();
     const lines = [
+      `Токен GitHub: ${own ? `${GITHUB_TOKEN_SECRET} из Secrets (видны и приватные репозитории своего аккаунта)` : `${GITHUB_TOKEN_SECRET} в Secrets не найден — читаются только публичные репозитории (страница Secrets → добавить)`}.`,
+      `Новые репозитории Vector: ${settings.newReposPrivate ? 'приватные' : 'как решите при создании'}.`,
       `Профиль: ${count > 0 ? `${count} навыков с данными из ${SKILLS.length}` : 'ещё не построен'}${settings.llmEnabled ? '' : ' (модель выключена)'}.`,
     ];
 

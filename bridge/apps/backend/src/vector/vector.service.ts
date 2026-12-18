@@ -7,6 +7,7 @@ import { TelegramChatsService } from '../telegram/telegram-chats.service';
 import { TelegramService } from '../telegram/telegram.service';
 import { VectorSettings } from './entities/vector-settings.entity';
 import {
+  DEFAULT_GITHUB_LOGINS,
   DEFAULT_MODELS,
   DEFAULT_TIMEZONE,
   MODEL_CHOICES,
@@ -73,7 +74,8 @@ export class VectorService implements OnModuleInit {
         chatId: null,
         chatTitle: null,
         models: DEFAULT_MODELS,
-        githubLogins: [],
+        githubLogins: DEFAULT_GITHUB_LOGINS,
+        newReposPrivate: true,
         llmEnabled: true,
         lastSyncAt: null,
         timezone: DEFAULT_TIMEZONE,

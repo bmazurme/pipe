@@ -63,7 +63,7 @@ describe('collectGithub', () => {
       '/repos/me/new/languages': () => json({ TypeScript: 100 }),
       '/repos/me/old/languages': () => json({ Python: 50 }),
     });
-    const facts = await collectGithub('me', undefined, fetcher);
+    const facts = await collectGithub('me', [], fetcher);
 
     expect(facts.map((fact) => fact.ref)).toEqual(['me/new', 'me/old']);
     expect(facts[0]).toMatchObject({
@@ -82,11 +82,77 @@ describe('collectGithub', () => {
           : json([repos[1]]),
       '/languages': () => json({ TypeScript: 1 }),
     });
-    const facts = await collectGithub('me', 'ghp_secret', fetcher);
+    const facts = await collectGithub('me', ['ghp_secret'], fetcher);
 
     expect(facts).toHaveLength(1);
-    expect(calls[0].token).toBe('ghp_secret');
-    expect(calls[1].token).toBeUndefined();
+    expect(
+      calls
+        .filter((call) => call.url.includes('/users/me/repos'))
+        .map((call) => call.token),
+    ).toEqual(['ghp_secret', undefined]);
+  });
+
+  it('reads the private repositories too when a token is the account’s own, and hides nothing from the model-free counters', async () => {
+    const priv = {
+      name: 'secret',
+      full_name: 'me/secret',
+      fork: false,
+      size: 300,
+      pushed_at: '2026-12-05T00:00:00Z',
+      topics: [],
+      private: true,
+    };
+    const { fetcher, calls } = fake({
+      '/user/repos': (token) =>
+        token === 'mine' ? json([priv]) : json({}, 401),
+      '/user': () => json({ login: 'Me' }),
+      '/repos/me/secret/languages': (token) =>
+        token === 'mine' ? json({ Python: 10 }) : json({}, 404),
+    });
+    const facts = await collectGithub('me', ['mine'], fetcher);
+
+    expect(facts.map((fact) => fact.ref)).toEqual(['me/secret']);
+    expect(
+      calls.some((call) =>
+        call.url.endsWith(
+          '/user/repos?affiliation=owner&sort=pushed&per_page=100',
+        ),
+      ),
+    ).toBe(true);
+    expect(calls.some((call) => call.url.includes('/users/me/repos'))).toBe(
+      false,
+    );
+  });
+
+  it('lists only public repositories when the token is someone else’s, trying every token before none', async () => {
+    const { fetcher, calls } = fake({
+      '/users/me/repos': (token) =>
+        token === 'second' ? json([repos[1]]) : json({}, 403),
+      '/user': () => json({ login: 'someone-else' }),
+      '/languages': () => json({ Go: 1 }),
+    });
+    const facts = await collectGithub('me', ['first', 'second'], fetcher);
+
+    expect(facts).toHaveLength(1);
+    expect(calls.some((call) => call.url.includes('/user/repos'))).toBe(false);
+    expect(
+      calls
+        .filter((call) => call.url.includes('/users/me/repos'))
+        .map((call) => call.token),
+    ).toEqual(['first', 'second']);
+  });
+
+  it('falls back to the public list when the own listing is refused', async () => {
+    const { fetcher } = fake({
+      '/user/repos': () => json({ message: 'nope' }, 403),
+      '/users/me/repos': () => json([repos[1]]),
+      '/user': () => json({ login: 'me' }),
+      '/languages': () => json({ Go: 1 }),
+    });
+
+    expect(
+      (await collectGithub('me', ['mine'], fetcher)).map((f) => f.ref),
+    ).toEqual(['me/new']);
   });
 
   it('keeps the others when one repository’s languages cannot be read', async () => {
@@ -96,23 +162,23 @@ describe('collectGithub', () => {
       '/repos/me/old/languages': () => json({ Go: 5 }),
     });
 
-    expect(
-      (await collectGithub('me', undefined, fetcher)).map((f) => f.ref),
-    ).toEqual(['me/old']);
+    expect((await collectGithub('me', [], fetcher)).map((f) => f.ref)).toEqual([
+      'me/old',
+    ]);
   });
 
   it('says why an account cannot be read: not found, rate limit, other status, not a login', async () => {
     await expect(
       collectGithub(
         'ghost',
-        undefined,
+        [],
         fake({ '/users/ghost': () => json({}, 404) }).fetcher,
       ),
     ).rejects.toThrow('аккаунт не найден');
     await expect(
       collectGithub(
         'me',
-        undefined,
+        [],
         fake({
           '/users/me': () => json({}, 403, { 'x-ratelimit-remaining': '0' }),
         }).fetcher,
@@ -121,13 +187,13 @@ describe('collectGithub', () => {
     await expect(
       collectGithub(
         'me',
-        undefined,
+        [],
         fake({ '/users/me': () => json({}, 502) }).fetcher,
       ),
     ).rejects.toThrow('GitHub 502');
-    await expect(
-      collectGithub('a b', undefined, fake({}).fetcher),
-    ).rejects.toThrow('не логин');
+    await expect(collectGithub('a b', [], fake({}).fetcher)).rejects.toThrow(
+      'не логин',
+    );
   });
 
   it('accepts only the shape of a GitHub login', () => {

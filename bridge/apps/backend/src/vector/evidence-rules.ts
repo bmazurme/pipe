@@ -162,7 +162,8 @@ export function evidenceOf(repo: RepoFact): EvidenceItem[] {
     const text = `${repo.ref}: ${why}; ${repo.sizeKb} КБ; последний коммит ${pushed}`;
 
     return {
-      ref: repo.ref,
+      // The name of a repository (a private one may name a client) stays in the encrypted text; the plain column holds only a digest of it.
+      ref: sha(repo.ref).slice(0, 16),
       skillId,
       weight: Math.round(base * Math.min(1, affinity) * 1000) / 1000,
       text,

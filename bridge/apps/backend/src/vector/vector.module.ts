@@ -5,6 +5,7 @@ import { AuthModule } from '../auth/auth.module';
 import { ChatModule } from '../chat/chat.module';
 import { LeaderModule } from '../leader/leader.module';
 import { LoopModule } from '../loop/loop.module';
+import { SecretsModule } from '../secrets/secrets.module';
 import { TelegramModule } from '../telegram/telegram.module';
 import { VectorEvidence } from './entities/vector-evidence.entity';
 import { VectorSettings } from './entities/vector-settings.entity';
@@ -31,6 +32,7 @@ import { VectorService } from './vector.service';
     LeaderModule,
     AuthModule,
     ChatModule,
+    SecretsModule,
   ],
   providers: [VectorService, VectorProfileService, VectorProfileLlmService],
   exports: [VectorService],
