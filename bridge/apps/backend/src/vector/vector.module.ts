@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { AuthModule } from '../auth/auth.module';
 import { ChatModule } from '../chat/chat.module';
+import { LabModule } from '../lab/lab.module';
 import { LeaderModule } from '../leader/leader.module';
 import { LoopModule } from '../loop/loop.module';
 import { SecretsModule } from '../secrets/secrets.module';
@@ -10,6 +11,7 @@ import { TelegramModule } from '../telegram/telegram.module';
 import { HabrArticle } from '../habr/entities/habr-article.entity';
 import { VectorEvidence } from './entities/vector-evidence.entity';
 import { VectorForecast } from './entities/vector-forecast.entity';
+import { VectorRepoProposal } from './entities/vector-repo-proposal.entity';
 import { VectorSprintItem } from './entities/vector-sprint-item.entity';
 import { VectorSprint } from './entities/vector-sprint.entity';
 import { VectorSettings } from './entities/vector-settings.entity';
@@ -21,13 +23,14 @@ import { VectorQuestion } from './entities/vector-question.entity';
 import { VectorForecastLlmService } from './vector-forecast-llm.service';
 import { VectorForecastService } from './vector-forecast.service';
 import { VectorInterviewService } from './vector-interview.service';
+import { VectorRepoService } from './vector-repo.service';
 import { VectorSprintService } from './vector-sprint.service';
 import { VectorProfileLlmService } from './vector-profile-llm.service';
 import { VectorProfileService } from './vector-profile.service';
 import { VectorService } from './vector.service';
 
 // The owner's skills profile, directions and sprints (VECTOR-PLAN.md). Stage 0: settings, the skills list, /vector… commands. Stage 1: the profile from
-// GitHub. Stage 2: the interview in Telegram. Stage 3: directions for 1/2/3 years. Stage 4: weekly sprints. No HTTP endpoints yet.
+// GitHub. Stage 2: the interview in Telegram. Stage 3: directions for 1/2/3 years. Stage 4: weekly sprints. Stage 5: practice repositories (made on the owner's confirmation, then connected to Lab). No HTTP endpoints yet.
 @Module({
   imports: [
     TypeOrmModule.forFeature([
@@ -42,6 +45,7 @@ import { VectorService } from './vector.service';
       HabrArticle,
       VectorSprint,
       VectorSprintItem,
+      VectorRepoProposal,
     ]),
     TelegramModule,
     LoopModule,
@@ -49,6 +53,7 @@ import { VectorService } from './vector.service';
     AuthModule,
     ChatModule,
     SecretsModule,
+    LabModule,
   ],
   providers: [
     VectorService,
@@ -58,6 +63,7 @@ import { VectorService } from './vector.service';
     VectorForecastLlmService,
     VectorForecastService,
     VectorSprintService,
+    VectorRepoService,
   ],
   exports: [VectorService],
 })

@@ -56,5 +56,7 @@ import { LabSchedulesService } from './lab-schedules.service';
     LabSchedulesService,
     LabKnowledgeService,
   ],
+  // Vector connects the repositories it makes to Lab as projects and gives them a first task.
+  exports: [LabProjectsService, LabRunsService],
 })
 export class LabModule {}

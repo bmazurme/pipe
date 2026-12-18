@@ -59,6 +59,7 @@ import { HabrSettings } from '../habr/entities/habr-settings.entity';
 import { HabrArticle } from '../habr/entities/habr-article.entity';
 import { VectorEvidence } from '../vector/entities/vector-evidence.entity';
 import { VectorForecast } from '../vector/entities/vector-forecast.entity';
+import { VectorRepoProposal } from '../vector/entities/vector-repo-proposal.entity';
 import { VectorSprintItem } from '../vector/entities/vector-sprint-item.entity';
 import { VectorSprint } from '../vector/entities/vector-sprint.entity';
 import { VectorQuestion } from '../vector/entities/vector-question.entity';
@@ -179,4 +180,5 @@ export const ENTITIES = [
   VectorForecast,
   VectorSprint,
   VectorSprintItem,
+  VectorRepoProposal,
 ];

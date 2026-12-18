@@ -19,3 +19,5 @@ export const DEFAULT_TIMEZONE = 'Europe/Moscow';
 export const DEFAULT_GITHUB_LOGINS = ['ntlstl'];
 // The name of the owner's secret (Secrets page) that holds that account's GitHub token.
 export const GITHUB_TOKEN_SECRET = 'VECTOR_GITHUB_TOKEN';
+// A second token of the same account (a pool of keys, not one): used when the first is refused, expired or rate-limited.
+export const GITHUB_TOKEN_SECRET_2 = 'VECTOR_GITHUB_TOKEN_2';
