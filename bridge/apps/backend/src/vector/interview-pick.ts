@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 
 import { QUESTION_BANK, type QuestionTemplate } from './question-bank';
+import { importanceBoost } from './question-reason';
 import { type Dimension, findSkill } from './taxonomy';
 
 // Which question is next: the skill the profile is least sure about, from a dimension other than the one asked last (so that an evening of sales questions is
-// not followed by another), and a question never asked before. No fitted weights yet — importance by target direction comes with the directions (stage 3).
+// not followed by another), and a question never asked before. A skill the best directions of the forecast need and the profile has no data on goes first.
 
 export interface PickInput {
   /** Template ids already asked (answered or skipped): never asked again. */
@@ -13,6 +14,8 @@ export interface PickInput {
   confidence: ReadonlyMap<string, number>;
   /** The dimension of the question asked most recently. */
   lastDimension?: Dimension;
+  /** 0..1 per skill the best directions need and the profile lacks (question-reason.ts): such a skill is asked about first. */
+  importance?: ReadonlyMap<string, number>;
 }
 
 const SAME_DIMENSION_PENALTY = 0.25;
@@ -29,7 +32,8 @@ export function pickQuestion(input: PickInput): QuestionTemplate | null {
 
     const unknown = 1 - (input.confidence.get(template.skillId) ?? 0);
     const score =
-      unknown -
+      unknown +
+      importanceBoost(unknown, input.importance?.get(template.skillId) ?? 0) -
       (input.lastDimension === skill.dimension ? SAME_DIMENSION_PENALTY : 0);
 
     // Ties keep the bank's order, so the choice is the same on every run.

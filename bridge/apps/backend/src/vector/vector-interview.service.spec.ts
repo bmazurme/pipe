@@ -24,7 +24,13 @@ interface Row {
   answer: string | null;
 }
 
-function build(over: { sendOk?: boolean; chatId?: string | undefined } = {}) {
+function build(
+  over: {
+    sendOk?: boolean;
+    chatId?: string | undefined;
+    forecast?: unknown;
+  } = {},
+) {
   const settings = {
     enabled: true,
     timezone: 'Europe/Moscow',
@@ -111,6 +117,7 @@ function build(over: { sendOk?: boolean; chatId?: string | undefined } = {}) {
     replies,
     callbacks,
     commands,
+    over.forecast as never,
   );
 
   service.onModuleInit();
@@ -146,6 +153,46 @@ describe('VectorInterviewService.tick', () => {
     expect(JSON.stringify(sent[0].reply_markup)).toContain(
       `vec:skip:${db.rows[0].id}`,
     );
+  });
+
+  it('asks first about what the best directions need and explains why, so the missing information is asked for by the bot itself', async () => {
+    const forecast = {
+      latest: jest.fn(async () => ({
+        runAt: new Date(),
+        lines: [
+          {
+            horizon: 1,
+            rank: 1,
+            directionName: 'Presale / solution-инженер',
+            unknown: ['sales.negotiation'],
+          },
+        ],
+      })),
+    };
+    const { service, sent } = build({ forecast });
+
+    await service.tick(NOON);
+
+    const text = String(sent[0].text);
+
+    expect(text).toContain('Переговоры и возражения');
+    expect(text).toContain('Зачем спрашиваю');
+    expect(text).toContain('«Presale / solution-инженер»');
+  });
+
+  it('asks anyway, by unknown-ness, when the forecast cannot be read', async () => {
+    const { service, sent } = build({
+      forecast: {
+        latest: async () => {
+          throw new Error('db down');
+        },
+      },
+    });
+
+    await service.tick(NOON);
+
+    expect(sent).toHaveLength(1);
+    expect(String(sent[0].text)).not.toContain('Зачем спрашиваю');
   });
 
   it('keeps to the daily limit, the hours, the gap between questions, and one open question at a time', async () => {

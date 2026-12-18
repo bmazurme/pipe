@@ -343,6 +343,11 @@ export class VectorProfileService implements OnModuleInit {
     }
   }
 
+  /** Reads every account and builds the profile now (what the owner's /vector_sync does), unless a read is running. Null = skipped or failed. */
+  async refresh(): Promise<SyncResult[] | null> {
+    return this.runOnce();
+  }
+
   private async runOnce(): Promise<SyncResult[] | null> {
     if (this.running) return null;
 

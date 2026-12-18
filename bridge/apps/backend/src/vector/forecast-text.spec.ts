@@ -21,7 +21,7 @@ const line = (over: Partial<ForecastLine> = {}): ForecastLine => ({
 
 describe('directionsText', () => {
   it('says there is no forecast yet and how to get one', () => {
-    expect(directionsText([], null, null)).toContain('/vector_sync');
+    expect(directionsText([], null, null)).toContain('строится сам');
   });
 
   it('shows fit, coverage, demand, honest «no trend yet», gaps and what is not measured', () => {
@@ -67,5 +67,26 @@ describe('directionsText', () => {
     expect(all).not.toContain('4. ');
     expect(two.match(/Через/g)?.length).toBe(1);
     expect(all.length).toBeLessThanOrEqual(3800);
+  });
+
+  it('marks the directions the owner is interested in with a star', () => {
+    const text = directionsText([line({ interested: true })], null, null);
+
+    expect(text).toContain('1. ★ DevOps / SRE');
+    expect(directionsText([line()], null, null)).not.toContain('★ DevOps');
+  });
+
+  it('says what the module will ask about on its own: the unmeasured skills of the best directions', () => {
+    const text = directionsText(
+      [line({ unknown: ['technical.security', 'sales.discovery'] })],
+      null,
+      null,
+    );
+
+    expect(text).toContain('Не хватает данных по: Безопасность');
+    expect(text).toContain('спрошу об этом в вопросах интервью');
+    expect(directionsText([line({ unknown: [] })], null, null)).not.toContain(
+      'Не хватает данных по',
+    );
   });
 });
