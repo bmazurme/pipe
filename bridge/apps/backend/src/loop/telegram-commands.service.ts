@@ -16,11 +16,18 @@ import { MergeService } from './merge.service';
 import {
   TelegramCallbackRegistry,
   TelegramCommandRegistry,
+  TelegramReplyRegistry,
 } from './telegram-callbacks';
 
 export interface TelegramUpdate extends ObservedUpdate {
   update_id?: number;
-  message?: { text?: string; chat?: TelegramChatInfo };
+  message?: {
+    message_id?: number;
+    text?: string;
+    chat?: TelegramChatInfo;
+    // Set when the owner used Telegram's «Reply» on one of the bot's messages.
+    reply_to_message?: { message_id?: number };
+  };
   callback_query?: {
     id?: string;
     data?: string;
@@ -59,6 +66,8 @@ export class TelegramCommandsService {
     @Optional() private readonly callbacks?: TelegramCallbackRegistry,
     // Commands other modules own (`/habr…`).
     @Optional() private readonly commands?: TelegramCommandRegistry,
+    // Free text a module waits for (the Vector module's interview answers).
+    @Optional() private readonly replies?: TelegramReplyRegistry,
   ) {}
 
   // The one destructive action waiting for a code. In memory on purpose: a restart cancels it, which is the safe way to forget.
@@ -139,6 +148,18 @@ export class TelegramCommandsService {
       !text ||
       String(chatId) !== this.telegram.chatId()
     ) {
+      return;
+    }
+
+    // Not a command: an answer to a question some module asked, or nothing (ignored, as it always was).
+    if (!text.trim().startsWith('/')) {
+      const answer = await this.replies?.dispatch(
+        text,
+        update.message?.reply_to_message?.message_id ?? null,
+      );
+
+      if (answer) await this.telegram.send(answer);
+
       return;
     }
 
