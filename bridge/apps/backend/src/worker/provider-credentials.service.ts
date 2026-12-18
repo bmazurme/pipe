@@ -6,6 +6,8 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
+import type { KeyProbeResultDto, KeyProbeTargetDto } from './dto/key-probe.dto';
+import { PROBE_BATCH, probeDue } from './provider-key-probe';
 import type { CreateProviderCredentialDto } from './dto/create-provider-credential.dto';
 import { ClaimedProviderDto } from './dto/provider-credential-response.dto';
 import {
@@ -190,6 +192,65 @@ export class ProviderCredentialsService {
           }
         : {}),
     };
+  }
+
+  // The keys of this account that are due for their daily liveness probe, handed to the worker that asks (and so able to reach them: a key limited
+  // to other workers is not offered). Marked as handed out first, so a second worker polling a moment later gets other keys, or none.
+  async dueProbes(
+    userId: number,
+    workerId: number | undefined,
+    now: Date = new Date(),
+  ): Promise<KeyProbeTargetDto[]> {
+    const rows = await this.repository.find({
+      where: { userId },
+      order: { id: 'ASC' },
+    });
+    const due = rows
+      .filter(
+        (row) =>
+          probeDue(row, now) &&
+          (!row.allowedWorkerIds ||
+            (workerId !== undefined &&
+              row.allowedWorkerIds.includes(workerId))),
+      )
+      .slice(0, PROBE_BATCH);
+
+    if (due.length > 0) {
+      await this.repository.update(
+        due.map((row) => row.id),
+        { probeClaimedAt: now },
+      );
+    }
+
+    return due.map((row) => ({
+      id: row.id,
+      provider: row.provider,
+      apiKey: row.apiKey,
+      baseUrl: row.baseUrl,
+      model: row.model,
+      route: row.route,
+      authScheme: row.authScheme,
+      extraHeaders: row.extraHeaders,
+      timeoutSec: row.timeoutSec,
+    }));
+  }
+
+  // What a worker found. Best-effort on its side; a result for a key that is gone (deleted meanwhile) is simply dropped.
+  async recordProbe(
+    id: number,
+    userId: number,
+    result: KeyProbeResultDto,
+    now: Date = new Date(),
+  ): Promise<void> {
+    await this.repository.update(
+      { id, userId },
+      {
+        probedAt: now,
+        probeClaimedAt: null,
+        probeStatus: result.status,
+        probeNote: result.note?.trim().slice(0, 200) || null,
+      },
+    );
   }
 
   // What the claim and the launch checks need to know about the key a custom job names; null when it is not the owner's.

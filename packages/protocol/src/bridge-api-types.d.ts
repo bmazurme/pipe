@@ -1225,6 +1225,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/worker/key-probes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["KeyProbesController_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/worker/status": {
         parameters: {
             query?: never;
@@ -4587,6 +4603,11 @@ export interface components {
             preset?: string;
             allowedWorkerIds?: number[];
         };
+        KeyProbeResultDto: {
+            note?: string | null;
+            /** @enum {string} */
+            status: "ok" | "auth" | "quota" | "error" | "unreachable";
+        };
         WorkerHeartbeatStatusDto: {
             name: string;
             /** Format: date-time */
@@ -4668,6 +4689,19 @@ export interface components {
             name: string;
             key: string;
         };
+        KeyProbeTargetDto: {
+            id: number;
+            provider: string;
+            apiKey: string;
+            baseUrl: string | null;
+            model: string | null;
+            route: string;
+            authScheme: string;
+            extraHeaders: {
+                [key: string]: string;
+            } | null;
+            timeoutSec: number | null;
+        };
         WorkerConfigResponseDto: {
             models: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex")[] | null;
             capabilities: "fusion"[];
@@ -4687,6 +4721,7 @@ export interface components {
             limitProbe: {
                 claudeToken: string;
             };
+            keyProbes: components["schemas"]["KeyProbeTargetDto"][];
         };
         UpdateWorkerDto: {
             models?: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex")[] | null;
@@ -7603,6 +7638,29 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    KeyProbesController_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeyProbeResultDto"];
+            };
+        };
         responses: {
             204: {
                 headers: {

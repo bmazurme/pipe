@@ -621,6 +621,7 @@ export class WorkersService implements OnModuleInit {
       limitsRefreshMin: worker.limitsRefreshMin ?? 0,
       limitsRefreshRequestedAt: worker.limitsRefreshRequestedAt ?? null,
       limitProbe: null,
+      keyProbes: [],
       capabilities: worker.capabilities ?? [],
     };
   }

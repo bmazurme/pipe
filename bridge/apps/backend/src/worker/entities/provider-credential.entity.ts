@@ -116,4 +116,18 @@ export class ProviderCredential extends BaseEntity {
   // Only these workers may use the key (it points at a server only they can reach); null = any.
   @Column({ type: 'int', array: true, nullable: true })
   allowedWorkerIds: number[] | null;
+
+  // The daily liveness probe (provider-key-probe.ts): when a worker last tried the key, when it was last handed one to try (so two workers do not
+  // both), what the provider said and a few words about it.
+  @Column({ type: 'timestamp', nullable: true })
+  probedAt: Date | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  probeClaimedAt: Date | null;
+
+  @Column({ type: 'varchar', length: 12, nullable: true })
+  probeStatus: string | null;
+
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  probeNote: string | null;
 }

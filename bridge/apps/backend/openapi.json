@@ -2626,6 +2626,39 @@
         ]
       }
     },
+    "/api/v1/worker/key-probes/{id}": {
+      "post": {
+        "operationId": "KeyProbesController_report",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeyProbeResultDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "KeyProbes"
+        ]
+      }
+    },
     "/api/v1/worker/status": {
       "get": {
         "operationId": "WorkerStatusController_getStatus",
@@ -10548,6 +10581,29 @@
           "name"
         ]
       },
+      "KeyProbeResultDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 200
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "auth",
+              "quota",
+              "error",
+              "unreachable"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
       "WorkerHeartbeatStatusDto": {
         "type": "object",
         "properties": {
@@ -10914,6 +10970,56 @@
           "key"
         ]
       },
+      "KeyProbeTargetDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "apiKey": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "model": {
+            "type": "string",
+            "nullable": true
+          },
+          "route": {
+            "type": "string"
+          },
+          "authScheme": {
+            "type": "string"
+          },
+          "extraHeaders": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "timeoutSec": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "apiKey",
+          "baseUrl",
+          "model",
+          "route",
+          "authScheme",
+          "extraHeaders",
+          "timeoutSec"
+        ]
+      },
       "WorkerConfigResponseDto": {
         "type": "object",
         "properties": {
@@ -10999,6 +11105,12 @@
             "required": [
               "claudeToken"
             ]
+          },
+          "keyProbes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KeyProbeTargetDto"
+            }
           }
         },
         "required": [
@@ -11016,7 +11128,8 @@
           "vpnStandbyLinks",
           "limitsRefreshMin",
           "limitsRefreshRequestedAt",
-          "limitProbe"
+          "limitProbe",
+          "keyProbes"
         ]
       },
       "UpdateWorkerDto": {

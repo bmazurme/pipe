@@ -19,6 +19,7 @@ import { LimitAlertState } from './entities/limit-alert-state.entity';
 import { LimitAlertsService } from './limit-alerts.service';
 import { ProviderCredential } from './entities/provider-credential.entity';
 import { Worker } from './entities/worker.entity';
+import { KeyProbesController } from './key-probes.controller';
 import { ProviderCredentialsController } from './provider-credentials.controller';
 import { ProviderCredentialsService } from './provider-credentials.service';
 import { RunCredentialsService } from './run-credentials.service';
@@ -55,6 +56,7 @@ import { WorkersService } from './workers.service';
     ClaudeCredentialsController,
     CodexCredentialsController,
     ProviderCredentialsController,
+    KeyProbesController,
     WorkerStatusController,
     WorkersController,
   ],

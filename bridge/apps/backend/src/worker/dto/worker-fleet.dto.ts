@@ -30,6 +30,7 @@ import {
   proxyHasCredentials,
 } from '../vless-link';
 import { JobModel } from '../entities/job.entity';
+import type { KeyProbeTargetDto } from './key-probe.dto';
 import { Worker } from '../entities/worker.entity';
 
 export const LIMITS_REFRESH_OPTIONS = [0, 15, 30, 60, 120];
@@ -336,6 +337,8 @@ export class WorkerConfigResponseDto {
   limitsRefreshMin: number;
   limitsRefreshRequestedAt: Date | null;
   limitProbe: { claudeToken: string } | null;
+  // The stored API keys this worker should try now, with what it needs to send the request (empty when none is due). See provider-key-probe.ts.
+  keyProbes: KeyProbeTargetDto[];
   // What this worker is set up to do besides running a model (see capabilities.ts).
   @ApiProperty({ enum: WORKER_CAPABILITIES, isArray: true })
   capabilities: WorkerCapability[];

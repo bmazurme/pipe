@@ -16,6 +16,7 @@ import { ClaudeCredential } from '../worker/entities/claude-credential.entity';
 import { CodexCredential } from '../worker/entities/codex-credential.entity';
 import { ProviderCredential } from '../worker/entities/provider-credential.entity';
 import { Worker } from '../worker/entities/worker.entity';
+import { probeNote, probeUsable } from '../worker/provider-key-probe';
 import { isWorkerOnline } from '../worker/worker-online';
 import {
   assessPool,
@@ -189,9 +190,13 @@ export class PoolAuditService {
         members: providers
           ? providers
               .filter((row) => row.provider === provider)
-              .map((row) => ({ name: row.name, usable: true }))
+              .map((row) => ({
+                name: row.name,
+                usable: probeUsable(row.probeStatus),
+                note: probeNote(row.probeStatus, row.probeNote),
+              }))
           : null,
-        fix: `Worker → «Ключи и подключения» → «API-ключи моделей»: добавьте второй ключ ${PROVIDER_TITLES[provider]} (другой аккаунт или проект), чтобы лимит одного не останавливал запросы.`,
+        fix: `Worker → «Ключи и подключения» → «API-ключи моделей»: добавьте второй ключ ${PROVIDER_TITLES[provider]} (другой аккаунт или проект), чтобы лимит одного не останавливал запросы. Ключ, который воркер проверил и провайдер не принял (или на нём нет денег), замените.`,
       });
     }
 
@@ -266,7 +271,7 @@ export class PoolAuditService {
         PROVIDER_TITLES[provider],
         providers
           .filter((row) => row.provider === provider)
-          .map(() => ({ usable: true })),
+          .map((row) => ({ usable: probeUsable(row.probeStatus) })),
       );
     }
 

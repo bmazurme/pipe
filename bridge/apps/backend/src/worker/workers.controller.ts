@@ -6,6 +6,7 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   ParseIntPipe,
   Patch,
@@ -30,6 +31,7 @@ import {
   WorkerResponseDto,
 } from './dto/worker-fleet.dto';
 import { limitProbeWanted } from './limit-probe';
+import { ProviderCredentialsService } from './provider-credentials.service';
 import { RunCredentialsService } from './run-credentials.service';
 import { WorkersService } from './workers.service';
 import { RequireStepUp } from '../auth/step-up/require-step-up.decorator';
@@ -42,6 +44,7 @@ export class WorkersController {
   constructor(
     private readonly workersService: WorkersService,
     private readonly runCredentials: RunCredentialsService,
+    @Optional() private readonly providerKeys?: ProviderCredentialsService,
   ) {}
 
   @Get()
@@ -95,6 +98,11 @@ export class WorkersController {
 
       config.limitProbe = claudeToken ? { claudeToken } : null;
     }
+
+    // The stored API keys that are due for their daily liveness probe (provider-key-probe.ts): this worker tries them and reports back.
+    config.keyProbes = this.providerKeys
+      ? await this.providerKeys.dueProbes(currentUser.id, currentUser.workerId)
+      : [];
 
     return config;
   }
