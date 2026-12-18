@@ -173,6 +173,7 @@ jobs:
       - run: bash infra/standby/test-check.sh
       - run: bash infra/nas/test.sh
       - run: bash infra/vmbackup/test.sh
+      - run: bash infra/vmbackup/test-verify.sh
       - run: bash infra/ups/test.sh
       - run: bash infra/cloudagent/test.sh
       - run: bash infra/monitor/test.sh

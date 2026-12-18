@@ -17,6 +17,12 @@ const BIG = 1e15;
 // What infra/backup/restore-drill.sh posts when a drill ends — a failed one too (`ok: false` and `error`): a drill that could not run is exactly
 // the news the Dashboard exists for.
 export class RestoreDrillReportDto {
+  // What was restored when it is not the main database dump (the other site's dump, a notes/places database). Absent = the main dump.
+  @IsOptional()
+  @IsString()
+  @Matches(/^[a-z0-9][a-z0-9._-]{0,31}$/)
+  source?: string | null;
+
   // Where the drill ran (a workstation or a board), not where the backup came from.
   @IsString()
   @Matches(HOST_PATTERN)

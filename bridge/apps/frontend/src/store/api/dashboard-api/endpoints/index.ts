@@ -23,8 +23,22 @@ export interface BackupStatus {
 
 export type RestoreDrillStatus = 'ok' | 'warn' | 'bad';
 
+/** The drills of something other than the main dump (the other site's dump `vm`, the notes/places backup `nas`…), judged on their own. */
+export interface DashboardRestoreDrillSource {
+  source: string;
+  status: RestoreDrillStatus;
+  reasons: string[];
+  lastAt: string | null;
+  lastOkAt: string | null;
+  backupAgeHours: number | null;
+  restoreSeconds: number | null;
+  nextDueAt: string | null;
+}
+
 /** R7: the monthly restore drill (infra/backup/restore-drill.sh), with bridge's verdict. */
 export interface DashboardRestoreDrill {
+  /** Every other source that has ever reported; absent from an older bridge. */
+  sources?: DashboardRestoreDrillSource[];
   status: RestoreDrillStatus;
   reasons: string[];
   lastAt: string | null;

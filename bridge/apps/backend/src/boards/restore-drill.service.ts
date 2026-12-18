@@ -12,6 +12,7 @@ import {
   type DrillData,
   drillAlert,
   type DrillRow,
+  splitBySource,
 } from './restore-drill';
 import { LeaderOnly } from '../leader/leader-only.decorator';
 
@@ -22,7 +23,26 @@ const ALERT_EVERY_MS = 24 * 60 * 60_000;
 const TABLE_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
 const MAX_COUNTED_TABLES = 40;
 
+export interface DrillRecent {
+  ranAt: string;
+  host: string;
+  ok: boolean;
+  backupCreatedAt: string | null;
+  restoreSeconds: number | null;
+  tables: number | null;
+  rows: number | null;
+  lastMigration: string | null;
+  error: string | null;
+}
+
+/** The drills of something other than the main dump: the other site's dump, a notes/places database. Only sources that have reported at least once appear. */
+export interface SourceDrillView extends DrillAssessment {
+  source: string;
+  recent: DrillRecent[];
+}
+
 export interface DrillView extends DrillAssessment {
+  sources: SourceDrillView[];
   recent: {
     ranAt: string;
     host: string;
@@ -35,6 +55,20 @@ export interface DrillView extends DrillAssessment {
     error: string | null;
   }[];
   counts: Record<string, number>;
+}
+
+function recentOf(row: DrillRow): DrillRecent {
+  return {
+    ranAt: row.ranAt.toISOString(),
+    host: row.data.host,
+    ok: row.data.ok,
+    backupCreatedAt: row.data.backupCreatedAt ?? null,
+    restoreSeconds: row.data.restoreSeconds ?? null,
+    tables: row.data.tables ?? null,
+    rows: row.data.rows ?? null,
+    lastMigration: row.data.lastMigration ?? null,
+    error: row.data.error ?? null,
+  };
 }
 
 function cleanCounts(
@@ -75,6 +109,7 @@ export class RestoreDrillService {
     now = new Date(),
   ): Promise<void> {
     const data: DrillData = {
+      source: dto.source ?? null,
       host: dto.host,
       ok: dto.ok,
       backupCreatedAt: dto.backupCreatedAt ?? null,
@@ -88,11 +123,20 @@ export class RestoreDrillService {
 
     await this.drills.insert({ userId, ranAt: now, data });
 
-    const old = await this.drills.find({
+    // The newest KEEP of each source stay (a source that reports weekly must not push another one out).
+    const all = await this.drills.find({
       where: { userId },
       order: { ranAt: 'DESC', id: 'DESC' },
-      skip: KEEP,
-      select: { id: true },
+      select: { id: true, data: true },
+    });
+    const seen = new Map<string, number>();
+    const old = all.filter((row) => {
+      const key = row.data.source ?? '';
+      const count = (seen.get(key) ?? 0) + 1;
+
+      seen.set(key, count);
+
+      return count > KEEP;
     });
 
     if (old.length > 0) await this.drills.delete(old.map((row) => row.id));
@@ -102,24 +146,21 @@ export class RestoreDrillService {
   }
 
   async view(userId: number, now = new Date()): Promise<DrillView> {
-    const rows = await this.load(userId);
-    const assessment = assessDrills(rows, now);
-    const lastOk = rows.find((row) => row.data.ok);
+    const { main, others } = splitBySource(await this.load(userId));
+    const assessment = assessDrills(main, now);
+    const lastOk = main.find((row) => row.data.ok);
 
     return {
       ...assessment,
       counts: lastOk?.data.counts ?? {},
-      recent: rows.slice(0, 6).map((row) => ({
-        ranAt: row.ranAt.toISOString(),
-        host: row.data.host,
-        ok: row.data.ok,
-        backupCreatedAt: row.data.backupCreatedAt ?? null,
-        restoreSeconds: row.data.restoreSeconds ?? null,
-        tables: row.data.tables ?? null,
-        rows: row.data.rows ?? null,
-        lastMigration: row.data.lastMigration ?? null,
-        error: row.data.error ?? null,
-      })),
+      recent: main.slice(0, 6).map(recentOf),
+      sources: [...others.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([source, rows]) => ({
+          source,
+          ...assessDrills(rows, now),
+          recent: rows.slice(0, 3).map(recentOf),
+        })),
     };
   }
 
@@ -144,11 +185,20 @@ export class RestoreDrillService {
     }
   }
 
+  // Every source on its own: the main dump, and each other one that has ever reported. One message per source, so a late notes backup is not hidden by a fine main one.
   private async alert(userId: number, now: Date): Promise<void> {
-    const text = drillAlert(assessDrills(await this.load(userId), now));
+    const { main, others } = splitBySource(await this.load(userId));
+    const texts = [
+      drillAlert(assessDrills(main, now)),
+      ...[...others.entries()].map(([source, rows]) =>
+        drillAlert(assessDrills(rows, now), source),
+      ),
+    ].filter((text): text is string => text !== null);
 
-    if (text && (await this.notifier.send(text, { urgent: true }))) {
-      this.lastAlertAt = Date.now();
+    for (const text of texts) {
+      if (await this.notifier.send(text, { urgent: true })) {
+        this.lastAlertAt = Date.now();
+      }
     }
   }
 
@@ -156,7 +206,7 @@ export class RestoreDrillService {
     const rows = await this.drills.find({
       where: { userId },
       order: { ranAt: 'DESC', id: 'DESC' },
-      take: KEEP,
+      take: KEEP * 8,
     });
 
     return rows.map((row) => ({ ranAt: row.ranAt, data: row.data }));
