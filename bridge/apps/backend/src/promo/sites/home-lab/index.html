@@ -4,97 +4,1190 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>home-lab — 10″ стойка, напечатанная на 3D-принтере</title>
-<meta name="description" content="Тихая обслуживаемая 10″ стойка 5U для домашнего кластера Raspberry Pi. Полностью на 3D-принтере.">
+<meta name="description" content="Обслуживаемая 10″ стойка 5U для домашнего кластера Raspberry Pi: печатается на FDM, собирается на винтах M6, охлаждение через фильтр. Модель готова, печать впереди.">
+<meta name="robots" content="noindex, nofollow">
+<link rel="preload" href="fonts/unbounded-500-700-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/ibm-plex-sans-400-600-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="fonts/fonts.css">
+<!-- Статичная копия страницы /home-lab из репозитория ntlstl-front (app/home-lab/).
+     Тексты берутся из content.ts, стили — из landing.module.css; при их правке страницу нужно пересобрать. -->
 <style>
-:root{--ink:#16181c;--mute:#6b7280;--line:#e8e8e6;--acc:#f0781e}
-*{box-sizing:border-box;margin:0}
-html{scroll-behavior:smooth}
-body{font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:#fff;-webkit-font-smoothing:antialiased}
-a{color:inherit}
-.wrap{max-width:1040px;margin:0 auto;padding:0 28px}
-nav{display:flex;justify-content:space-between;align-items:center;padding:28px 0;font-size:15px}
-nav b{letter-spacing:.02em}
-nav a{text-decoration:none;color:var(--mute)}
-nav a:hover{color:var(--ink)}
-.hero{padding:56px 0 24px;text-align:center}
-.tag{display:inline-block;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--acc);margin-bottom:20px}
-h1{font-size:clamp(36px,6vw,64px);line-height:1.08;letter-spacing:-.02em;font-weight:700;max-width:16ch;margin:0 auto 22px}
-.lead{color:var(--mute);font-size:19px;max-width:34em;margin:0 auto 34px}
-.btn{display:inline-block;background:var(--ink);color:#fff;text-decoration:none;padding:14px 28px;border-radius:999px;font-weight:600;font-size:16px;transition:background .2s}
-.btn:hover{background:var(--acc)}
-.hero img{width:100%;max-width:760px;display:block;margin:40px auto 0}
-section{padding:84px 0;border-top:1px solid var(--line)}
-h2{font-size:clamp(26px,3.6vw,38px);letter-spacing:-.015em;line-height:1.15;margin-bottom:14px}
-.sub{color:var(--mute);max-width:36em;margin-bottom:48px}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:40px}
-.grid h3{font-size:18px;margin-bottom:8px}
-.grid h3:before{content:"";display:block;width:28px;height:3px;background:var(--acc);margin-bottom:16px}
-.grid p{color:var(--mute);font-size:16px}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:center}
-.two img{width:100%}
-.nums{display:grid;grid-template-columns:repeat(4,1fr);gap:24px;text-align:left}
-.nums div b{display:block;font-size:40px;letter-spacing:-.02em;color:var(--acc)}
-.nums div span{color:var(--mute);font-size:15px}
-.cta{text-align:center}
-.cta .sub{margin-left:auto;margin-right:auto}
-footer{border-top:1px solid var(--line);padding:32px 0;color:var(--mute);font-size:14px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
-@media(max-width:760px){.grid,.two,.nums{grid-template-columns:1fr 1fr}.grid{grid-template-columns:1fr}.two{grid-template-columns:1fr}section{padding:56px 0}}
+.page {
+  --hl-display: "Unbounded";
+  --hl-body: "IBM Plex Sans";
+  --hl-mono: "IBM Plex Mono";
+}
+html { scroll-behavior: smooth; }
+body { margin: 0; }
+/* Чертёжный лист: графитовая рамка, чипы статуса, сетка в паспорте.
+   Оформление по аналогии с proto450.ntlstl.dev; акцент — оранжевый, как ручки и ножки стойки. */
+
+.page {
+  --bg: #14171c;
+  --bg-2: #1b2028;
+  --line: #2b323d;
+  --fg: #e9ebef;
+  --muted: #98a2b0;
+  --accent: #f0781e;
+  --accent-ink: #14171c;
+  --ok: #5cc49a;
+  --part: #7fb0e8;
+  --unk: #e3ae45;
+  --grid: rgba(255, 255, 255, 0.05);
+  --f-display: var(--hl-display), "Arial Black", system-ui, sans-serif;
+  --f-body: var(--hl-body), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: var(--hl-mono), ui-monospace, "SF Mono", Menlo, monospace;
+
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--f-body);
+  font-size: 16px;
+  line-height: 1.6;
+  overflow-x: hidden;
+  color-scheme: dark;
+}
+
+.page[data-theme="light"] {
+  --bg: #f2f3f5;
+  --bg-2: #ffffff;
+  --line: #d5d9e0;
+  --fg: #14171c;
+  --muted: #556070;
+  --accent: #d9620d;
+  --accent-ink: #ffffff;
+  --ok: #17794f;
+  --part: #1f61b4;
+  --unk: #8a5a00;
+  --grid: rgba(20, 23, 28, 0.06);
+  color-scheme: light;
+}
+
+/* Без вспышки чужого фона при оверскролле */
+body:has(.page) {
+  background: #14171c;
+}
+body:has(.page[data-theme="light"]) {
+  background: #f2f3f5;
+}
+
+.page *,
+.page *::before,
+.page *::after {
+  box-sizing: border-box;
+}
+.page img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.page a {
+  color: inherit;
+}
+.page :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.skip {
+  position: absolute;
+  left: 16px;
+  top: -60px;
+  z-index: 10;
+  background: var(--accent);
+  color: var(--accent-ink) !important;
+  padding: 8px 14px;
+  border-radius: 6px;
+  text-decoration: none;
+}
+.skip:focus {
+  top: 12px;
+}
+
+.wrap {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding-inline: max(16px, env(safe-area-inset-left, 0px));
+}
+
+.section {
+  padding-block: 64px;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 8px;
+}
+
+.eyebrow {
+  font-family: var(--f-mono);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 14px;
+}
+
+.page h1,
+.page h2,
+.page h3 {
+  font-family: var(--f-display);
+  font-weight: 700;
+  line-height: 1.15;
+  margin: 0;
+  text-wrap: balance;
+}
+.page h1 {
+  font-size: clamp(26px, 3.4vw, 40px);
+  letter-spacing: -0.01em;
+}
+.page h2 {
+  font-size: clamp(22px, 3.2vw, 34px);
+  margin-bottom: 20px;
+}
+.page h3 {
+  font-size: 16px;
+  font-weight: 500;
+  margin-bottom: 10px;
+}
+.page p {
+  margin: 0 0 14px;
+  max-width: 66ch;
+}
+.lead {
+  font-size: 18px;
+  color: var(--muted);
+  max-width: 60ch;
+}
+.note {
+  font-size: 14px;
+  color: var(--muted);
+  margin-top: 16px;
+}
+
+/* Шапка */
+.top {
+  display: flex;
+  align-items: center;
+  gap: 12px 28px;
+  flex-wrap: wrap;
+  padding-block: 20px;
+}
+.brand {
+  font-family: var(--f-display);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.brand::before {
+  content: "";
+  width: 5px;
+  height: 22px;
+  background: var(--accent);
+}
+.brand span {
+  color: var(--muted);
+  font-weight: 500;
+}
+.nav {
+  display: flex;
+  gap: 6px 22px;
+  flex-wrap: wrap;
+  margin-left: auto;
+  font-size: 14px;
+  color: var(--muted);
+}
+.nav a {
+  text-decoration: none;
+  padding: 4px 0;
+}
+.nav a:hover {
+  color: var(--fg);
+}
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.lang {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.lang button {
+  font: 500 12px var(--f-mono);
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.lang button[aria-pressed="true"] {
+  background: var(--fg);
+  color: var(--bg);
+}
+.themeBtn {
+  font-size: 15px;
+  line-height: 1;
+  width: 32px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.themeBtn:hover {
+  color: var(--fg);
+}
+.back {
+  font: 500 12px var(--f-mono);
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.back:hover {
+  color: var(--fg);
+}
+
+/* Кнопки */
+.btns {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 26px;
+}
+.btn {
+  font: 600 15px var(--f-body);
+  padding: 13px 22px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--fg);
+  text-decoration: none;
+  display: inline-block;
+}
+.btn:hover {
+  filter: brightness(1.12);
+}
+.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink) !important;
+}
+.disabled {
+  font-family: var(--f-mono);
+  font-size: 13px;
+  color: var(--muted);
+  cursor: not-allowed;
+  border-style: dashed;
+}
+.disabled:hover {
+  filter: none;
+}
+
+/* Hero */
+.hero {
+  padding-block: 32px 64px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 40px;
+  align-items: center;
+}
+.hero > div {
+  min-width: 0;
+}
+.hero h1 {
+  margin-bottom: 20px;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  line-height: 1.4;
+  font-family: var(--f-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 14px;
+  margin-bottom: 22px;
+}
+.pill::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--unk);
+}
+
+/* Рендеры: белые виды остаются светлыми в обеих темах, как окно просмотра CAD */
+.fig {
+  margin: 0;
+  background: #1f2430;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.figLight {
+  background: #ffffff;
+}
+.fig img {
+  width: 100%;
+}
+.fig figcaption {
+  font-family: var(--f-mono);
+  font-size: 12px;
+  color: #98a2b0;
+  background: #14171c;
+  padding: 10px 14px;
+  border-top: 1px solid #2b323d;
+}
+
+/* Паспорт */
+.spec {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background-color: var(--bg-2);
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 28px 28px;
+  overflow: hidden;
+}
+.spec > div {
+  padding: 22px 22px 20px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  margin: 0 -1px -1px 0;
+  min-width: 0;
+}
+.n {
+  white-space: nowrap;
+  font-family: var(--f-display);
+  font-weight: 700;
+  font-size: 30px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.n small {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--accent);
+  margin-left: 6px;
+}
+.l {
+  font-size: 14px;
+  margin-top: 8px;
+}
+.s {
+  font-family: var(--f-mono);
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 6px;
+}
+
+/* Колонки и списки */
+.cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 40px;
+  align-items: start;
+}
+.facts {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+}
+.facts li {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 14px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+}
+.facts b {
+  font-family: var(--f-mono);
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--accent);
+}
+
+/* Карточки */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+.grid3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 16px;
+}
+.card {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-2);
+  padding: 22px;
+}
+.card h3::before {
+  content: "";
+  display: block;
+  width: 28px;
+  height: 3px;
+  background: var(--accent);
+  margin-bottom: 16px;
+}
+.card p {
+  color: var(--muted);
+  font-size: 15px;
+  margin: 0;
+}
+.card ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.card li {
+  margin-bottom: 6px;
+}
+
+/* Галерея */
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 16px;
+  margin-top: 28px;
+}
+
+/* Таблица статусов */
+.rows {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-2);
+  margin-top: 24px;
+}
+.row {
+  display: grid;
+  grid-template-columns: 200px 150px minmax(0, 1fr);
+  gap: 8px 20px;
+  padding: 16px 20px;
+  border-top: 1px solid var(--line);
+  align-items: baseline;
+}
+.row:first-child {
+  border-top: 0;
+}
+.k {
+  font-weight: 600;
+}
+.d {
+  color: var(--muted);
+  font-size: 15px;
+}
+.chip {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  padding: 3px 8px;
+  justify-self: start;
+  white-space: nowrap;
+}
+.ok {
+  color: var(--ok);
+}
+.part {
+  color: var(--part);
+}
+.unk {
+  color: var(--unk);
+}
+.inline {
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 10px;
+  font-family: var(--f-mono);
+  font-weight: 500;
+}
+
+.open {
+  margin-top: 28px;
+  border-left: 3px solid var(--unk);
+  padding: 4px 0 4px 20px;
+}
+.open ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.open li {
+  margin-bottom: 6px;
+}
+
+.subH {
+  margin-bottom: 0 !important;
+}
+.subH + .rows {
+  margin-top: 12px;
+}
+.kv {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+}
+.kv:first-child {
+  border-top: 0;
+}
+.kv b {
+  font-family: var(--f-mono);
+  font-weight: 500;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.needWrap {
+  margin-top: 56px;
+}
+.warn {
+  margin-top: 24px;
+  padding: 16px 20px;
+  border: 1px solid var(--unk);
+  border-radius: 6px;
+  color: var(--fg);
+  font-size: 15px;
+}
+
+.checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-2);
+}
+.checks li {
+  padding: 14px 20px 14px 46px;
+  border-top: 1px solid var(--line);
+  position: relative;
+  font-size: 15px;
+}
+.checks li:first-child {
+  border-top: 0;
+}
+.checks li::before {
+  content: "";
+  position: absolute;
+  left: 20px;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--muted);
+  border-radius: 2px;
+  transform: translateY(-50%);
+}
+
+.steps {
+  list-style: none;
+  counter-reset: s;
+  margin: 0;
+  padding: 0;
+  max-width: 760px;
+}
+.steps li {
+  counter-increment: s;
+  position: relative;
+  padding: 14px 0 14px 56px;
+  border-top: 1px solid var(--line);
+}
+.steps li::before {
+  content: counter(s, decimal-leading-zero);
+  position: absolute;
+  left: 0;
+  top: 14px;
+  font-family: var(--f-mono);
+  font-size: 13px;
+  color: var(--accent);
+}
+
+.faq {
+  max-width: 800px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-2);
+}
+.faq details {
+  padding: 0 20px;
+  border-top: 1px solid var(--line);
+}
+.faq details:first-child {
+  border-top: 0;
+}
+.faq summary {
+  cursor: pointer;
+  padding: 16px 0;
+  font-weight: 600;
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+.faq summary::after {
+  content: "+";
+  font-family: var(--f-mono);
+  color: var(--accent);
+}
+.faq details[open] summary::after {
+  content: "−";
+}
+.faq details p {
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.foot {
+  border-top: 1px solid var(--line);
+  padding-block: 32px 48px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.foot p {
+  margin: 8px 0 0;
+}
+.foot a {
+  display: inline-block;
+  margin-top: 12px;
+  text-underline-offset: 3px;
+}
+.foot b {
+  color: var(--fg);
+}
+
+@media (max-width: 860px) {
+  .spec {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hero,
+  .cols {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+  .nav {
+    order: 3;
+    width: 100%;
+    margin-left: 0;
+  }
+  .tools {
+    margin-left: auto;
+  }
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .section {
+    padding-block: 48px;
+  }
+}
+
+@media (max-width: 520px) {
+  .spec {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gallery {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .facts li {
+    grid-template-columns: 70px minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page {
+    scroll-behavior: auto;
+  }
+}
+
+/* два языка в одном файле: показывается только выбранный */
+.page[data-lang="ru"] .lang-en,
+.page[data-lang="en"] .lang-ru { display: none; }
+.themeBtn::before { content: "☀"; }
+.page[data-theme="light"] .themeBtn::before { content: "☾"; }
+
 </style>
 </head>
 <body>
-<div class="wrap">
-  <nav><b>home-lab</b><a href="#boosty">Boosty</a></nav>
+<div class="page" data-theme="dark" data-lang="ru" id="top">
 
-  <header class="hero">
-    <span class="tag">10″ · 5U · 3D-печать</span>
-    <h1>Стойка для домашнего кластера</h1>
-    <p class="lead">Тихая, обслуживаемая, без клея. Каждая деталь печатается отдельно и собирается на винты в латунные вставки.</p>
-    <a class="btn" href="#boosty">Следить за проектом</a>
-    <img src="img/c1_iso_front.jpg" alt="Модель 10-дюймовой стойки 5U с цветными салазками Raspberry Pi">
-  </header>
+<div class="lang-ru" data-lang="ru" lang="ru">
+  <a class="skip" href="#main-ru">К содержимому</a>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="#top">home-lab <span>v2</span></a>
+      <nav class="nav" aria-label="Sections">
+        <a href="#inside-ru">Что внутри</a>
+        <a href="#model-ru">Модель</a>
+        <a href="#data-ru">Что известно</a>
+        <a href="#build-ru">Печать и сборка</a>
+        <a href="#files-ru">Файлы</a>
+        <a href="#faq-ru">FAQ</a>
+      </nav>
+      <div class="tools">
+        <div class="lang" role="group" aria-label="Language">
+          <button type="button" data-set-lang="ru" aria-pressed="true">RU</button>
+          <button type="button" data-set-lang="en" aria-pressed="false">EN</button>
+        </div>
+        <button type="button" class="themeBtn" data-toggle-theme data-to-dark="Включить тёмную тему" data-to-light="Включить светлую тему"></button>
+      </div>
+    </header>
+  </div>
+
+  <main id="main-ru">
+    <div class="wrap">
+      <section class="hero">
+        <div>
+          <span class="pill">Модель готова · печать впереди</span>
+          <h1>Стойка 10″ для домашнего кластера</h1>
+          <p class="lead">Тихая и обслуживаемая. Печатается на FDM, собирается на винтах без клея.</p>
+          <p>Пять Raspberry Pi на цветных салазках, два PoE-коммутатора, патч-панель на 12 Keystone и служебный блок с контроллером вентиляторов. Любую плату вынимаешь, не трогая остальные. Геометрия — черновая (этап 2): полный комплект ещё не напечатан, на странице честно отмечено, что проверено, а что нет.</p>
+          <div class="btns"><a class="btn primary" href="#data-ru">Что проверено</a></div>
+        </div>
+        <figure class="fig figLight">
+          <img src="img/c1_iso_front.jpg" alt="Рендер из Fusion: основной блок C1, 5U, вид спереди сверху" width="1600" height="1200">
+          <figcaption>Рендер из Fusion: основной блок C1, 5U, вид спереди сверху</figcaption>
+        </figure>
+      </section>
+    </div>
+
+    <section class="section" id="spec-ru">
+      <div class="wrap">
+        <p class="eyebrow">Паспорт</p>
+        <h2>Основной блок C1 в цифрах</h2>
+        <div class="spec">
+          <div><div class="n">5<small>U</small></div><div class="l">Высота стойки</div><div class="s">10″ · панель 254 мм · 1U = 44,45 мм</div></div>
+          <div><div class="n">5<small>Pi</small></div><div class="l">Raspberry Pi на салазках</div><div class="s">4 × Pi 5 + 1 × Pi 4, PoE HAT</div></div>
+          <div><div class="n">12<small>Keystone</small></div><div class="l">Патч-панель 1U</div><div class="s">7 модулей уже куплено</div></div>
+          <div><div class="n">2<small>× MS105GP</small></div><div class="l">PoE-коммутаторы</div><div class="s">Mercusys, по 4 порта PoE+</div></div>
+          <div><div class="n">≈ 2,3<small>кг</small></div><div class="l">Филамент, оценка</div><div class="s">PETG-Matte и eTPU-95A; 2806 г деталей</div></div>
+          <div><div class="n">61<small>STL</small></div><div class="l">Файлов для печати</div><div class="s">с вариантами исполнения</div></div>
+        </div>
+        <p class="note">Источник — BOM.md и каталог STLs/ репозитория. Масса и расход — расчёт по модели, не взвешивание.</p>
+      </div>
+    </section>
+
+    <section class="section" id="inside-ru">
+      <div class="wrap cols">
+        <div>
+          <p class="eyebrow">Что внутри</p>
+          <h2>Пять юнитов сверху вниз</h2>
+          <p class="lead">Спереди видны все порты и цвета слотов. Требование проекта — без торчащих частей: головки винтов утоплены, платы и разъёмы не выступают за панель.</p>
+          <ul class="facts">
+            <li><b>U1</b><span>Служебный блок: плата управления на ESP32-C3, четыре светодиода состояния, ввод питания 5 В.</span></li>
+            <li><b>U2</b><span>Патч-панель на 12 Keystone с цветными ключами слотов.</span></li>
+            <li><b>U3</b><span>Два PoE-коммутатора Mercusys MS105GP на одной полке.</span></li>
+            <li><b>U4–U5</b><span>Отсек на пять вертикальных салазок. Цвет салазки — роль платы.</span></li>
+          </ul>
+          <p class="note">Порядок юнитов и состав — по ASSEMBLY.md. Шасси C2 (умный дом) — отдельным блоком, в этот состав не входит.</p>
+        </div>
+        <figure class="fig figLight">
+          <img src="img/c1_front.jpg" alt="Спереди" width="1600" height="1200" loading="lazy">
+          <figcaption>Спереди</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <p class="eyebrow">Продумано для квартиры</p>
+        <h2>Тихо, чисто, обслуживаемо</h2>
+        <div class="grid">
+          <div class="card"><h3>Воздух — через фильтр</h3><p>В корпусе разрежение: приток только через кассету с сеткой в дне, вытяжка сверху (Noctua NF-A12x25) и сзади (NF-A8). Щелей в лицевых панелях нет.</p></div>
+          <div class="card"><h3>Салазки для плат</h3><p>Каждая Pi стоит на своей салазке: вынуть, заменить, вставить обратно. Остальные платы и их кабели не трогаются.</p></div>
+          <div class="card"><h3>Умное охлаждение</h3><p>ESP32 читает три датчика DS18B20 и обороты вентиляторов, отдаёт данные в Home Assistant. Если контроллер откажет, вентилятор идёт на 100 % — по схеме (проверка на железе впереди).</p></div>
+          <div class="card"><h3>Винты вместо клея</h3><p>Каждая деталь печатается отдельно. Соединения — болты M6 с полукруглой головкой и гайки в гнёздах; юниты — винтами в латунные термовставки.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="model-ru">
+      <div class="wrap">
+        <p class="eyebrow">Модель</p>
+        <h2>Рендеры и детали</h2>
+        <p class="lead">Все изображения — рендеры из Fusion, не фотографии. Собранной стойки на фото пока нет.</p>
+        <div class="gallery">
+          <figure class="fig figLight"><img src="img/c1_iso_front.jpg" alt="Спереди сверху" width="1600" height="1200" loading="lazy"><figcaption>Спереди сверху</figcaption></figure>
+          <figure class="fig figLight"><img src="img/c1_front.jpg" alt="Спереди" width="1600" height="1200" loading="lazy"><figcaption>Спереди</figcaption></figure>
+          <figure class="fig figLight"><img src="img/c1_side.jpg" alt="Сбоку" width="1600" height="1200" loading="lazy"><figcaption>Сбоку</figcaption></figure>
+          <figure class="fig figLight"><img src="img/c1_top.jpg" alt="Сверху: крышка под вентилятор 120 мм" width="1600" height="1200" loading="lazy"><figcaption>Сверху: крышка под вентилятор 120 мм</figcaption></figure>
+          <figure class="fig"><img src="img/c1_pibay_sled_lightened.jpg" alt="Салазка Pi в разборе (облегчённая версия)" width="1600" height="900" loading="lazy"><figcaption>Салазка Pi в разборе (облегчённая версия)</figcaption></figure>
+          <figure class="fig"><img src="img/c1_service_led_mount.jpg" alt="Служебный юнит: плата управления и светодиоды" width="1600" height="900" loading="lazy"><figcaption>Служебный юнит: плата управления и светодиоды</figcaption></figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="data-ru">
+      <div class="wrap">
+        <p class="eyebrow">Статус</p>
+        <h2>Что известно, а что нет</h2>
+        <p class="lead">Модель и документация готовы. Всё, что зависит от реальной печати и железа, помечено как непроверенное.</p>
+        <div class="rows">
+          <div class="row"><div class="k">Модель</div><span class="chip ok">Готово</span><div class="d">Корпус C1 5U в Fusion: 61 STL, рендеры, скрипты построения.</div></div>
+          <div class="row"><div class="k">Документация</div><span class="chip ok">Готово</span><div class="d">Список деталей и покупного, схема электрики, порядок сборки в 12 шагов.</div></div>
+          <div class="row"><div class="k">Посадки и допуски</div><span class="chip unk">Не проверено</span><div class="d">Вставки M6 и M3, проёмы Keystone, зуб заглушек, защёлки — только по калибровочным плашкам (этап 3). До них полный комплект печатать не стоит.</div></div>
+          <div class="row"><div class="k">Тепло под нагрузкой</div><span class="chip unk">Не проверено</span><div class="d">Критерий: 30 минут полной нагрузки на все Pi без троттлинга, по температуре SoC и NVMe, а не на ощупь.</div></div>
+          <div class="row"><div class="k">Keystone-модули</div><span class="chip part">Частично</span><div class="d">Размеры модуля взяты с фото продавца. Нужна плашка на 2–3 проёма: входит ли модуль изнутри и щёлкает ли защёлка.</div></div>
+          <div class="row"><div class="k">Закупка</div><span class="chip part">Частично</span><div class="d">Pi, коммутаторы, Keystone есть, вентиляторы заказаны. ESP32, датчики и мелочь — ещё купить.</div></div>
+          <div class="row"><div class="k">Салазка Pi 4</div><span class="chip unk">Открыто</span><div class="d">microSD с лица или USB SSD рядом с платой: вариант не выбран.</div></div>
+          <div class="row"><div class="k">Шасси C2</div><span class="chip part">Частично</span><div class="d">Второй блок: Home Assistant и блоки питания коммутаторов. Экран отложен, рамка не печатается.</div></div>
+        </div>
+        <div class="open">
+          <h3>Ещё не измерено</h3>
+          <ul><li>Перепад T_out − комнатная ≤ 6 °C при 20–35 % ШИМ — иначе поднять нижний предел.</li><li>Реальный габарит блока питания MS105GP и тип гнезда: в модели стоят условные 120 × 55 × 35 мм.</li><li>Температура блоков питания в закрытом C2 (≈ 75 Вт на два коммутатора).</li><li>Что подтяжка ШИМ в Noctua действительно даёт 100 % при оборванной линии.</li></ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="build-ru">
+      <div class="wrap cols">
+        <div>
+          <p class="eyebrow">Печать и сборка</p>
+          <h2>Что нужно, чтобы повторить</h2>
+          <ul class="facts">
+            <li><b>Принтеры</b><span>В проекте — два Voron Trident: стол 300 × 300 и 190 × 190.</span></li>
+            <li><b>Материалы</b><span>eSUN PETG-Matte, eTPU-95A для ножек и прокладок.</span></li>
+            <li><b>Крепёж</b><span>Болты M6 ISO 7380, гайки M6, латунные термовставки M6 / M3 / M2,5.</span></li>
+            <li><b>Электроника</b><span>ESP32-C3 SuperMini, 3 × DS18B20, транзисторы и резисторы на макетной плате 70 × 50.</span></li>
+            <li><b>Охлаждение</b><span>Noctua NF-A12x25 5V PWM в крышку, NF-A8 5V PWM сзади, фильтр из сетки AISI 304.</span></li>
+          </ul>
+        </div>
+        <div>
+          <h3 class="subH">Филамент</h3>
+          <div class="rows">
+            <div class="kv"><span>PETG-Matte Alabaster White</span><b>≈ 1,0–1,1 кг</b></div>
+            <div class="kv"><span>PETG-Matte Dark Grey</span><b>≈ 0,9–1,0 кг</b></div>
+            <div class="kv"><span>PETG-Matte Apricot (ручки)</span><b>≈ 0,1 кг</b></div>
+            <div class="kv"><span>Цвета салазок и ключей слотов</span><b>≈ 0,02–0,03 кг на цвет</b></div>
+            <div class="kv"><span>eTPU-95A Black / Orange</span><b>≈ 0,03 / 0,02 кг</b></div>
+          </div>
+          <p class="note">Итого ≈ 2,3 кг с учётом заполнения и брака (оценка). Сплошная масса деталей — 2806 г.</p>
+        </div>
+      </div>
+      <div class="wrap needWrap">
+        <p class="eyebrow">Для кого</p>
+        <h2>Кому это подойдёт</h2>
+        <div class="grid3">
+          <div class="card"><h3>Принтер</h3><ul><li>FDM-печать PETG и eTPU-95A</li><li>В проекте детали разнесены на два принтера: стол 300 × 300 и 190 × 190</li><li>Точные посадки подтверждают калибровочные плашки</li></ul></div>
+          <div class="card"><h3>Навыки</h3><ul><li>Паять термовставки паяльником с жалами</li><li>Собрать простую плату управления на макетке</li><li>Базово настроить ESPHome и Home Assistant</li></ul></div>
+          <div class="card"><h3>Что не нужно</h3><ul><li>Паять платы Raspberry Pi и коммутаторы</li><li>Клей</li></ul></div>
+        </div>
+        <div class="warn" role="note">Перед печатью полного комплекта напечатайте калибровочные плашки: посадка вставок, проёмы Keystone, зуб заглушек и защёлки. Значения в модели ещё будут уточняться.</div>
+      </div>
+    </section>
+
+    <section class="section" id="files-ru">
+      <div class="wrap cols">
+        <div>
+          <p class="eyebrow">Файлы</p>
+          <h2>Модели и документы <span class="chip unk inline">Пока нет</span></h2>
+          <p>Файлы ещё не опубликованы, продажи нет. Выкладывать имеет смысл после калибровочных плашек, когда посадки проверены. Планируется публикация на Boosty.</p>
+          <div class="btns"><span class="btn disabled" aria-disabled="true">Boosty — скоро</span></div>
+        </div>
+        <ul class="checks"><li>STL всех деталей по папкам</li><li>Список деталей и покупного</li><li>Схема электрики вентиляторов и датчиков</li><li>Инструкция по сборке с рендерами</li></ul>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <p class="eyebrow">Дальше</p>
+        <h2>Что будет дальше</h2>
+        <ol class="steps"><li>Калибровочные плашки: вставки M6 / M3, проёмы Keystone, защёлки.</li><li>Печать основного блока C1 и сборка по инструкции.</li><li>Тест тепла и шума: 30 минут полной нагрузки на все Pi.</li><li>Блок C2: Home Assistant и блоки питания коммутаторов.</li><li>Публикация файлов и страницы проекта.</li></ol>
+        <p class="note">Сроки не обещаю: этапы идут по мере печати и проверки.</p>
+      </div>
+    </section>
+
+    <section class="section" id="faq-ru">
+      <div class="wrap">
+        <p class="eyebrow">FAQ</p>
+        <h2>Вопросы</h2>
+        <div class="faq">
+          <details><summary>Можно ли скачать или купить файлы сейчас?</summary><p>Нет. Файлы не опубликованы, продажи нет.</p></details>
+          <details><summary>Это уже работает?</summary><p>Модель и документация готовы. Геометрия — черновая (этап 2): полный комплект ещё не напечатан и не собран, поэтому посадки и тепло помечены как непроверенные.</p></details>
+          <details><summary>Совместимо ли с DeskPi RackMate?</summary><p>Это цель проекта: стандарт 10″, 1U = 44,45 мм, модули должны вставать в рельсы RackMate T0/T1 и наоборот. На реальной стойке пока не проверялось.</p></details>
+          <details><summary>Нужна ли пайка?</summary><p>Да, в двух местах: термовставки паяльником и плата управления вентиляторами на макетке. Платы Raspberry Pi и коммутаторы паять не нужно.</p></details>
+          <details><summary>Какая лицензия?</summary><p>Репозиторий лицензирован как CC BY-SA 4.0. Условия итоговой публикации файлов уточню при выкладке.</p></details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap">
+      <div><b>ntlstl</b> · home-lab</div>
+      <p>Все изображения — рендеры из Fusion. Данные — из репозитория проекта, на 18 декабря 2026.</p>
+      <p>Лицензия репозитория: CC BY-SA 4.0</p>
+    </div>
+  </footer>
 </div>
 
-<section>
+<div class="lang-en" data-lang="en" lang="en">
+  <a class="skip" href="#main-en">Skip to content</a>
   <div class="wrap">
-    <h2>Продумано для квартиры</h2>
-    <p class="sub">Стойка стоит в жилой комнате, поэтому шум, пыль и аккуратность важнее рекордов охлаждения.</p>
-    <div class="grid">
-      <div><h3>Воздух — через фильтр</h3><p>В корпусе разрежение: приток только через фильтр в дне, вытяжка сверху и сзади. Щелей в лицевых панелях нет.</p></div>
-      <div><h3>Салазки для плат</h3><p>Raspberry Pi стоят на цветных салазках: вынуть, заменить, вставить обратно — за минуту и без инструмента.</p></div>
-      <div><h3>Умное охлаждение</h3><p>Контроллер ESP32 следит за температурами и оборотами, отдаёт данные в Home Assistant. Если он откажет — вентиляторы переходят на максимум.</p></div>
+    <header class="top">
+      <a class="brand" href="#top">home-lab <span>v2</span></a>
+      <nav class="nav" aria-label="Sections">
+        <a href="#inside-en">Inside</a>
+        <a href="#model-en">Model</a>
+        <a href="#data-en">Status</a>
+        <a href="#build-en">Print &amp; build</a>
+        <a href="#files-en">Files</a>
+        <a href="#faq-en">FAQ</a>
+      </nav>
+      <div class="tools">
+        <div class="lang" role="group" aria-label="Language">
+          <button type="button" data-set-lang="ru" aria-pressed="false">RU</button>
+          <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+        </div>
+        <button type="button" class="themeBtn" data-toggle-theme data-to-dark="Switch to dark theme" data-to-light="Switch to light theme"></button>
+      </div>
+    </header>
+  </div>
+
+  <main id="main-en">
+    <div class="wrap">
+      <section class="hero">
+        <div>
+          <span class="pill">Model done · printing is next</span>
+          <h1>A 10″ rack for a home cluster</h1>
+          <p class="lead">Quiet and serviceable. FDM-printed, assembled with bolts, no glue.</p>
+          <p>Five Raspberry Pis on colour-coded sleds, two PoE switches, a 12-port Keystone patch panel and a service unit with a fan controller. Pull any board without touching the others. The geometry is a draft (stage 2): the full set is not printed yet, and this page says plainly what is verified and what is not.</p>
+          <div class="btns"><a class="btn primary" href="#data-en">What is verified</a></div>
+        </div>
+        <figure class="fig figLight">
+          <img src="img/c1_iso_front.jpg" alt="Fusion render: main unit C1, 5U, front three-quarter view" width="1600" height="1200" loading="lazy">
+          <figcaption>Fusion render: main unit C1, 5U, front three-quarter view</figcaption>
+        </figure>
+      </section>
     </div>
-  </div>
-</section>
 
-<section>
-  <div class="wrap two">
-    <div>
-      <h2>Всё на своих местах</h2>
-      <p class="sub" style="margin-bottom:0">Сверху вниз: служебный блок с контроллером, патч-панель на 12 портов, два PoE-коммутатора и отсек на шесть салазок. Кабели уходят в задний желоб.</p>
+    <section class="section" id="spec-en">
+      <div class="wrap">
+        <p class="eyebrow">Data sheet</p>
+        <h2>Main unit C1 in numbers</h2>
+        <div class="spec">
+          <div><div class="n">5<small>U</small></div><div class="l">Rack height</div><div class="s">10″ · 254 mm panel · 1U = 44.45 mm</div></div>
+          <div><div class="n">5<small>Pi</small></div><div class="l">Raspberry Pis on sleds</div><div class="s">4 × Pi 5 + 1 × Pi 4, PoE HAT</div></div>
+          <div><div class="n">12<small>Keystone</small></div><div class="l">1U patch panel</div><div class="s">7 modules already bought</div></div>
+          <div><div class="n">2<small>× MS105GP</small></div><div class="l">PoE switches</div><div class="s">Mercusys, 4 PoE+ ports each</div></div>
+          <div><div class="n">≈ 2.3<small>kg</small></div><div class="l">Filament, estimate</div><div class="s">PETG-Matte and eTPU-95A; 2806 g of parts</div></div>
+          <div><div class="n">61<small>STL</small></div><div class="l">Printable files</div><div class="s">including variants</div></div>
+        </div>
+        <p class="note">Source: the repository's BOM.md and STLs/ folder. Mass and usage are calculated from the model, not weighed.</p>
+      </div>
+    </section>
+
+    <section class="section" id="inside-en">
+      <div class="wrap cols">
+        <div>
+          <p class="eyebrow">Inside</p>
+          <h2>Five units, top to bottom</h2>
+          <p class="lead">Every port and slot colour is visible from the front. A project requirement is no protruding parts: bolt heads are recessed, boards and connectors do not stick out of the panel.</p>
+          <ul class="facts">
+            <li><b>U1</b><span>Service unit: ESP32-C3 control board, four status LEDs, 5 V power input.</span></li>
+            <li><b>U2</b><span>12-port Keystone patch panel with colour-keyed slots.</span></li>
+            <li><b>U3</b><span>Two Mercusys MS105GP PoE switches on one shelf.</span></li>
+            <li><b>U4–U5</b><span>A bay for five vertical sleds. Sled colour is the board role.</span></li>
+          </ul>
+          <p class="note">Unit order and contents follow ASSEMBLY.md. The C2 chassis (smart home) is a separate unit and is not part of this.</p>
+        </div>
+        <figure class="fig figLight">
+          <img src="img/c1_front.jpg" alt="Front" width="1600" height="1200" loading="lazy">
+          <figcaption>Front</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <p class="eyebrow">Built for an apartment</p>
+        <h2>Quiet, clean, serviceable</h2>
+        <div class="grid">
+          <div class="card"><h3>Air through a filter</h3><p>The case runs at negative pressure: intake only through a mesh cassette in the floor, exhaust at the top (Noctua NF-A12x25) and rear (NF-A8). No gaps in the front panels.</p></div>
+          <div class="card"><h3>Sleds for boards</h3><p>Each Pi sits on its own sled: pull it out, swap it, slide it back. The other boards and their cables stay put.</p></div>
+          <div class="card"><h3>Smart cooling</h3><p>An ESP32 reads three DS18B20 sensors and fan RPM and reports to Home Assistant. If the controller fails, the fan goes to 100% by design (hardware check still ahead).</p></div>
+          <div class="card"><h3>Bolts, not glue</h3><p>Every part is printed separately. Frame joints are M6 button-head bolts and nuts in hex pockets; units mount with screws into brass heat-set inserts.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="model-en">
+      <div class="wrap">
+        <p class="eyebrow">Model</p>
+        <h2>Renders and details</h2>
+        <p class="lead">All images are Fusion renders, not photographs. There is no photo of an assembled rack yet.</p>
+        <div class="gallery">
+          <figure class="fig figLight"><img src="img/c1_iso_front.jpg" alt="Front, from above" width="1600" height="1200" loading="lazy"><figcaption>Front, from above</figcaption></figure>
+          <figure class="fig figLight"><img src="img/c1_front.jpg" alt="Front" width="1600" height="1200" loading="lazy"><figcaption>Front</figcaption></figure>
+          <figure class="fig figLight"><img src="img/c1_side.jpg" alt="Side" width="1600" height="1200" loading="lazy"><figcaption>Side</figcaption></figure>
+          <figure class="fig figLight"><img src="img/c1_top.jpg" alt="Top: lid for a 120 mm fan" width="1600" height="1200" loading="lazy"><figcaption>Top: lid for a 120 mm fan</figcaption></figure>
+          <figure class="fig"><img src="img/c1_pibay_sled_lightened.jpg" alt="Pi sled, exploded (lightened version)" width="1600" height="900" loading="lazy"><figcaption>Pi sled, exploded (lightened version)</figcaption></figure>
+          <figure class="fig"><img src="img/c1_service_led_mount.jpg" alt="Service unit: control board and LEDs" width="1600" height="900" loading="lazy"><figcaption>Service unit: control board and LEDs</figcaption></figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="data-en">
+      <div class="wrap">
+        <p class="eyebrow">Status</p>
+        <h2>What is known and what is not</h2>
+        <p class="lead">The model and documentation are done. Anything that depends on real prints and hardware is marked as unverified.</p>
+        <div class="rows">
+          <div class="row"><div class="k">Model</div><span class="chip ok">Done</span><div class="d">Main unit C1 5U in Fusion: 61 STLs, renders, build scripts.</div></div>
+          <div class="row"><div class="k">Documentation</div><span class="chip ok">Done</span><div class="d">Parts and purchase list, wiring diagram, a 12-step assembly guide.</div></div>
+          <div class="row"><div class="k">Fits and tolerances</div><span class="chip unk">Not verified</span><div class="d">M6 and M3 inserts, Keystone openings, blank-plug teeth, latches: only via calibration coupons (stage 3). Do not print the full set before them.</div></div>
+          <div class="row"><div class="k">Heat under load</div><span class="chip unk">Not verified</span><div class="d">Criterion: 30 minutes of full load on every Pi without throttling, read from SoC and NVMe temperature, not by touch.</div></div>
+          <div class="row"><div class="k">Keystone modules</div><span class="chip part">Partly</span><div class="d">Module dimensions come from the seller's photo. A 2–3 opening coupon is needed: does the module enter from the inside, does the latch click.</div></div>
+          <div class="row"><div class="k">Purchasing</div><span class="chip part">Partly</span><div class="d">Pis, switches and Keystones are in hand, fans are ordered. ESP32, sensors and small parts are still to buy.</div></div>
+          <div class="row"><div class="k">Pi 4 sled</div><span class="chip unk">Open</span><div class="d">microSD at the front or a USB SSD next to the board: not decided.</div></div>
+          <div class="row"><div class="k">Chassis C2</div><span class="chip part">Partly</span><div class="d">The second unit: Home Assistant and switch power supplies. The display is postponed, the bezel is not printed.</div></div>
+        </div>
+        <div class="open">
+          <h3>Not yet measured</h3>
+          <ul><li>T_out minus room ≤ 6 °C at 20–35% PWM; otherwise raise the lower limit.</li><li>Real MS105GP power-supply size and socket type: the model uses a placeholder 120 × 55 × 35 mm.</li><li>Power-supply temperature in the closed C2 (≈ 75 W for two switches).</li><li>That the Noctua PWM pull-up really gives 100% on a broken line.</li></ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="build-en">
+      <div class="wrap cols">
+        <div>
+          <p class="eyebrow">Print and build</p>
+          <h2>What you need to repeat it</h2>
+          <ul class="facts">
+            <li><b>Printers</b><span>The project uses two Voron Tridents: 300 × 300 and 190 × 190 beds.</span></li>
+            <li><b>Materials</b><span>eSUN PETG-Matte, eTPU-95A for feet and gaskets.</span></li>
+            <li><b>Fasteners</b><span>M6 ISO 7380 bolts, M6 nuts, brass heat-set inserts M6 / M3 / M2.5.</span></li>
+            <li><b>Electronics</b><span>ESP32-C3 SuperMini, 3 × DS18B20, transistors and resistors on a 70 × 50 protoboard.</span></li>
+            <li><b>Cooling</b><span>Noctua NF-A12x25 5V PWM in the lid, NF-A8 5V PWM at the rear, an AISI 304 mesh filter.</span></li>
+          </ul>
+        </div>
+        <div>
+          <h3 class="subH">Filament</h3>
+          <div class="rows">
+            <div class="kv"><span>PETG-Matte Alabaster White</span><b>≈ 1.0–1.1 kg</b></div>
+            <div class="kv"><span>PETG-Matte Dark Grey</span><b>≈ 0.9–1.0 kg</b></div>
+            <div class="kv"><span>PETG-Matte Apricot (handles)</span><b>≈ 0.1 kg</b></div>
+            <div class="kv"><span>Sled and slot-key colours</span><b>≈ 0.02–0.03 kg per colour</b></div>
+            <div class="kv"><span>eTPU-95A Black / Orange</span><b>≈ 0.03 / 0.02 kg</b></div>
+          </div>
+          <p class="note">About 2.3 kg in total including infill and failed prints (estimate). Solid mass of the parts: 2806 g.</p>
+        </div>
+      </div>
+      <div class="wrap needWrap">
+        <p class="eyebrow">Who it is for</p>
+        <h2>Who this suits</h2>
+        <div class="grid3">
+          <div class="card"><h3>Printer</h3><ul><li>FDM printing in PETG and eTPU-95A</li><li>The project splits parts across two printers: 300 × 300 and 190 × 190 beds</li><li>Exact fits are confirmed by calibration coupons</li></ul></div>
+          <div class="card"><h3>Skills</h3><ul><li>Heat-set inserts with a soldering iron</li><li>Build a simple control board on a protoboard</li><li>Basic ESPHome and Home Assistant setup</li></ul></div>
+          <div class="card"><h3>Not needed</h3><ul><li>Soldering Raspberry Pi boards or switches</li><li>Glue</li></ul></div>
+        </div>
+        <div class="warn" role="note">Before printing the full set, print the calibration coupons: insert fit, Keystone openings, blank-plug teeth and latches. The values in the model will still be refined.</div>
+      </div>
+    </section>
+
+    <section class="section" id="files-en">
+      <div class="wrap cols">
+        <div>
+          <p class="eyebrow">Files</p>
+          <h2>Models and documents <span class="chip unk inline">Not yet</span></h2>
+          <p>The files are not published and nothing is for sale. Releasing them only makes sense after the coupons, once the fits are verified. Publication on Boosty is planned.</p>
+          <div class="btns"><span class="btn disabled" aria-disabled="true">Boosty — soon</span></div>
+        </div>
+        <ul class="checks"><li>STLs of every part, by folder</li><li>Parts and purchase list</li><li>Fan and sensor wiring diagram</li><li>Assembly guide with renders</li></ul>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <p class="eyebrow">Next</p>
+        <h2>What comes next</h2>
+        <ol class="steps"><li>Calibration coupons: M6 / M3 inserts, Keystone openings, latches.</li><li>Print main unit C1 and assemble it by the guide.</li><li>Heat and noise test: 30 minutes of full load on every Pi.</li><li>Unit C2: Home Assistant and the switch power supplies.</li><li>Publish the files and the project page.</li></ol>
+        <p class="note">No dates promised: the stages move as printing and testing allow.</p>
+      </div>
+    </section>
+
+    <section class="section" id="faq-en">
+      <div class="wrap">
+        <p class="eyebrow">FAQ</p>
+        <h2>Questions</h2>
+        <div class="faq">
+          <details><summary>Can I download or buy the files now?</summary><p>No. The files are not published and nothing is for sale.</p></details>
+          <details><summary>Does it work yet?</summary><p>The model and documentation are done. The geometry is a draft (stage 2): the full set is not printed or assembled yet, which is why fits and heat are marked unverified.</p></details>
+          <details><summary>Is it compatible with DeskPi RackMate?</summary><p>That is the goal: the 10″ standard, 1U = 44.45 mm, modules should fit RackMate T0/T1 rails and vice versa. Not yet tested on a real rack.</p></details>
+          <details><summary>Is soldering needed?</summary><p>Yes, in two places: heat-set inserts with an iron and the fan control board on a protoboard. Raspberry Pi boards and switches need no soldering.</p></details>
+          <details><summary>What licence?</summary><p>The repository is licensed CC BY-SA 4.0. I will confirm the terms of the final file release when it goes out.</p></details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap">
+      <div><b>ntlstl</b> · home-lab</div>
+      <p>All images are Fusion renders. Data comes from the project repository, as of 18 December 2026.</p>
+      <p>Repository licence: CC BY-SA 4.0</p>
     </div>
-    <img src="img/c1_front.jpg" alt="Вид спереди: служебный блок, патч-панель, коммутаторы, салазки">
-  </div>
-</section>
-
-<section>
-  <div class="wrap">
-    <div class="nums">
-      <div><b>5U</b><span>10″ формат</span></div>
-      <div><b>6</b><span>салазок под платы</span></div>
-      <div><b>43</b><span>файла STL</span></div>
-      <div><b>2</b><span>принтера Voron</span></div>
-    </div>
-  </div>
-</section>
-
-<section id="boosty">
-  <div class="wrap cta">
-    <h2>Проект на Boosty</h2>
-    <p class="sub">Модели, список деталей, схемы и инструкция по сборке — для подписчиков. Показываю весь путь от чертежа до собранной стойки, включая ошибки.</p>
-    <a class="btn" href="#" aria-disabled="true">Открыть на Boosty</a>
-  </div>
-</section>
-
-<div class="wrap"><footer><span>home-lab v2</span><span>Проект в разработке</span></footer></div>
+  </footer>
+</div>
+</div>
+<script>
+(function () {
+  var LANG_KEY = "ntlstl_lang", THEME_KEY = "ntlstl_theme";
+  var titles = {"ru":"home-lab — 10″ стойка, напечатанная на 3D-принтере","en":"home-lab — a 3D-printed 10″ rack"};
+  var page = document.querySelector(".page");
+  function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function applyLang(l) {
+    page.setAttribute("data-lang", l);
+    document.documentElement.lang = l;
+    document.title = titles[l];
+    set(LANG_KEY, l);
+  }
+  function applyTheme(th) {
+    page.setAttribute("data-theme", th);
+    set(THEME_KEY, th);
+    document.querySelectorAll("[data-toggle-theme]").forEach(function (b) {
+      var label = th === "dark" ? b.getAttribute("data-to-light") : b.getAttribute("data-to-dark");
+      b.setAttribute("aria-label", label);
+      b.setAttribute("title", label);
+    });
+  }
+  var l = get(LANG_KEY), th = get(THEME_KEY);
+  applyLang(l === "en" ? "en" : "ru");
+  applyTheme(th === "light" ? "light" : "dark");
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-set-lang]");
+    if (b) { applyLang(b.getAttribute("data-set-lang")); return; }
+    if (e.target.closest("[data-toggle-theme]")) {
+      applyTheme(page.getAttribute("data-theme") === "dark" ? "light" : "dark");
+    }
+  });
+})();
+</script>
 </body>
 </html>
