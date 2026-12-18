@@ -59,6 +59,19 @@ export class VectorSettings {
   @Column({ type: 'timestamp', nullable: true })
   lastForecastAt: Date | null;
 
+  // The weekly sprint: on/off, the weekday (1 = Monday … 7), the local hour it goes out and how many items it has (the last one is always practice).
+  @Column({ type: 'boolean', default: true })
+  sprintEnabled: boolean;
+
+  @Column({ type: 'smallint', default: 1 })
+  sprintWeekday: number;
+
+  @Column({ type: 'smallint', default: 9 })
+  sprintHour: number;
+
+  @Column({ type: 'smallint', default: 4 })
+  sprintItems: number;
+
   @Column({ type: 'varchar', length: 64, default: 'Europe/Moscow' })
   timezone: string;
 
