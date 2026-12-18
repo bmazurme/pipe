@@ -81,15 +81,17 @@ describe('the bundled home-lab landing', () => {
     for (const url of urls) expect(have.has(`fonts/${url}`)).toBe(true);
   });
 
-  it('carries nothing but the page, its images and its fonts (no start script, no notes)', async () => {
+  it('carries nothing but the page, its icons, images and fonts (no start script, no notes)', async () => {
     const { files } = await readBundle(dir);
+    const icons = ['favicon.svg', 'favicon-32.png', 'apple-touch-icon.png'];
 
     expect(
       files
         .map((file) => file.path)
         .filter(
           (path) => !path.startsWith('img/') && !path.startsWith('fonts/'),
-        ),
-    ).toEqual(['index.html']);
+        )
+        .sort(),
+    ).toEqual(['index.html', ...icons].sort());
   });
 });
