@@ -82,7 +82,7 @@ export function sprintText(
   }
 
   out.push(
-    'Кнопки: 👍/👎 — больше или меньше такого; ✅ — сделано. Итоги придут в воскресенье.',
+    'Кнопки: 👍/👎 — больше или меньше такого; ✅ — сделано; 🛠 — создать для практики приватный репозиторий (спрошу подтверждение). Итоги придут в воскресенье.',
     ...notes,
   );
 
@@ -91,7 +91,10 @@ export function sprintText(
   return text.length > MAX_CHARS ? `${text.slice(0, MAX_CHARS - 1)}…` : text;
 }
 
-/** One row per item, as numbered in the text: «👍 1  👎 1  ✅ 1». The press comes back as `vsp:up|down|done:<id>`. */
+/**
+ * One row per item, as numbered in the text: «👍 1  👎 1  ✅ 1». The press comes back as `vsp:up|down|done:<id>`. The practice item has a fourth button, «🛠»:
+ * it asks for a repository for the project (`vrp:ask:<id>` — nothing is made until the owner confirms the question that follows).
+ */
 export function sprintKeyboard(
   items: ItemView[],
 ): Array<Array<{ text: string; callback_data: string }>> {
@@ -99,6 +102,9 @@ export function sprintKeyboard(
     { text: `👍 ${item.position}`, callback_data: `vsp:up:${item.id}` },
     { text: `👎 ${item.position}`, callback_data: `vsp:down:${item.id}` },
     { text: `✅ ${item.position}`, callback_data: `vsp:done:${item.id}` },
+    ...(item.kind === 'practice'
+      ? [{ text: `🛠 ${item.position}`, callback_data: `vrp:ask:${item.id}` }]
+      : []),
   ]);
 }
 

@@ -102,6 +102,21 @@ describe('sprint text', () => {
     ]);
   });
 
+  it('only the practice item has the 🛠 button, and it asks for a repository (vrp:ask), never creates one', () => {
+    const rows = sprintKeyboard([
+      item(),
+      item({ id: 11, position: 2, kind: 'practice' }),
+    ]);
+
+    expect(rows[0]).toHaveLength(3);
+    expect(rows[1][3]).toEqual({ text: '🛠 2', callback_data: 'vrp:ask:11' });
+    expect(JSON.stringify(rows)).not.toContain('vrp:yes');
+  });
+
+  it('says what 🛠 does', () => {
+    expect(sprintText([item({ kind: 'practice' })], 'w')).toContain('🛠');
+  });
+
   it('keeps the message inside Telegram’s limit', () => {
     const many = Array.from({ length: 6 }, (_, i) =>
       item({ id: i, position: i + 1, title: 'я'.repeat(1000) }),
