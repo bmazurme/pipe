@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { formatLeakFindings, scanForLeaks } from '@pipe/protocol';
+import { notify } from '@pipe/protocol/notify';
 
 import { BridgeClient } from '../bridgeClient.js';
 import { findProject, loadConfig, projectExclude, projectInclude } from '../config.js';
@@ -16,6 +17,9 @@ import { readAndTransform } from '../pack.js';
 import type { ProjectConfig, SyncConfig } from '../types.js';
 import { walkProjectFiles } from '../walk.js';
 import { log } from '../log.js';
+
+import { followJob } from './followJob.js';
+import { tryPullOnce } from './pullIssue.js';
 
 // Russian plural: 1 изображение, 2-4 изображения, 5+/11-14 изображений.
 function pluralizeImages(count: number): string {
@@ -43,13 +47,22 @@ export interface PushedIssueParcel {
 
 export const RUN_MODELS = ['sonnet', 'opus', 'haiku', 'gpt', 'deepseek', 'qwen'] as const;
 
-// Fails before anything is uploaded: --with-history without --run, unknown model, --dry-run, or an encrypting project (worker holds no private key).
+// Fails before anything is uploaded: --with-history or --wait without --run, a bad --wait, unknown model, --dry-run, or an encrypting project (worker holds no private key).
 export function assertRunOptions(
   project: ProjectConfig,
-  options: { run?: string; dryRun?: boolean; withHistory?: boolean },
+  options: { run?: string; dryRun?: boolean; withHistory?: boolean; wait?: string },
 ): void {
   if (options.withHistory && options.run === undefined) {
     throw new Error('--with-history only applies to a queued job: add --run <model>.');
+  }
+  if (options.wait !== undefined) {
+    if (options.run === undefined) {
+      throw new Error('--wait only applies to a queued job: add --run <model>.');
+    }
+    const seconds = Number(options.wait);
+    if (!Number.isFinite(seconds) || seconds <= 0) {
+      throw new Error(`--wait expects a positive number of seconds, got "${options.wait}".`);
+    }
   }
   if (options.run === undefined) return;
   if (!(RUN_MODELS as readonly string[]).includes(options.run)) {
@@ -78,7 +91,7 @@ export async function buildAndUploadIssueParcel(
   issue: GitlabIssue,
   branch: string,
   gitlabToken: string,
-  options: { strict?: boolean; dryRun?: boolean; note?: string; run?: string; withHistory?: boolean } = {},
+  options: { strict?: boolean; dryRun?: boolean; note?: string; run?: string; withHistory?: boolean; wait?: string } = {},
 ): Promise<PushedIssueParcel | null> {
   assertRunOptions(project, options);
   const dictionary = loadOptionalDictionary(project.dictionary);
@@ -220,7 +233,14 @@ export async function pushIssueCommand(
   name: string,
   projectId: string,
   iid: string,
-  options: { strict?: boolean; dryRun?: boolean; note?: string; run?: string; withHistory?: boolean } = {},
+  options: {
+    strict?: boolean;
+    dryRun?: boolean;
+    note?: string;
+    run?: string;
+    withHistory?: boolean;
+    wait?: string;
+  } = {},
 ): Promise<void> {
   const config = loadConfig();
   const project = findProject(config, name);
@@ -253,5 +273,18 @@ export async function pushIssueCommand(
       `Queued worker job #${result.job.id} (${result.job.model}${result.job.withHistory ? ', with history' : ''}) — pull the result with: ` +
         `sync-cli pull-issue ${name} ${projectId} ${iid}`,
     );
+
+    if (options.wait !== undefined) {
+      const intervalSec = Number(options.wait);
+      const client = new BridgeClient(config.bridge.apiUrl);
+
+      log.info(`Following job #${result.job.id} every ${intervalSec}s; the result is pulled when it succeeds. Ctrl+C to stop.`);
+      await followJob(result.job.id, intervalSec, {
+        getJob: (id, logsFrom) => client.getJob(id, logsFrom),
+        pullOnce: () => tryPullOnce(name, projectId, iid, {}),
+        onPulled: () =>
+          notify('Result ready', `Issue #${iid} (project ${projectId}) pulled into ${project.path}.`),
+      });
+    }
   }
 }

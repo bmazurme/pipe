@@ -459,6 +459,23 @@ describe('buildAndUploadIssueParcel — --run', () => {
     rmSync(projectPath, { recursive: true, force: true });
   });
 
+  it('--wait without --run, or with a bad value, fails before anything is uploaded', async () => {
+    const { projectPath, calls } = setup();
+    const project = makeProject(projectPath, { include: ['**/*.ts'] });
+    await assert.rejects(
+      buildAndUploadIssueParcel(project, config, issue, 'b', 't', { wait: '10' }),
+      /--wait.*--run/,
+    );
+    for (const wait of ['abc', '0', '-5']) {
+      await assert.rejects(
+        buildAndUploadIssueParcel(project, config, issue, 'b', 't', { run: 'sonnet', wait }),
+        /--wait expects a positive number/,
+      );
+    }
+    assert.equal(calls.length, 0, 'nothing was uploaded');
+    rmSync(projectPath, { recursive: true, force: true });
+  });
+
   it('--with-history without --run fails before anything is uploaded', async () => {
     const { projectPath, calls } = setup();
     const project = makeProject(projectPath, { include: ['**/*.ts'] });

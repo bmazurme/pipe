@@ -167,3 +167,33 @@ describe('BridgeClient.upload', () => {
     assert.ok(init?.body instanceof FormData);
   });
 });
+
+describe('BridgeClient.getJob', () => {
+  it('reads the job state, asking for the log only after what was already seen', async () => {
+    let requestedUrl: string | undefined;
+    globalThis.fetch = (async (url: string) => {
+      requestedUrl = url;
+      return Response.json({ id: 42, status: 'failed', errorMessage: 'worker lost', logs: '', logsLength: 900, extra: 1 });
+    }) as typeof fetch;
+
+    const job = await new BridgeClient('https://bridge.example.com').getJob(42, 300);
+
+    assert.equal(requestedUrl, 'https://bridge.example.com/api/v1/worker/jobs/42?logsFrom=300');
+    assert.deepEqual(job, { id: 42, status: 'failed', errorMessage: 'worker lost', logsLength: 900 });
+  });
+
+  it('sends no query without logsFrom, treats a missing errorMessage as null, and throws on a bad status', async () => {
+    let requestedUrl: string | undefined;
+    globalThis.fetch = (async (url: string) => {
+      requestedUrl = url;
+      return Response.json({ id: 7, status: 'queued' });
+    }) as typeof fetch;
+    const client = new BridgeClient('https://bridge.example.com');
+
+    assert.deepEqual(await client.getJob(7), { id: 7, status: 'queued', errorMessage: null, logsLength: undefined });
+    assert.equal(requestedUrl, 'https://bridge.example.com/api/v1/worker/jobs/7');
+
+    globalThis.fetch = (async () => new Response('nope', { status: 404 })) as typeof fetch;
+    await assert.rejects(client.getJob(7), /Reading worker job #7 failed \(404\)/);
+  });
+});
