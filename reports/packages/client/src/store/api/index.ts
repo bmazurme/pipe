@@ -3,6 +3,8 @@ export {
   useGetCountsQuery,
   useGetUndertimeQuery,
   useGetTimesheetDraftQuery,
+  useGetMonthDraftsQuery,
+  useApplyMonthDraftsMutation,
   useApplyTimesheetDraftMutation,
   useUndoTimesheetDraftMutation,
   useGetReportsQuery,

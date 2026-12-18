@@ -1,23 +1,17 @@
 import { useState } from 'react';
-import { Alert, Checkbox, Dialog, DialogBody, DialogFooter, DialogHeader, Loader, Text, TextInput } from '@gravity-ui/uikit';
-import type { TimesheetApplyResultType, TimesheetDraftItemType, TimesheetDraftType, TimesheetUndoResultType } from '@reports/shared';
+import { Alert, Dialog, DialogBody, DialogFooter, DialogHeader, Loader, Text } from '@gravity-ui/uikit';
+import type { TimesheetApplyResultType, TimesheetDraftType, TimesheetUndoResultType } from '@reports/shared';
 
 import { useApplyTimesheetDraftMutation, useGetTimesheetDraftQuery, useUndoTimesheetDraftMutation } from '../../store/api';
 import { describeError } from '../../utils/describe-error';
 
+import { dayTitle, type DraftRow, formatHours, rowsOf } from './draft-format';
+import { DraftRows } from './draft-rows';
 import { parseHours } from './parse-hours';
 import style from './undertime.module.css';
 
-const hoursFormatter = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
-const formatHours = (value: number) => `${hoursFormatter.format(value)} ч`;
-const dayTitle = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', weekday: 'long', timeZone: 'UTC' });
-const itemKey = (item: Pick<TimesheetDraftItemType, 'projectId' | 'kind' | 'iid'>) => `${item.projectId}:${item.kind}:${item.iid}`;
-const itemName = (item: TimesheetDraftItemType) => `${item.kind === 'MergeRequest' ? '!' : '#'}${item.iid}${item.title ? ` ${item.title}` : ''}`;
-
-type Row = { item: TimesheetDraftItemType; checked: boolean; text: string };
-
 function Draft({ draft, onClose }: { draft: TimesheetDraftType; onClose: () => void }) {
-  const [rows, setRows] = useState<Row[]>(() => draft.items.map((item) => ({ item, checked: true, text: String(item.hours).replace('.', ',') })));
+  const [rows, setRows] = useState<DraftRow[]>(() => rowsOf(draft.items));
   const [confirming, setConfirming] = useState(false);
   const [result, setResult] = useState<TimesheetApplyResultType | null>(null);
   const [apply, { isLoading, error }] = useApplyTimesheetDraftMutation();
@@ -29,7 +23,7 @@ function Draft({ draft, onClose }: { draft: TimesheetDraftType; onClose: () => v
   const invalid = parsed.some((entry) => entry.hours === null);
   const total = parsed.reduce((sum, entry) => sum + (entry.hours ?? 0), 0);
   const over = total > draft.missing;
-  const update = (index: number, change: Partial<Row>) => {
+  const update = (index: number, change: Partial<DraftRow>) => {
     setConfirming(false);
     setRows((current) => current.map((row, at) => (at === index ? { ...row, ...change } : row)));
   };
@@ -132,25 +126,7 @@ function Draft({ draft, onClose }: { draft: TimesheetDraftType; onClose: () => v
               message={draft.missing === 0 ? 'За этот день всё списано.' : 'Не нашлось действий, которые можно привязать к задаче или MR. Спишите время вручную в GitLab.'}
             />
           ) : (
-            <ul className={style.draftList} aria-label="Черновик списания">
-              {rows.map((row, index) => (
-                <li key={itemKey(row.item)} className={style.draftRow}>
-                  <Checkbox checked={row.checked} onUpdate={(checked) => update(index, { checked })} content={itemName(row.item)} />
-                  <TextInput
-                    size="s"
-                    className={style.hours}
-                    value={row.text}
-                    disabled={!row.checked}
-                    onUpdate={(text) => update(index, { text })}
-                    validationState={row.checked && parseHours(row.text) === null ? 'invalid' : undefined}
-                    controlProps={{ 'aria-label': `Часы: ${itemName(row.item)}`, inputMode: 'decimal' }}
-                  />
-                  <Text color="secondary" variant="caption-2" className={style.reasons}>
-                    {row.item.reasons.join(', ')}
-                  </Text>
-                </li>
-              ))}
-            </ul>
+            <DraftRows rows={rows} onChange={update} listLabel="Черновик списания" hoursLabel="Часы" />
           )}
 
           {rows.length > 0 && (

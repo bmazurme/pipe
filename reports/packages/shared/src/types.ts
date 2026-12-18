@@ -531,6 +531,19 @@ export type TimesheetApplyResultType = {
   }[];
 };
 
+/** The drafts of every past day of a month that is short of its norm, one per day, oldest first. */
+export type TimesheetMonthDraftType = {
+  year: number;
+  month: number;
+  days: TimesheetDraftType[];
+  /** Short days that are older than the two months a draft goes back: not offered here, to be logged by hand. */
+  skippedOld: number;
+};
+
+export type TimesheetMonthApplyResultType = {
+  days: TimesheetApplyResultType[];
+};
+
 export type TimesheetUndoResultType = {
   results: { id: string; ok: boolean; error?: string }[];
 };

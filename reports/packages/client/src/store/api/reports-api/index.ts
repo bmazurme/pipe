@@ -45,6 +45,8 @@ import type {
   TimesheetApplyEntryType,
   TimesheetApplyResultType,
   TimesheetUndoResultType,
+  TimesheetMonthDraftType,
+  TimesheetMonthApplyResultType,
 } from '@reports/shared';
 
 import baseQuery from '../../base-query';
@@ -417,6 +419,18 @@ const reportsApi = createApi({
       transformResponse: unwrap<TimesheetDraftType>('Не удалось собрать черновик списания'),
       keepUnusedDataFor: 0,
     }),
+    // A suggestion for every short past day of a month at once; like the day's, it writes nothing and is never kept.
+    getMonthDrafts: builder.query<TimesheetMonthDraftType, { year: string; month: string }>({
+      query: ({ year, month }) => `timesheet/draft/month?year=${year}&month=${month}`,
+      transformResponse: unwrap<TimesheetMonthDraftType>('Не удалось собрать черновики за месяц'),
+      keepUnusedDataFor: 0,
+    }),
+    // What the person confirmed for several days; the answer is per day, per entry.
+    applyMonthDrafts: builder.mutation<TimesheetMonthApplyResultType, { days: { date: string; entries: TimesheetApplyEntryType[] }[] }>({
+      query: (body) => ({ url: 'timesheet/draft/month/apply', method: 'POST', body }),
+      transformResponse: unwrap<TimesheetMonthApplyResultType>('Не удалось списать время за месяц'),
+      invalidatesTags: ['Timesheet'],
+    }),
     // The only call that writes to GitLab: what the person confirmed, entry by entry. The undertime card is read again afterwards.
     applyTimesheetDraft: builder.mutation<TimesheetApplyResultType, { date: string; entries: TimesheetApplyEntryType[] }>({
       query: (body) => ({ url: 'timesheet/draft/apply', method: 'POST', body }),
@@ -461,6 +475,8 @@ const reportsApi = createApi({
 export const {
   useGetUndertimeQuery,
   useGetTimesheetDraftQuery,
+  useGetMonthDraftsQuery,
+  useApplyMonthDraftsMutation,
   useApplyTimesheetDraftMutation,
   useUndoTimesheetDraftMutation,
   useRollbackUpdateMutation,

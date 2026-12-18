@@ -6,6 +6,7 @@ import { useGetUndertimeQuery } from '../../store/api';
 import { describeError } from '../../utils/describe-error';
 
 import DraftDialog from './draft-dialog';
+import MonthDraftDialog from './month-draft-dialog';
 
 import style from './undertime.module.css';
 
@@ -23,6 +24,7 @@ const missedDaysOf = (view: UndertimeType): UndertimeDayType[] => view.days.filt
 function Undertime({ year, month }: { year: string; month: string }) {
   const { data, error, isFetching, refetch } = useGetUndertimeQuery({ year, month });
   const [draftDate, setDraftDate] = useState<string | null>(null);
+  const [monthOpen, setMonthOpen] = useState(false);
 
   if (error) {
     // The report works without this: a failure is said once, quietly, with the way to try again.
@@ -63,7 +65,14 @@ function Undertime({ year, month }: { year: string; month: string }) {
         <Text color="secondary">{data.deficit > 0 ? 'За прошедшие дни месяца недостачи нет.' : 'Норма месяца выполнена.'}</Text>
       ) : (
         <>
-          <Text color="secondary">Прошедшие дни, где списано меньше нормы ({missed.length}): {formatHours(data.missed)}</Text>
+          <div className={style.head}>
+            <Text color="secondary">Прошедшие дни, где списано меньше нормы ({missed.length}): {formatHours(data.missed)}</Text>
+            {missed.length > 1 && (
+              <Button size="s" view="outlined" onClick={() => setMonthOpen(true)}>
+                Закрыть месяц
+              </Button>
+            )}
+          </div>
           <ul className={style.list} aria-label="Дни с недосписанным временем">
             {missed.map((day) => (
               <li key={day.date} className={style.item}>
@@ -85,6 +94,7 @@ function Undertime({ year, month }: { year: string; month: string }) {
       )}
 
       {draftDate && <DraftDialog date={draftDate} onClose={() => setDraftDate(null)} />}
+      {monthOpen && <MonthDraftDialog year={year} month={month} onClose={() => setMonthOpen(false)} />}
     </section>
   );
 }
