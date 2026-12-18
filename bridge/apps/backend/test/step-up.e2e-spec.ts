@@ -72,6 +72,19 @@ describe('Step-up confirmation (e2e)', () => {
     return res.body.token;
   }
 
+  // A second grant from a recovery code (single-use), for a test that needs more than one grant in a row.
+  async function grantWithRecoveryCode(
+    accessToken: string,
+    code: string,
+  ): Promise<string> {
+    const res = await authed(
+      http().post('/api/v1/auth/2fa/verify').send({ code }),
+      accessToken,
+    ).expect(200);
+
+    return res.body.token;
+  }
+
   async function createSecret(token: string): Promise<number> {
     const created = await authed(
       http()
@@ -398,6 +411,88 @@ describe('Step-up confirmation (e2e)', () => {
     );
     expect(deleted.status).toBe(404);
   });
+
+  // A VPN device-profile token opens the keys of every connection, and revoking one cuts a device off: minting,
+  // revoking and dropping one need the code. Renaming does not touch the credential and stays open.
+  it('asks for the code before a VPN profile token is minted, revoked or removed', async () => {
+    const user = await enrolled();
+    // The profiles routes are the deployment owner's (OwnerGuard runs before the step-up check), so this user is made the owner
+    // for the length of the test: a one-entry EMAILS list is read live by the access service.
+    const email = (await app.get(UsersService).findById(user.userId))!.email;
+    const emailsBefore = process.env.EMAILS;
+    process.env.EMAILS = email;
+    try {
+      await vpnProfileFlow(user);
+    } finally {
+      if (emailsBefore === undefined) delete process.env.EMAILS;
+      else process.env.EMAILS = emailsBefore;
+    }
+  });
+
+  async function vpnProfileFlow(user: {
+    accessToken: string;
+    secret: string;
+    recoveryCodes: string[];
+  }) {
+    const body = { label: 'e2e-phone', audience: 'phone' };
+    const profilesCount = async () =>
+      (
+        await authed(
+          http().get('/api/v1/vpn/profiles'),
+          user.accessToken,
+        ).expect(200)
+      ).body.length as number;
+
+    const before = await profilesCount();
+    const refused = await authed(
+      http().post('/api/v1/vpn/profiles').send(body),
+      user.accessToken,
+    ).expect(403);
+    expect(refused.body.code).toBe('STEP_UP_REQUIRED');
+    expect(await profilesCount()).toBe(before);
+
+    // Each grant spends its code (a TOTP step or a recovery code), so the later ones use recovery codes.
+    const token = await grant(user);
+    const created = await authed(
+      http().post('/api/v1/vpn/profiles').set('X-Step-Up', token).send(body),
+      user.accessToken,
+    ).expect(201);
+    expect(created.body.token).toMatch(/^brp_/);
+    const id: number = created.body.id;
+
+    await authed(
+      http().delete(`/api/v1/vpn/profiles/${id}`),
+      user.accessToken,
+    ).expect(403);
+    await authed(
+      http().delete(`/api/v1/vpn/profiles/${id}/entry`),
+      user.accessToken,
+    ).expect(403);
+
+    const revoke = await grantWithRecoveryCode(
+      user.accessToken,
+      user.recoveryCodes[0],
+    );
+    await authed(
+      http().delete(`/api/v1/vpn/profiles/${id}`).set('X-Step-Up', revoke),
+      user.accessToken,
+    ).expect(204);
+
+    await authed(
+      http().delete(`/api/v1/vpn/profiles/${id}/entry`),
+      user.accessToken,
+    ).expect(403);
+    const remove = await grantWithRecoveryCode(
+      user.accessToken,
+      user.recoveryCodes[1],
+    );
+    await authed(
+      http()
+        .delete(`/api/v1/vpn/profiles/${id}/entry`)
+        .set('X-Step-Up', remove),
+      user.accessToken,
+    ).expect(204);
+  }
 
   it('asks for the code before a secret value is overwritten, and lets a grant through', async () => {
     const user = await enrolled();
