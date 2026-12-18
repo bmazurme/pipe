@@ -348,6 +348,40 @@ describe('VpnLinkResolver: the cold standby', () => {
     ]);
   });
 
+  it('cachedLinks hands out stale links at once and starts exactly one background refresh, not another within a TTL of a failure', async () => {
+    const { resolver, vpn } = build();
+    const connection = { id: 7, name: 'main' };
+
+    await resolver.resolve(7);
+    expect(vpn.getConnectionLinks).toHaveBeenCalledTimes(1);
+
+    // stale, and the panel never answers: the stale links come back at once
+    vpn.getConnectionLinks.mockReturnValue(new Promise(() => undefined));
+    jest.spyOn(Date, 'now').mockReturnValue(Date.now() + LINK_TTL_MS + 1);
+
+    expect(resolver.cachedLinks(connection)).toEqual(['vless://a']);
+    expect(resolver.cachedLinks(connection)).toEqual(['vless://a']);
+    expect(vpn.getConnectionLinks).toHaveBeenCalledTimes(2);
+  });
+
+  it('cachedLinks is empty for a connection never read, refreshes it behind the call, and backs off after a failure', async () => {
+    const { resolver, vpn } = build();
+    const warn = jest
+      .spyOn(resolver['logger'], 'warn')
+      .mockImplementation(() => undefined);
+
+    vpn.getConnectionLinks.mockRejectedValue(new Error('panel down'));
+
+    expect(resolver.cachedLinks({ id: 9, name: 'gru' })).toEqual([]);
+    await flush();
+    expect(resolver.cachedLinks({ id: 9, name: 'gru' })).toEqual([]);
+    await flush();
+
+    expect(vpn.getConnectionLinks).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain('link-probe channel source');
+  });
+
   it('is empty when no connection is marked standby', async () => {
     const { resolver } = build();
 

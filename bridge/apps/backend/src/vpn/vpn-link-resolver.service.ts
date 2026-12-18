@@ -60,7 +60,7 @@ export class VpnLinkResolver {
 
     // Never waits on a panel: a standby with no cached links yet is refreshed behind the call and picked up by the next one.
     for (const connection of await this.connections.findStandby()) {
-      for (const link of this.cachedLinksOf(connection)) {
+      for (const link of this.cachedLinks(connection, 'a standby')) {
         if (!taken.has(link)) {
           taken.add(link);
           links.push(link);
@@ -71,9 +71,13 @@ export class VpnLinkResolver {
     return links.slice(0, MAX_POOL_LINKS);
   }
 
-  // The cached links of a standby connection (fresh or stale), or [] if none yet. A stale or missing entry starts a background
-  // refresh (shared via inFlight, not again within a TTL of the last failure); a failed one is mentioned with a throttled warning.
-  private cachedLinksOf(connection: { id: number; name: string }): string[] {
+  // The cached links of a connection (fresh or stale), or [] if none yet — never waits on a panel. A stale or missing entry starts a
+  // background refresh (shared via inFlight, not again within a TTL of the last failure); a failed one is mentioned with a throttled
+  // warning that says what the connection was being read for (`role`: «a standby», «a link-probe channel source»).
+  cachedLinks(
+    connection: { id: number; name: string },
+    role = 'a link-probe channel source',
+  ): string[] {
     const { id } = connection;
     const cached = this.cache.get(id);
 
@@ -88,7 +92,7 @@ export class VpnLinkResolver {
         if (Date.now() - last >= SKIPPED_WARN_EVERY_MS) {
           this.skippedWarnedAt.set(id, Date.now());
           this.logger.warn(
-            `VPN «${connection.name}» is a standby but its links could not be read, skipped: ${error instanceof Error ? error.message : String(error)}`,
+            `VPN «${connection.name}» is ${role} but its links could not be read, skipped: ${error instanceof Error ? error.message : String(error)}`,
           );
         }
       });
