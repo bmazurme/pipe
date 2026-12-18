@@ -26,6 +26,7 @@ import { ReviewCardService } from './review-card.service';
 import {
   TelegramCallbackRegistry,
   TelegramCommandRegistry,
+  TelegramReplyRegistry,
 } from './telegram-callbacks';
 import { TelegramCommandsService } from './telegram-commands.service';
 import { TelegramPollerService } from './telegram-poller.service';
@@ -63,6 +64,7 @@ import { TelegramWebhookController } from './telegram-webhook.controller';
     ReviewCardService,
     TelegramCallbackRegistry,
     TelegramCommandRegistry,
+    TelegramReplyRegistry,
     ClientHeartbeatService,
     TelegramCommandsService,
     TelegramPollerService,
@@ -75,6 +77,7 @@ import { TelegramWebhookController } from './telegram-webhook.controller';
     ReviewCardService,
     TelegramCallbackRegistry,
     TelegramCommandRegistry,
+    TelegramReplyRegistry,
   ],
 })
 export class LoopModule {}

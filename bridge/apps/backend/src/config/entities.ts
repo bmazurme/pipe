@@ -57,6 +57,7 @@ import { LinkAlert } from '../links/entities/link-alert.entity';
 import { TelegramChat } from '../telegram/entities/telegram-chat.entity';
 import { HabrSettings } from '../habr/entities/habr-settings.entity';
 import { HabrArticle } from '../habr/entities/habr-article.entity';
+import { VectorSettings } from '../vector/entities/vector-settings.entity';
 import { PromoTelegramTarget } from '../promo/entities/promo-telegram-target.entity';
 import { PromoAsset } from '../promo/entities/promo-asset.entity';
 import { PromoLandingRelease } from '../promo/entities/promo-landing-release.entity';
@@ -159,4 +160,5 @@ export const ENTITIES = [
   TelegramChat,
   HabrSettings,
   HabrArticle,
+  VectorSettings,
 ];

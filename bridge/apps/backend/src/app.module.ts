@@ -13,6 +13,7 @@ import { ChatModule } from './chat/chat.module';
 import { ContextModule } from './context/context.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { HabrModule } from './habr/habr.module';
+import { VectorModule } from './vector/vector.module';
 import { ImproveModule } from './improve/improve.module';
 import { BoardsModule } from './boards/boards.module';
 import { LabModule } from './lab/lab.module';
@@ -67,6 +68,7 @@ import { TypeOrmModuleConfig } from './config/type-orm.config';
     DashboardModule,
     ImproveModule,
     HabrModule,
+    VectorModule,
     LabModule,
     BoardsModule,
     RotationModule,

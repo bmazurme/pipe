@@ -1,6 +1,7 @@
 import {
   TelegramCallbackRegistry,
   TelegramCommandRegistry,
+  TelegramReplyRegistry,
 } from './telegram-callbacks';
 import { TelegramCommandsService } from './telegram-commands.service';
 
@@ -592,5 +593,74 @@ describe('TelegramCommandsService: the Habr digest buttons', () => {
     expect(habr).not.toHaveBeenCalled();
     expect(telegram.answerCallback).not.toHaveBeenCalled();
     expect(telegram.send).not.toHaveBeenCalled();
+  });
+});
+
+describe('TelegramCommandsService: free text', () => {
+  function withReplies() {
+    const base = setup();
+    const replies = new TelegramReplyRegistry();
+    const service = new TelegramCommandsService(
+      { statusText: jest.fn().mockResolvedValue('STATUS') } as never,
+      base.telegram as never,
+      {} as never,
+      {} as never,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      replies,
+    );
+
+    return { service, replies, telegram: base.telegram };
+  }
+
+  it('hands a plain message, and the message it replies to, to the module that waits for it, and sends its answer', async () => {
+    const { service, replies, telegram } = withReplies();
+    const handler = jest.fn(async () => 'записал');
+
+    replies.register('vector', handler);
+
+    await service.handle({
+      message: {
+        text: 'три сделки в месяц',
+        chat: { id: 42 },
+        reply_to_message: { message_id: 99 },
+      },
+    });
+
+    expect(handler).toHaveBeenCalledWith({
+      text: 'три сделки в месяц',
+      replyToMessageId: 99,
+    });
+    expect(telegram.send).toHaveBeenCalledWith('записал');
+  });
+
+  it('stays silent when no module takes the text, when it is from another chat, and when nobody listens at all', async () => {
+    const { service, replies, telegram } = withReplies();
+
+    replies.register('vector', async () => null);
+    await service.handle({ message: { text: 'привет', chat: { id: 42 } } });
+    await service.handle({ message: { text: 'привет', chat: { id: 7 } } });
+
+    const plain = setup();
+
+    await plain.service.handle(msg('привет'));
+
+    expect(telegram.send).not.toHaveBeenCalled();
+    expect(plain.telegram.send).not.toHaveBeenCalled();
+  });
+
+  it('does not treat a command as an answer', async () => {
+    const { service, replies } = withReplies();
+    const handler = jest.fn(async () => 'x');
+
+    replies.register('vector', handler);
+    await service.handle(msg('/status'));
+
+    expect(handler).not.toHaveBeenCalled();
   });
 });
