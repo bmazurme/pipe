@@ -105,7 +105,7 @@ function resolveCommentTarget(comment: string | undefined): CommentTarget | unde
 
 // Returns true once a parcel was found and pulled, false when there's
 // nothing on bridge yet — the shape --watch below polls on.
-async function tryPullOnce(
+export async function tryPullOnce(
   name: string,
   projectId: string,
   iid: string,

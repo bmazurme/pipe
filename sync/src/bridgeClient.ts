@@ -177,6 +177,29 @@ export class BridgeClient {
     return (await response.json()) as { id: number; status: string };
   }
 
+  // The state of a job this account created. With `logsFrom` bridge sends only the log text after that many characters (and the
+  // whole length as `logsLength`), so a poll does not re-download a log it has already seen.
+  async getJob(
+    id: number,
+    logsFrom?: number,
+  ): Promise<{ id: number; status: string; errorMessage: string | null; logsLength?: number }> {
+    const query = logsFrom === undefined ? '' : `?logsFrom=${logsFrom}`;
+    const response = await this.request(`${this.apiUrl}/api/v1/worker/jobs/${id}${query}`, {}, API_TIMEOUT_MS);
+
+    if (!response.ok) {
+      throw new Error(`Reading worker job #${id} failed (${response.status}): ${await response.text()}`);
+    }
+
+    const job = (await response.json()) as {
+      id: number;
+      status: string;
+      errorMessage?: string | null;
+      logsLength?: number;
+    };
+
+    return { id: job.id, status: job.status, errorMessage: job.errorMessage ?? null, logsLength: job.logsLength };
+  }
+
   // Note: bridge deletes the stored file server-side once this download
   // succeeds (mailbox semantics — see storage.controller.ts) so this can
   // only be consumed once.

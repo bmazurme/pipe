@@ -100,6 +100,10 @@ program
     '--with-history',
     "with --run: mix in the outcomes of earlier worker runs of this issue, so the new run does not repeat their dead end",
   )
+  .option(
+    '--wait <seconds>',
+    'with --run: follow the queued job every <seconds>, pull the result when it succeeds, exit 1 if it fails or is cancelled',
+  )
   .action((name, projectId, iid, options) => pushIssueCommand(name, projectId, iid, options));
 
 program
