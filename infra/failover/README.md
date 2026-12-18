@@ -171,6 +171,24 @@ The way back:
 Stop and look if: `failover.sh` refuses (read why, do not force); the API is not healthy in 5 minutes (`docker service ps bridge_backend` on red);
 Caddy cannot get certificates (are 80/443 really forwarded?).
 
+## The weekly dry run (`rehearse.sh`)
+
+The checklist above needs a window of an hour. Between such windows, every Monday, the Mac runs what can be checked **without touching anything**:
+
+- `switch-to-vm.sh check` while the home leads (`X-Pipe-Site: pi`), `switch-to-pi.sh check` while the VM leads — the PLANNED switch away from the current leader: ssh to all three hosts, the leader record at both name servers, images pinned by digest, white's secrets file and `flip.sh`, a streaming replica;
+- `prepare-red.sh --check` — red's encrypted copy of the secrets is still the current one;
+- `prepare-red.sh --verify` — only when `AGE_IDENTITY` is set: red's copy opens with your age key.
+
+The result goes to bridge (`POST /api/v1/boards/agent/rehearsal`, a personal key with scope «boards»): a row on the Dashboard under the restore drill, an item in «Требует внимания», and a Telegram message with a «ЧТО СДЕЛАТЬ» block when a check was refused (at once) or no rehearsal has arrived for 21 days (daily). Not rehearsed here on purpose: `failover.sh` / `promote-pi.sh --dry-run` need the other side to be down and refuse a living one — that would be a false alarm every week; they stay in the checklist.
+
+```bash
+bash infra/failover/install-rehearse-mac.sh install   # a launchd agent, Mondays 10:30; creates ~/.config/pipe/rehearsal.env — fill in BRIDGE_URL, BRIDGE_API_KEY (and AGE_IDENTITY)
+bash infra/failover/rehearse.sh                       # once by hand, now; exit 0 = every check passed, 1 = the move would be refused (reported), 2 = not delivered (kept, goes out next time), 3 = skipped (off the home network / no leader named)
+bash infra/failover/install-rehearse-mac.sh status
+```
+
+A laptop away from home is not a broken failover: with white unreachable the run is skipped and nothing is reported — the Dashboard's «переезд не репетировали N дн» is what notices a rehearsal that never gets to run. Tests (fake ssh/curl/scripts): `bash infra/failover/test-rehearse.sh`.
+
 ## Rehearsal status
 
 Never run on the real boards with white switched off — the scripts are tested against fakes (`test.sh` for the failover, `test-failback.sh` for the

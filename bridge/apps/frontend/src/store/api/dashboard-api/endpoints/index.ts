@@ -63,6 +63,29 @@ export interface DashboardRestoreDrill {
   }>;
 }
 
+export type RehearsalStatus = 'ok' | 'warn' | 'bad';
+
+/** The weekly rehearsal of the move (infra/failover/rehearse.sh), with bridge's verdict. */
+export interface DashboardRehearsal {
+  status: RehearsalStatus;
+  reasons: string[];
+  lastAt: string | null;
+  lastOkAt: string | null;
+  /** Which planned switch was rehearsed last: `to-vm` while the home leads, `to-pi` while the VM leads. */
+  direction: string | null;
+  failed: Array<{ name: string; ok: boolean; detail?: string | null }>;
+  nextDueAt: string | null;
+  recent: Array<{
+    ranAt: string;
+    host: string;
+    ok: boolean;
+    leader: string;
+    direction: string;
+    seconds: number | null;
+    checks: Array<{ name: string; ok: boolean; detail: string | null }>;
+  }>;
+}
+
 export type RotationStatus = 'ok' | 'warn' | 'bad';
 
 export type RotationKey = 'jwt' | 'enc-key' | 'age-key' | 'telegram-bot' | 'db-password';
@@ -365,6 +388,9 @@ const dashboardApiEndpoints = dashboardApi.injectEndpoints({
     getDashboardRestoreDrill: builder.query<DashboardRestoreDrill, void>({
       query: () => 'dashboard/restore-drill',
     }),
+    getDashboardRehearsal: builder.query<DashboardRehearsal, void>({
+      query: () => 'dashboard/rehearsal',
+    }),
     getRotation: builder.query<RotationView, void>({
       query: () => 'rotation',
       providesTags: ['Rotation'],
@@ -420,6 +446,7 @@ export const {
   useGetDashboardNodesQuery,
   useGetDashboardBackupsQuery,
   useGetDashboardRestoreDrillQuery,
+  useGetDashboardRehearsalQuery,
   useGetRotationQuery,
   useMarkRotatedMutation,
   useGetDashboardDeploysQuery,

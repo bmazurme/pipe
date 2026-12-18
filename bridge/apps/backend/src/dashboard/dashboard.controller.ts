@@ -27,6 +27,7 @@ import {
   DrillView,
   RestoreDrillService,
 } from '../boards/restore-drill.service';
+import { RehearsalService, RehearsalView } from '../boards/rehearsal.service';
 import { RouterService, RouterView } from '../boards/router.service';
 import { UpsService, UpsView } from '../boards/ups.service';
 import { BackupStatus, BackupStatusService } from './backup-status.service';
@@ -59,6 +60,7 @@ export class DashboardController {
     private readonly router: RouterService,
     private readonly cloud: CloudService,
     private readonly drills: RestoreDrillService,
+    private readonly rehearsals: RehearsalService,
   ) {}
 
   @Get('nodes')
@@ -95,6 +97,12 @@ export class DashboardController {
   @Get('restore-drill')
   getRestoreDrill(@CurrentUser() user: { id: number }): Promise<DrillView> {
     return this.drills.view(user.id);
+  }
+
+  // The weekly rehearsal of the move: what the planned switch, red's secrets and the age key said the last time, and how long ago.
+  @Get('rehearsal')
+  getRehearsal(@CurrentUser() user: { id: number }): Promise<RehearsalView> {
+    return this.rehearsals.view(user.id);
   }
 
   // The cloud VM (the first layer): memory, disk, its services, replica lag, backups (infra/cloudagent reports it).

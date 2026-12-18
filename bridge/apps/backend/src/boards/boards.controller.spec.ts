@@ -31,6 +31,7 @@ describe('BoardsAgentController', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
   });
 
@@ -144,6 +145,7 @@ describe('BoardsAgentController ups', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     const dto = { host: 'ubuntu-blue', status: 'OL CHRG' };
 
@@ -161,6 +163,7 @@ describe('BoardsAgentController router', () => {
       {} as never,
       {} as never,
       router as never,
+      {} as never,
       {} as never,
       {} as never,
     );
@@ -196,6 +199,7 @@ describe('BoardsAgentController cloud', () => {
       {} as never,
       { record } as never,
       {} as never,
+      {} as never,
     );
     const dto = { host: 'yc-vm', uptimeSec: 100 };
 
@@ -223,6 +227,7 @@ describe('BoardsAgentController restore drill', () => {
       {} as never,
       {} as never,
       { record } as never,
+      {} as never,
     );
     const dto = { host: 'mac', ok: true };
 
@@ -235,6 +240,7 @@ describe('BoardsAgentController restore drill', () => {
 describe('BoardsAgentController alert', () => {
   const make = (notify?: object) =>
     new BoardsAgentController(
+      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -276,5 +282,39 @@ describe('BoardsAgentController alert', () => {
     await expect(make().alert({ host: 'h', text: 'x' })).resolves.toEqual({
       delivered: false,
     });
+  });
+});
+
+describe('BoardsAgentController rehearsal', () => {
+  it("records a rehearsal's report for the calling account and answers 204", async () => {
+    const record = jest.fn().mockResolvedValue(undefined);
+    const controller = new BoardsAgentController(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { record } as never,
+    );
+    const dto = {
+      host: 'mac',
+      ok: false,
+      leader: 'pi',
+      direction: 'to-vm',
+      checks: [],
+    };
+
+    await expect(
+      controller.rehearsal(dto as never, { id: 7 }),
+    ).resolves.toBeUndefined();
+    expect(record).toHaveBeenCalledWith(7, dto);
+    expect(
+      Reflect.getMetadata(
+        '__httpCode__',
+        BoardsAgentController.prototype.rehearsal,
+      ),
+    ).toBe(204);
   });
 });

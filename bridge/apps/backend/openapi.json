@@ -3620,6 +3620,30 @@
         ]
       }
     },
+    "/api/v1/boards/agent/rehearsal": {
+      "post": {
+        "operationId": "BoardsAgentController_rehearsal",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RehearsalReportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "BoardsAgent"
+        ]
+      }
+    },
     "/api/v1/boards/agent/cloud": {
       "post": {
         "operationId": "BoardsAgentController_cloudReport",
@@ -4097,6 +4121,27 @@
     "/api/v1/dashboard/restore-drill": {
       "get": {
         "operationId": "DashboardController_getRestoreDrill",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Dashboard"
+        ]
+      }
+    },
+    "/api/v1/dashboard/rehearsal": {
+      "get": {
+        "operationId": "DashboardController_getRehearsal",
         "parameters": [],
         "responses": {
           "200": {
@@ -11774,6 +11819,72 @@
         "required": [
           "host",
           "ok"
+        ]
+      },
+      "RehearsalCheckDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,39}$"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "name",
+          "ok"
+        ]
+      },
+      "RehearsalReportDto": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "leader": {
+            "type": "string",
+            "enum": [
+              "pi",
+              "vm"
+            ]
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "to-vm",
+              "to-pi"
+            ]
+          },
+          "seconds": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 86400
+          },
+          "checks": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RehearsalCheckDto"
+            }
+          }
+        },
+        "required": [
+          "host",
+          "ok",
+          "leader",
+          "direction",
+          "checks"
         ]
       },
       "CloudMemoryDto": {

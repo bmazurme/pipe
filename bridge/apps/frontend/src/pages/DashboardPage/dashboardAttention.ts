@@ -1,4 +1,4 @@
-import type { DashboardBoardMetrics, DashboardChannels, DashboardCloud, DashboardDeploy, DashboardNas, DashboardRestoreDrill, DashboardRouter, DashboardUps, DriftView, NotifyBudget, RotationView } from '../../store/api';
+import type { DashboardBoardMetrics, DashboardChannels, DashboardCloud, DashboardDeploy, DashboardNas, DashboardRehearsal, DashboardRestoreDrill, DashboardRouter, DashboardUps, DriftView, NotifyBudget, RotationView } from '../../store/api';
 
 // What the Dashboard header says in one line, and the list under it: everything on the page that is not fine, from every tile - so the
 // answer to "is anything wrong?" does not need scrolling through them. Pure; the page feeds it what its queries returned.
@@ -20,6 +20,7 @@ export interface AttentionInput {
   backupIssue: boolean;
   /** R7: how the last restore of a backup went; null until the answer is in. */
   restoreDrill?: DashboardRestoreDrill | null;
+  rehearsal?: DashboardRehearsal | null;
   /** S11: the rotation calendar and the backup key's copies; null until the answer is in. */
   rotation?: RotationView | null;
   boards: DashboardBoardMetrics[];
@@ -57,6 +58,12 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
     if (source.status === 'ok') continue;
 
     items.push({ id: `restore-drill:${source.source}`, level: source.status, text: `Восстановление «${source.source}»: ${source.reasons[0] ?? 'есть замечания'}${source.reasons.length > 1 ? ` (и ещё ${source.reasons.length - 1})` : ''}` });
+  }
+
+  if (input.rehearsal && input.rehearsal.status !== 'ok') {
+    const { reasons } = input.rehearsal;
+
+    items.push({ id: 'rehearsal', level: input.rehearsal.status, text: `Репетиция переезда: ${reasons[0] ?? 'есть замечания'}${reasons.length > 1 ? ` (и ещё ${reasons.length - 1})` : ''}` });
   }
 
   for (const item of input.rotation?.items ?? []) {

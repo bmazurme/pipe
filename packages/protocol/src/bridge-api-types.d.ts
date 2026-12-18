@@ -1705,6 +1705,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/boards/agent/rehearsal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["BoardsAgentController_rehearsal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/boards/agent/cloud": {
         parameters: {
             query?: never;
@@ -2001,6 +2017,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["DashboardController_getRestoreDrill"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboard/rehearsal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DashboardController_getRehearsal"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4847,6 +4879,21 @@ export interface components {
             } | null;
             lastMigration?: string | null;
             error?: string | null;
+        };
+        RehearsalCheckDto: {
+            name: string;
+            ok: boolean;
+            detail?: string | null;
+        };
+        RehearsalReportDto: {
+            host: string;
+            ok: boolean;
+            /** @enum {string} */
+            leader: "pi" | "vm";
+            /** @enum {string} */
+            direction: "to-vm" | "to-pi";
+            seconds?: number | null;
+            checks: components["schemas"]["RehearsalCheckDto"][];
         };
         CloudMemoryDto: {
             totalMb: number;
@@ -8336,6 +8383,27 @@ export interface operations {
             };
         };
     };
+    BoardsAgentController_rehearsal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RehearsalReportDto"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     BoardsAgentController_cloudReport: {
         parameters: {
             query?: never;
@@ -8720,6 +8788,25 @@ export interface operations {
         };
     };
     DashboardController_getRestoreDrill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+        };
+    };
+    DashboardController_getRehearsal: {
         parameters: {
             query?: never;
             header?: never;

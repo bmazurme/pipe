@@ -30,12 +30,14 @@ import {
 } from './dto/boards.dto';
 import { BoardMetricsDto } from './dto/board-metrics.dto';
 import { NasReportDto } from './dto/nas.dto';
+import { RehearsalReportDto } from './dto/rehearsal.dto';
 import { RestoreDrillReportDto } from './dto/restore-drill.dto';
 import { CloudReportDto } from './dto/cloud.dto';
 import { UpsReportDto } from './dto/ups.dto';
 import { RouterRebootResultDto, RouterReportDto } from './dto/router.dto';
 import { BoardMetricsService } from './board-metrics.service';
 import { NasService } from './nas.service';
+import { RehearsalService } from './rehearsal.service';
 import { RestoreDrillService } from './restore-drill.service';
 import { CloudService } from './cloud.service';
 import { UpsService } from './ups.service';
@@ -58,6 +60,7 @@ export class BoardsAgentController {
     private readonly router: RouterService,
     private readonly cloud: CloudService,
     private readonly drills: RestoreDrillService,
+    private readonly rehearsals: RehearsalService,
     @Optional() private readonly notify?: NotifyService,
   ) {}
 
@@ -106,6 +109,16 @@ export class BoardsAgentController {
     @CurrentUser() user: { id: number },
   ): Promise<void> {
     await this.drills.record(user.id, dto);
+  }
+
+  // How the weekly rehearsal of the move went (infra/failover/rehearse.sh), with the same boards-only key. A refused one is reported too.
+  @Post('rehearsal')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async rehearsal(
+    @Body() dto: RehearsalReportDto,
+    @CurrentUser() user: { id: number },
+  ): Promise<void> {
+    await this.rehearsals.record(user.id, dto);
   }
 
   // What the cloud VM reports about itself and its services (infra/cloudagent/report.sh), with the same boards-only key.

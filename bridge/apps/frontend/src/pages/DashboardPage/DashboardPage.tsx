@@ -15,6 +15,7 @@ import {
   useGetDashboardCloudQuery,
   useGetDashboardNasQuery,
   useGetDashboardUpsQuery,
+  useGetDashboardRehearsalQuery,
   useGetDashboardRestoreDrillQuery,
   useGetRotationQuery,
   useGetDashboardRouterQuery,
@@ -35,6 +36,7 @@ import { DriftCard } from './DriftCard';
 import { PoolsCard } from './PoolsCard';
 import { CloudCard } from './CloudCard';
 import { NasCard } from './NasCard';
+import { FailoverRehearsalRow } from './FailoverRehearsalRow';
 import { RestoreDrillRow } from './RestoreDrillRow';
 import { RotationCard } from './RotationCard';
 import { RouterCard } from './RouterCard';
@@ -194,6 +196,7 @@ export function DashboardPage() {
   const ups = useGetDashboardUpsQuery(undefined, { pollingInterval: BOARD_POLL_INTERVAL_MS, skipPollingIfUnfocused: true });
   const router = useGetDashboardRouterQuery(undefined, { pollingInterval: BOARD_POLL_INTERVAL_MS, skipPollingIfUnfocused: true });
   const restoreDrill = useGetDashboardRestoreDrillQuery(undefined, { pollingInterval: BOARD_POLL_INTERVAL_MS, skipPollingIfUnfocused: true });
+  const rehearsal = useGetDashboardRehearsalQuery(undefined, { pollingInterval: BOARD_POLL_INTERVAL_MS, skipPollingIfUnfocused: true });
   const rotation = useGetRotationQuery(undefined, { pollingInterval: BOARD_POLL_INTERVAL_MS, skipPollingIfUnfocused: true });
   const deploys = useGetDashboardDeploysQuery(undefined, { pollingInterval: BOARD_POLL_INTERVAL_MS, skipPollingIfUnfocused: true });
 
@@ -210,6 +213,7 @@ export function DashboardPage() {
     nodesDown: nodesList.filter((node) => node.state !== 'ready').map((node) => node.label),
     backupIssue: !backups.isLoading && backupIssue,
     restoreDrill: restoreDrill.data && Array.isArray(restoreDrill.data.reasons) ? restoreDrill.data : null,
+    rehearsal: rehearsal.data && Array.isArray(rehearsal.data.reasons) ? rehearsal.data : null,
     rotation: rotation.data && Array.isArray(rotation.data.items) ? rotation.data : null,
     boards: Array.isArray(boardMetrics.data) ? boardMetrics.data : [],
     cloud: Array.isArray(cloud.data) ? cloud.data : [],
@@ -225,7 +229,7 @@ export function DashboardPage() {
 
   // When the newest answer came in, and one button that asks all of them again: the tiles poll on their own, but after fixing something
   // «did it help?» should not mean waiting out a minute.
-  const queries = [vpnActive, nodes, backups, restoreDrill, rotation, boardMetrics, cloud, channels, drift, alerts, nas, ups, router, deploys];
+  const queries = [vpnActive, nodes, backups, restoreDrill, rehearsal, rotation, boardMetrics, cloud, channels, drift, alerts, nas, ups, router, deploys];
   const stamps = queries.map((query) => query.fulfilledTimeStamp).filter((stamp): stamp is number => typeof stamp === 'number');
   const updatedAt = stamps.length > 0 ? Math.max(...stamps) : null;
   const refreshing = queries.some((query) => query.isFetching);
@@ -341,6 +345,7 @@ export function DashboardPage() {
             </div>
           )}
           <RestoreDrillRow />
+          <FailoverRehearsalRow />
         </Card>
 
         <ReleasesCard />

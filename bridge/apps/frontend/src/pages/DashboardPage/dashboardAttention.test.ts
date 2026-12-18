@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { DashboardBoardMetrics, DashboardChannels, DashboardCloud, DashboardDeploy, DashboardNas, DashboardRestoreDrill, DashboardRouter, DashboardUps, RotationView } from '../../store/api';
+import type { DashboardBoardMetrics, DashboardChannels, DashboardCloud, DashboardDeploy, DashboardNas, DashboardRehearsal, DashboardRestoreDrill, DashboardRouter, DashboardUps, RotationView } from '../../store/api';
 import { type AttentionInput, buildAttention, summarize } from './dashboardAttention';
 
 const calm: AttentionInput = { vpnDown: false, vpnListError: false, nodesError: false, nodesDown: [], backupIssue: false, boards: [], nas: [], ups: [], router: [], lastDeploy: null };
@@ -13,6 +13,8 @@ const router = (status: DashboardRouter['status'], reasons: string[] = []): Dash
 const deploy = (result: DashboardDeploy['result'], prNumbers: number[] = []): DashboardDeploy => ({ sha: '9781a0d'.padEnd(40, 'a'), previousSha: null, result, site: 'pi', detail: null, prNumbers, at: '2026-10-30T12:00:00Z' });
 
 const drill = (status: DashboardRestoreDrill['status'], reasons: string[] = []): DashboardRestoreDrill => ({ status, reasons, lastAt: null, lastOkAt: null, backupAgeHours: null, restoreSeconds: null, nextDueAt: null, counts: {}, recent: [] });
+
+const rehearsal = (status: DashboardRehearsal['status'], reasons: string[] = []): DashboardRehearsal => ({ status, reasons, lastAt: null, lastOkAt: null, direction: null, failed: [], nextDueAt: null, recent: [] });
 
 const rotation = (...items: [string, 'ok' | 'warn' | 'bad', string[]][]): RotationView => ({
   status: 'warn',
@@ -32,6 +34,15 @@ describe('a source other than the main dump', () => {
 });
 
 describe('buildAttention', () => {
+  it('names a rehearsal of the move that was refused or is late, and stays quiet when it is fine', () => {
+    expect(buildAttention({ ...calm, rehearsal: rehearsal('ok') })).toEqual([]);
+    expect(buildAttention({ ...calm, rehearsal: null })).toEqual([]);
+    expect(buildAttention({ ...calm, rehearsal: rehearsal('bad', ['плановый переезд: REFUSED: x', 'второе']) })).toEqual([
+      { id: 'rehearsal', level: 'bad', text: 'Репетиция переезда: плановый переезд: REFUSED: x (и ещё 1)' },
+    ]);
+    expect(buildAttention({ ...calm, rehearsal: rehearsal('warn', ['Репетиция опаздывает']) })).toEqual([{ id: 'rehearsal', level: 'warn', text: 'Репетиция переезда: Репетиция опаздывает' }]);
+  });
+
   it('names each key that is late or unverified, and stays quiet about the ones that are fine', () => {
     expect(buildAttention({ ...calm, rotation: rotation(['jwt', 'ok', [] ]) })).toEqual([]);
     expect(buildAttention({ ...calm, rotation: null })).toEqual([]);
