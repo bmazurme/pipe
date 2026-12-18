@@ -98,6 +98,17 @@ describe('evidenceOf', () => {
     expect(repoWeight(0)).toBeCloseTo(0.2);
   });
 
+  it('keeps the repository name out of the plain column: the ref is a digest, the name is in the (encrypted) text', () => {
+    const item = evidenceOf(repo({ ref: 'me/client-secret-app' }))[0];
+
+    expect(item.ref).toMatch(/^[0-9a-f]{16}$/);
+    expect(item.ref).not.toContain('client');
+    expect(item.text).toContain('me/client-secret-app');
+    expect(evidenceOf(repo({ ref: 'me/client-secret-app' }))[0].ref).toBe(
+      item.ref,
+    );
+  });
+
   it('gives a hash that holds while the repository stands still and changes with a new push', () => {
     const a = evidenceOf(repo())[0];
     const same = evidenceOf(repo())[0];
