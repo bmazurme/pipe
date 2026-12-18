@@ -416,6 +416,24 @@ describe('Step-up confirmation (e2e)', () => {
   // revoking and dropping one need the code. Renaming does not touch the credential and stays open.
   it('asks for the code before a VPN profile token is minted, revoked or removed', async () => {
     const user = await enrolled();
+    // The profiles routes are the deployment owner's (OwnerGuard runs before the step-up check), so this user is made the owner
+    // for the length of the test: a one-entry EMAILS list is read live by the access service.
+    const email = (await app.get(UsersService).findById(user.userId))!.email;
+    const emailsBefore = process.env.EMAILS;
+    process.env.EMAILS = email;
+    try {
+      await vpnProfileFlow(user);
+    } finally {
+      if (emailsBefore === undefined) delete process.env.EMAILS;
+      else process.env.EMAILS = emailsBefore;
+    }
+  });
+
+  async function vpnProfileFlow(user: {
+    accessToken: string;
+    secret: string;
+    recoveryCodes: string[];
+  }) {
     const body = { label: 'e2e-phone', audience: 'phone' };
     const profilesCount = async () =>
       (
@@ -474,7 +492,7 @@ describe('Step-up confirmation (e2e)', () => {
         .set('X-Step-Up', remove),
       user.accessToken,
     ).expect(204);
-  });
+  }
 
   it('asks for the code before a secret value is overwritten, and lets a grant through', async () => {
     const user = await enrolled();
