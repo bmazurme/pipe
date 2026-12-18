@@ -8,6 +8,9 @@ import { TelegramService } from '../telegram/telegram.service';
 import { VectorSettings } from './entities/vector-settings.entity';
 import {
   DEFAULT_GITHUB_LOGINS,
+  DEFAULT_QUESTION_FROM_HOUR,
+  DEFAULT_QUESTION_TO_HOUR,
+  DEFAULT_QUESTIONS_PER_DAY,
   DEFAULT_MODELS,
   DEFAULT_TIMEZONE,
   MODEL_CHOICES,
@@ -76,6 +79,10 @@ export class VectorService implements OnModuleInit {
         models: DEFAULT_MODELS,
         githubLogins: DEFAULT_GITHUB_LOGINS,
         newReposPrivate: true,
+        questionsPerDay: DEFAULT_QUESTIONS_PER_DAY,
+        questionFromHour: DEFAULT_QUESTION_FROM_HOUR,
+        questionToHour: DEFAULT_QUESTION_TO_HOUR,
+        answersToModel: false,
         llmEnabled: true,
         lastSyncAt: null,
         timezone: DEFAULT_TIMEZONE,

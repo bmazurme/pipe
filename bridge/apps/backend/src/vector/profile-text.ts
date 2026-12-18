@@ -48,7 +48,7 @@ export function profileText(rows: ProfileRow[], sources: string[]): string {
       lines.push(
         dimension === 'technical'
           ? '— пока нет данных: укажите аккаунт GitHub (/vector_github логин)'
-          : '— нет данных: по следам в коде это не определить; вопросы в Telegram будут на следующем этапе',
+          : '— пока нет ответов: по следам в коде это не определить, нужны ваши ответы на вопросы в Telegram (/vector_ask)',
       );
       continue;
     }

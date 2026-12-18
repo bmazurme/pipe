@@ -21,7 +21,7 @@ describe('profileText', () => {
     expect(text).toContain('▰▰▰▱▱');
     expect(text).toContain('ориентировочно');
     expect(text).toContain('много проектов');
-    expect(text).toContain('Продажи\n— нет данных');
+    expect(text).toContain('Продажи\n— пока нет ответов');
     expect(text).toContain('Источники: github:me.');
   });
 

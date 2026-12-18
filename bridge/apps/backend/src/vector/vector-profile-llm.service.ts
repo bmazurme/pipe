@@ -74,7 +74,11 @@ export class VectorProfileLlmService {
         continue;
       }
 
-      const refinements = parseRefinements(answer, counters);
+      const refinements = parseRefinements(
+        answer,
+        counters,
+        new Map(digests.map((digest) => [digest.skillId, digest.maxStep])),
+      );
 
       if (refinements.size > 0) {
         return {
