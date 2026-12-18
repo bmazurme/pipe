@@ -36,8 +36,8 @@ import { ReportProgressDto } from './dto/report-progress.dto';
 
 // Worker's machine API for chat turns; the browser's routes are in ChatController.
 // Chats that exist to ask a model one question run without tools: the router's task-size question, and the Habr digest's rating of article titles — text from
-// the internet that must never be able to make a model run a command.
-const TOOLLESS_PURPOSES = ['router', 'habr'];
+// the internet that must never be able to make a model run a command — and Vector's refinement of the owner's skill levels.
+const TOOLLESS_PURPOSES = ['router', 'habr', 'vector'];
 
 function isToolless(purpose: string | null | undefined): boolean {
   return (

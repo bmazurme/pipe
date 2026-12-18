@@ -1,19 +1,38 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
+import { AuthModule } from '../auth/auth.module';
+import { ChatModule } from '../chat/chat.module';
+import { LeaderModule } from '../leader/leader.module';
 import { LoopModule } from '../loop/loop.module';
 import { TelegramModule } from '../telegram/telegram.module';
+import { VectorEvidence } from './entities/vector-evidence.entity';
 import { VectorSettings } from './entities/vector-settings.entity';
+import { VectorSkill } from './entities/vector-skill.entity';
+import { VectorSnapshot } from './entities/vector-snapshot.entity';
+import { VectorSource } from './entities/vector-source.entity';
+import { VectorProfileLlmService } from './vector-profile-llm.service';
+import { VectorProfileService } from './vector-profile.service';
 import { VectorService } from './vector.service';
 
-// The owner's skills profile, directions and sprints (VECTOR-PLAN.md). Stage 0: settings, the skills list, /vector… commands. No HTTP endpoints yet.
+// The owner's skills profile, directions and sprints (VECTOR-PLAN.md). Stage 0: settings, the skills list, /vector… commands. Stage 1: the profile from
+// GitHub. No HTTP endpoints yet.
 @Module({
   imports: [
-    TypeOrmModule.forFeature([VectorSettings]),
+    TypeOrmModule.forFeature([
+      VectorSettings,
+      VectorSource,
+      VectorEvidence,
+      VectorSkill,
+      VectorSnapshot,
+    ]),
     TelegramModule,
     LoopModule,
+    LeaderModule,
+    AuthModule,
+    ChatModule,
   ],
-  providers: [VectorService],
+  providers: [VectorService, VectorProfileService, VectorProfileLlmService],
   exports: [VectorService],
 })
 export class VectorModule {}

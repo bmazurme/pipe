@@ -21,6 +21,18 @@ export class VectorSettings {
   @Column({ type: 'jsonb' })
   models: string[];
 
+  // The GitHub accounts whose public repositories are read for the profile (pool: several accounts, each read on its own).
+  @Column({ type: 'jsonb', default: () => `'[]'` })
+  githubLogins: string[];
+
+  // Whether a model may refine the counters' levels. What it sees is aggregated (languages, topics, counts), never a repository's name or description.
+  @Column({ type: 'boolean', default: true })
+  llmEnabled: boolean;
+
+  // The last time the sources were read (all of them): once a day, kept in the database so a restart or a change of leader neither repeats nor loses a read.
+  @Column({ type: 'timestamp', nullable: true })
+  lastSyncAt: Date | null;
+
   @Column({ type: 'varchar', length: 64, default: 'Europe/Moscow' })
   timezone: string;
 
