@@ -4,6 +4,7 @@ export {
   useGetUndertimeQuery,
   useGetTimesheetDraftQuery,
   useGetMonthDraftsQuery,
+  useLazyGetMonthLogQuery,
   useApplyMonthDraftsMutation,
   useApplyTimesheetDraftMutation,
   useUndoTimesheetDraftMutation,

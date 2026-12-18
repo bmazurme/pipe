@@ -51,7 +51,7 @@ import {
   handleListMilestones,
   handleUpdateMilestone,
 } from './milestones/handler';
-import { handleUndertime } from './timesheet/handler';
+import { handleMonthLog, handleUndertime } from './timesheet/handler';
 import { handleApplyMonthDrafts, handleApplyTimesheetDraft, handleMonthDrafts, handleTimesheetDraft, handleUndoTimesheetDraft } from './timesheet/draft-handler';
 import { startAutopilot } from './subscription/autopilot';
 import { startUndertimeReminder } from './timesheet/undertime-reminder';
@@ -162,6 +162,7 @@ app.post('/api/subscription/analysis/:projectId/:iid/issues', handleCreateBacklo
 app.post('/api/subscription/purge/apply', handlePurgeApply);
 
 app.get('/api/timesheet/undertime', handleUndertime);
+app.get('/api/timesheet/log', handleMonthLog);
 app.get('/api/timesheet/draft', handleTimesheetDraft);
 app.get('/api/timesheet/draft/month', handleMonthDrafts);
 app.post('/api/timesheet/draft/month/apply', handleApplyMonthDrafts);

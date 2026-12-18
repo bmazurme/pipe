@@ -45,6 +45,7 @@ vi.mock('../../store/api', async (importOriginal) => ({
   useGetTimesheetDraftQuery: (arg: { date: string }) => draftQuery(arg),
   useApplyTimesheetDraftMutation: () => [vi.fn(), { isLoading: false }],
   useGetMonthDraftsQuery: (arg: { year: string; month: string }) => monthQuery(arg),
+  useLazyGetMonthLogQuery: () => [vi.fn(), { isFetching: false }],
 }));
 
 const renderCard = () =>

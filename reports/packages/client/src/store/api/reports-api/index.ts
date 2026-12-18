@@ -46,6 +46,7 @@ import type {
   TimesheetApplyResultType,
   TimesheetUndoResultType,
   TimesheetMonthDraftType,
+  TimesheetMonthLogType,
   TimesheetMonthApplyResultType,
 } from '@reports/shared';
 
@@ -413,6 +414,12 @@ const reportsApi = createApi({
       transformResponse: unwrap<UndertimeType>('Не удалось получить списанное время из GitLab'),
       providesTags: ['Timesheet'],
     }),
+    // What was actually logged in the month, entry by entry — read when the person asks for the file, never kept.
+    getMonthLog: builder.query<TimesheetMonthLogType, { year: string; month: string }>({
+      query: ({ year, month }) => `timesheet/log?year=${year}&month=${month}`,
+      transformResponse: unwrap<TimesheetMonthLogType>('Не удалось получить списанное время за месяц'),
+      keepUnusedDataFor: 0,
+    }),
     // A suggestion for one day made from GitLab's events; nothing is written by asking for it, and it is never kept: a day's events move.
     getTimesheetDraft: builder.query<TimesheetDraftType, { date: string }>({
       query: ({ date }) => `timesheet/draft?date=${date}`,
@@ -476,6 +483,7 @@ export const {
   useGetUndertimeQuery,
   useGetTimesheetDraftQuery,
   useGetMonthDraftsQuery,
+  useLazyGetMonthLogQuery,
   useApplyMonthDraftsMutation,
   useApplyTimesheetDraftMutation,
   useUndoTimesheetDraftMutation,
