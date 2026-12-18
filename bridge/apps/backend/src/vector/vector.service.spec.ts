@@ -71,14 +71,14 @@ describe('VectorService', () => {
     expect(repo.save).toHaveBeenCalledTimes(1);
   });
 
-  it('/vector says what is on, the skills list and that the rest is still to come', async () => {
+  it('/vector says what is on, the skills list and where the directions are', async () => {
     const { commands } = build();
     const text = await commands.dispatch('/vector', '');
 
     expect(text).toContain('включён');
     expect(text).toContain('Техническая компетенция');
     expect(text).toContain('haiku → deepseek → qwen → gpt');
-    expect(text).toContain('следующих этапах');
+    expect(text).toContain('/vector_directions');
   });
 
   it('switches off and on', async () => {

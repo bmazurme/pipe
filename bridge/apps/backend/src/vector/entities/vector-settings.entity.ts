@@ -52,6 +52,13 @@ export class VectorSettings {
   @Column({ type: 'timestamp', nullable: true })
   lastSyncAt: Date | null;
 
+  // The last reading of the demand sources (weekly) and the last forecast (monthly) — in the database for the same reason as `lastSyncAt`.
+  @Column({ type: 'timestamp', nullable: true })
+  lastSignalsAt: Date | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  lastForecastAt: Date | null;
+
   @Column({ type: 'varchar', length: 64, default: 'Europe/Moscow' })
   timezone: string;
 

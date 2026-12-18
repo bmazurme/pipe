@@ -7,19 +7,24 @@ import { LeaderModule } from '../leader/leader.module';
 import { LoopModule } from '../loop/loop.module';
 import { SecretsModule } from '../secrets/secrets.module';
 import { TelegramModule } from '../telegram/telegram.module';
+import { HabrArticle } from '../habr/entities/habr-article.entity';
 import { VectorEvidence } from './entities/vector-evidence.entity';
+import { VectorForecast } from './entities/vector-forecast.entity';
 import { VectorSettings } from './entities/vector-settings.entity';
+import { VectorSignal } from './entities/vector-signal.entity';
 import { VectorSkill } from './entities/vector-skill.entity';
 import { VectorSnapshot } from './entities/vector-snapshot.entity';
 import { VectorSource } from './entities/vector-source.entity';
 import { VectorQuestion } from './entities/vector-question.entity';
+import { VectorForecastLlmService } from './vector-forecast-llm.service';
+import { VectorForecastService } from './vector-forecast.service';
 import { VectorInterviewService } from './vector-interview.service';
 import { VectorProfileLlmService } from './vector-profile-llm.service';
 import { VectorProfileService } from './vector-profile.service';
 import { VectorService } from './vector.service';
 
 // The owner's skills profile, directions and sprints (VECTOR-PLAN.md). Stage 0: settings, the skills list, /vector… commands. Stage 1: the profile from
-// GitHub. Stage 2: the interview in Telegram. No HTTP endpoints yet.
+// GitHub. Stage 2: the interview in Telegram. Stage 3: directions for 1/2/3 years. No HTTP endpoints yet.
 @Module({
   imports: [
     TypeOrmModule.forFeature([
@@ -29,6 +34,9 @@ import { VectorService } from './vector.service';
       VectorSkill,
       VectorSnapshot,
       VectorQuestion,
+      VectorSignal,
+      VectorForecast,
+      HabrArticle,
     ]),
     TelegramModule,
     LoopModule,
@@ -42,6 +50,8 @@ import { VectorService } from './vector.service';
     VectorProfileService,
     VectorProfileLlmService,
     VectorInterviewService,
+    VectorForecastLlmService,
+    VectorForecastService,
   ],
   exports: [VectorService],
 })
