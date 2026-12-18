@@ -36,6 +36,17 @@ export class VectorService implements OnModuleInit {
     @Optional() private readonly commands?: TelegramCommandRegistry,
   ) {}
 
+  // Other parts of the module add their own lines to /vector (the profile's sources and how the last read went).
+  private readonly statusSections: Array<() => Promise<string[]>> = [];
+
+  addStatusSection(section: () => Promise<string[]>): void {
+    this.statusSections.push(section);
+  }
+
+  async saveSettings(settings: VectorSettings): Promise<VectorSettings> {
+    return this.settingsRepo.save(settings);
+  }
+
   onModuleInit(): void {
     const reg = this.commands;
 
@@ -62,6 +73,9 @@ export class VectorService implements OnModuleInit {
         chatId: null,
         chatTitle: null,
         models: DEFAULT_MODELS,
+        githubLogins: [],
+        llmEnabled: true,
+        lastSyncAt: null,
         timezone: DEFAULT_TIMEZONE,
       }),
     );
@@ -74,6 +88,18 @@ export class VectorService implements OnModuleInit {
         `• ${DIMENSION_TITLES[dimension]}: ${skillsOf(dimension).length}`,
     );
 
+    const extra: string[] = [];
+
+    for (const section of this.statusSections) {
+      try {
+        extra.push(...(await section()));
+      } catch (error) {
+        extra.push(
+          `⚠️ ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+
     return [
       `Vector: ${settings.enabled ? 'включён' : 'выключен'}.`,
       `Навыки (список v${TAXONOMY_VERSION}, всего ${SKILLS.length}):`,
@@ -82,8 +108,9 @@ export class VectorService implements OnModuleInit {
       settings.chatId
         ? `Чат для подборок: ${settings.chatTitle ?? settings.chatId}.`
         : 'Чат для подборок: этот (отдельный не привязан).',
-      'Готово: основа. Профиль, вопросы и направления появятся в следующих этапах.',
-      'Команды: /vector_chat · /vector_models · /vector_on · /vector_off',
+      ...extra,
+      'Профиль: /vector_profile · /vector_github · /vector_sync · /vector_llm. Вопросы и направления появятся в следующих этапах.',
+      'Остальное: /vector_chat · /vector_models · /vector_on · /vector_off',
     ].join('\n');
   }
 
