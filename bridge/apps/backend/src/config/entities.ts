@@ -58,6 +58,7 @@ import { TelegramChat } from '../telegram/entities/telegram-chat.entity';
 import { HabrSettings } from '../habr/entities/habr-settings.entity';
 import { HabrArticle } from '../habr/entities/habr-article.entity';
 import { VectorEvidence } from '../vector/entities/vector-evidence.entity';
+import { VectorQuestion } from '../vector/entities/vector-question.entity';
 import { VectorSettings } from '../vector/entities/vector-settings.entity';
 import { VectorSkill } from '../vector/entities/vector-skill.entity';
 import { VectorSnapshot } from '../vector/entities/vector-snapshot.entity';
@@ -169,4 +170,5 @@ export const ENTITIES = [
   VectorEvidence,
   VectorSkill,
   VectorSnapshot,
+  VectorQuestion,
 ];

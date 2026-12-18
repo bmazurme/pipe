@@ -12,12 +12,14 @@ import { VectorSettings } from './entities/vector-settings.entity';
 import { VectorSkill } from './entities/vector-skill.entity';
 import { VectorSnapshot } from './entities/vector-snapshot.entity';
 import { VectorSource } from './entities/vector-source.entity';
+import { VectorQuestion } from './entities/vector-question.entity';
+import { VectorInterviewService } from './vector-interview.service';
 import { VectorProfileLlmService } from './vector-profile-llm.service';
 import { VectorProfileService } from './vector-profile.service';
 import { VectorService } from './vector.service';
 
 // The owner's skills profile, directions and sprints (VECTOR-PLAN.md). Stage 0: settings, the skills list, /vector… commands. Stage 1: the profile from
-// GitHub. No HTTP endpoints yet.
+// GitHub. Stage 2: the interview in Telegram. No HTTP endpoints yet.
 @Module({
   imports: [
     TypeOrmModule.forFeature([
@@ -26,6 +28,7 @@ import { VectorService } from './vector.service';
       VectorEvidence,
       VectorSkill,
       VectorSnapshot,
+      VectorQuestion,
     ]),
     TelegramModule,
     LoopModule,
@@ -34,7 +37,12 @@ import { VectorService } from './vector.service';
     ChatModule,
     SecretsModule,
   ],
-  providers: [VectorService, VectorProfileService, VectorProfileLlmService],
+  providers: [
+    VectorService,
+    VectorProfileService,
+    VectorProfileLlmService,
+    VectorInterviewService,
+  ],
   exports: [VectorService],
 })
 export class VectorModule {}

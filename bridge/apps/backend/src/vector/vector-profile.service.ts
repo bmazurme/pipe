@@ -17,12 +17,14 @@ import { type EvidenceItem, evidenceOf } from './evidence-rules';
 import { LOGIN_RE, collectGithub } from './github-collector';
 import { countersOf, evidenceHash } from './profile-counters';
 import type { SkillDigest } from './profile-llm';
+import { answerOf } from './interview-pick';
 import { diffText, profileText } from './profile-text';
 import { SKILLS, TAXONOMY_VERSION, findSkill } from './taxonomy';
 import { GITHUB_TOKEN_SECRET } from './vector-defaults';
 import { VectorProfileLlmService } from './vector-profile-llm.service';
 import { VectorService } from './vector.service';
 
+export const INTERVIEW_SOURCE = 'interview';
 const SYNC_CHECK_EVERY_MS = 60 * 60_000;
 const SYNC_EVERY_MS = 24 * 60 * 60_000;
 const MAX_LOGINS = 5;
@@ -199,7 +201,7 @@ export class VectorProfileService implements OnModuleInit {
     ) {
       const refined = await this.llm.refine(
         settings.models,
-        digestsOf(rows, counters),
+        digestsOf(rows, counters, settings.answersToModel),
         counters,
       );
 
@@ -311,6 +313,36 @@ export class VectorProfileService implements OnModuleInit {
     }
   }
 
+  // A new answer of the interview changes the evidence: the profile is rebuilt without making the answerer wait for it (a model may take minutes). When a read
+  // is running already, the rebuild is asked for once more after it, so the answer is not left out until tomorrow.
+  private rebuildQueued = false;
+
+  rebuildSoon(): void {
+    if (this.running) {
+      this.rebuildQueued = true;
+
+      return;
+    }
+
+    this.running = true;
+    this.rebuild()
+      .catch((error: unknown) =>
+        this.logger.warn(
+          `Vector rebuild failed: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      )
+      .finally(() => this.release());
+  }
+
+  private release(): void {
+    this.running = false;
+
+    if (this.rebuildQueued) {
+      this.rebuildQueued = false;
+      this.rebuildSoon();
+    }
+  }
+
   private async runOnce(): Promise<SyncResult[] | null> {
     if (this.running) return null;
 
@@ -329,7 +361,7 @@ export class VectorProfileService implements OnModuleInit {
 
       return null;
     } finally {
-      this.running = false;
+      this.release();
     }
   }
 
@@ -450,19 +482,33 @@ export class VectorProfileService implements OnModuleInit {
 
       return lines.join('\n');
     } finally {
-      this.running = false;
+      this.release();
     }
   }
 
   private async llmCommand(args: string): Promise<string> {
     const settings = await this.vector.settings();
-    const arg = args.trim().toLowerCase();
+    const [first, second] = args.trim().toLowerCase().split(/\s+/);
 
-    if (arg !== 'on' && arg !== 'off') {
-      return `Уточнение уровней моделью: ${settings.llmEnabled ? 'включено' : 'выключено'}. Модель видит только сводку по навыкам (языки, темы, числа), не названия и описания проектов. /vector_llm on|off`;
+    if (first === 'answers') {
+      if (second !== 'on' && second !== 'off') {
+        return `Чтение ваших ответов на вопросы интервью моделью: ${settings.answersToModel ? 'разрешено' : 'запрещено'}. Ответы называют клиентов, сделки и деньги; пока запрещено, они учитываются только по длине и числам. /vector_llm answers on|off`;
+      }
+
+      settings.answersToModel = second === 'on';
+      await this.vector.saveSettings(settings);
+      this.rebuildSoon();
+
+      return settings.answersToModel
+        ? 'Модель из пула будет читать ваши ответы (до 600 знаков каждого, с уже скрытыми ключами) и оценивать по ним навыки. Отключить: /vector_llm answers off'
+        : 'Ответы модели не показываются: они учитываются только по длине и числам.';
     }
 
-    settings.llmEnabled = arg === 'on';
+    if (first !== 'on' && first !== 'off') {
+      return `Уточнение уровней моделью: ${settings.llmEnabled ? 'включено' : 'выключено'}. Модель видит только сводку по навыкам (языки, темы, числа), не названия и описания проектов; ваши ответы интервью — только если разрешено: ${settings.answersToModel ? 'разрешено' : 'нет'}. /vector_llm on|off · /vector_llm answers on|off`;
+    }
+
+    settings.llmEnabled = first === 'on';
     await this.vector.saveSettings(settings);
 
     return settings.llmEnabled
@@ -473,16 +519,19 @@ export class VectorProfileService implements OnModuleInit {
 
 /** Per skill: the languages and topics behind its evidence (no names), the most frequent first. */
 export function digestsOf(
-  rows: Array<{ skillId: string; text: string }>,
+  rows: Array<{ skillId: string; text: string; sourceKey?: string }>,
   counters: Array<{ skillId: string; level: number; evidenceCount: number }>,
+  includeAnswers = false,
 ): SkillDigest[] {
   return counters.flatMap((counter) => {
     const skill = findSkill(counter.skillId);
 
     if (!skill) return [];
 
-    const whys = rows
-      .filter((row) => row.skillId === counter.skillId)
+    const own = rows.filter((row) => row.skillId === counter.skillId);
+    const interview = own.filter((row) => row.sourceKey === INTERVIEW_SOURCE);
+    const whys = own
+      .filter((row) => row.sourceKey !== INTERVIEW_SOURCE)
       .map((row) =>
         row.text.split(': ').slice(1).join(': ').split(';')[0].trim(),
       )
@@ -515,6 +564,14 @@ export function digestsOf(
             .filter((why) => why.startsWith('тема '))
             .map((why) => why.slice(5)),
         ),
+        // What the owner wrote goes to a model only when they allowed it (/vector_llm answers on).
+        answers: includeAnswers
+          ? interview
+              .map((row) => answerOf(row.text))
+              .filter(Boolean)
+              .slice(0, 3)
+          : [],
+        maxStep: interview.length > 0 ? 2 : 1,
       },
     ];
   });

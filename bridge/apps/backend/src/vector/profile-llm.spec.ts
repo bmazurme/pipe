@@ -25,6 +25,8 @@ describe('profile model prompt and answer', () => {
         evidenceCount: 4,
         languages: ['TypeScript'],
         topics: ['nestjs'],
+        answers: [],
+        maxStep: 1,
       },
     ]);
 
@@ -85,5 +87,37 @@ describe('profile model prompt and answer', () => {
     expect(
       parseRefinements('{"skill":"technical.backend"}', counters).size,
     ).toBe(0);
+  });
+
+  it('shows the owner’s answers to the model only when there are any, and lets an answered skill move two steps', () => {
+    const base = {
+      skillId: 'sales.pipeline',
+      name: 'Воронка',
+      about: 'x',
+      counterLevel: 1,
+      evidenceCount: 1,
+      languages: [],
+      topics: [],
+      maxStep: 2,
+    };
+    const withAnswers = buildPrompt([
+      { ...base, answers: ['три сделки, 40 дней'] },
+    ]);
+    const without = buildPrompt([{ ...base, answers: [] }]);
+
+    expect(withAnswers).toContain('три сделки, 40 дней');
+    expect(without).not.toContain('"answers"');
+
+    const asked = [counter('sales.pipeline', 1)];
+    const answer = '[{"skill":"sales.pipeline","level":5}]';
+
+    expect(parseRefinements(answer, asked).get('sales.pipeline')?.level).toBe(
+      2,
+    );
+    expect(
+      parseRefinements(answer, asked, new Map([['sales.pipeline', 2]])).get(
+        'sales.pipeline',
+      )?.level,
+    ).toBe(3);
   });
 });

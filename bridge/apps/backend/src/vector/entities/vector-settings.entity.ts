@@ -30,6 +30,20 @@ export class VectorSettings {
   @Column({ type: 'boolean', default: true })
   newReposPrivate: boolean;
 
+  // The interview: how many questions a day at most, and the local hours (in `timezone`) between which they may come. 0 a day = no interview.
+  @Column({ type: 'smallint', default: 2 })
+  questionsPerDay: number;
+
+  @Column({ type: 'smallint', default: 10 })
+  questionFromHour: number;
+
+  @Column({ type: 'smallint', default: 20 })
+  questionToHour: number;
+
+  // Whether a model may READ the owner's answers (they name clients, deals, money). Off by default: with it off the answers count by their length and figures only.
+  @Column({ type: 'boolean', default: false })
+  answersToModel: boolean;
+
   // Whether a model may refine the counters' levels. What it sees is aggregated (languages, topics, counts), never a repository's name or description.
   @Column({ type: 'boolean', default: true })
   llmEnabled: boolean;

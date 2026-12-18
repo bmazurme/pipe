@@ -10,6 +10,10 @@ export const MODEL_CHOICES = [
   'qwen',
   'codex',
 ];
+export const DEFAULT_QUESTIONS_PER_DAY = 2;
+export const MAX_QUESTIONS_PER_DAY = 5;
+export const DEFAULT_QUESTION_FROM_HOUR = 10;
+export const DEFAULT_QUESTION_TO_HOUR = 20;
 export const DEFAULT_TIMEZONE = 'Europe/Moscow';
 // The owner's GitHub account for the profile and for the repositories Vector creates (set in /vector_github; this is only where a fresh install starts).
 export const DEFAULT_GITHUB_LOGINS = ['ntlstl'];

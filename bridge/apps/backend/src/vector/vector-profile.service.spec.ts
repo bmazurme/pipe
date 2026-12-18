@@ -34,6 +34,7 @@ function build(
     githubLogins: over.logins ?? ['me'],
     llmEnabled: true,
     newReposPrivate: true,
+    answersToModel: false,
     models: ['haiku', 'deepseek'],
     lastSyncAt: null as Date | null,
   };
@@ -495,5 +496,80 @@ describe('digestsOf', () => {
     expect(
       digestsOf([], [{ skillId: 'x.y', level: 1, evidenceCount: 1 }]),
     ).toEqual([]);
+  });
+});
+
+describe('digestsOf with interview answers', () => {
+  const rows = [
+    {
+      skillId: 'sales.pipeline',
+      sourceKey: 'interview',
+      text: 'Вопрос: Сколько сделок? | Ответ: Три сделки, цикл 40 дней',
+    },
+    {
+      skillId: 'technical.backend',
+      sourceKey: 'github:me',
+      text: 'me/a: TypeScript 80%; 500 КБ; последний коммит 2026-12-01',
+    },
+  ];
+  const counters = [
+    { skillId: 'sales.pipeline', level: 1, evidenceCount: 1 },
+    { skillId: 'technical.backend', level: 2, evidenceCount: 1 },
+  ];
+
+  it('keeps the owner’s answers away from a model unless allowed, and never reads them as languages', () => {
+    const [sales, backend] = digestsOf(rows, counters);
+
+    expect(sales.answers).toEqual([]);
+    expect(sales.languages).toEqual([]);
+    expect(sales.maxStep).toBe(2);
+    expect(backend.languages).toEqual(['TypeScript']);
+    expect(backend.maxStep).toBe(1);
+  });
+
+  it('gives the answers (not the questions) when the owner allowed it', () => {
+    const [sales] = digestsOf(rows, counters, true);
+
+    expect(sales.answers).toEqual(['Три сделки, цикл 40 дней']);
+    expect(JSON.stringify(sales)).not.toContain('Сколько сделок');
+  });
+});
+
+describe('VectorProfileService answers to a model and rebuilds after an answer', () => {
+  it('/vector_llm answers on|off switches the permission and says what it means', async () => {
+    const { commands, settings } = build();
+
+    expect(await commands.dispatch('/vector_llm', 'answers')).toContain(
+      'запрещено',
+    );
+    expect(await commands.dispatch('/vector_llm', 'answers on')).toContain(
+      'будет читать',
+    );
+    expect(settings.answersToModel).toBe(true);
+    expect(await commands.dispatch('/vector_llm', 'answers off')).toContain(
+      'не показываются',
+    );
+    expect(settings.answersToModel).toBe(false);
+    expect(await commands.dispatch('/vector_llm', '')).toContain(
+      'ваши ответы интервью',
+    );
+  });
+
+  it('rebuildSoon rebuilds in the background and, when a read is running, once more after it', async () => {
+    const { service, llm } = build();
+
+    collect.mockResolvedValue([repoFact('me/a')]);
+    await service.sync();
+    service.rebuildSoon();
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(llm.refine).toHaveBeenCalledTimes(1);
+
+    // a second call with nothing changed does the work of looking, and finds nothing to do
+    service.rebuildSoon();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(llm.refine).toHaveBeenCalledTimes(1);
   });
 });

@@ -60,6 +60,12 @@ describe('VectorService', () => {
     expect(first.models).toEqual(['haiku', 'deepseek', 'qwen', 'gpt']);
     expect(first.githubLogins).toEqual(['ntlstl']);
     expect(first.newReposPrivate).toBe(true);
+    expect(first).toMatchObject({
+      questionsPerDay: 2,
+      questionFromHour: 10,
+      questionToHour: 20,
+      answersToModel: false,
+    });
     expect(first.enabled).toBe(true);
     expect(second).toBe(first);
     expect(repo.save).toHaveBeenCalledTimes(1);
