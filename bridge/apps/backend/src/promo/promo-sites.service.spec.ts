@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'fs';
-import { mkdtemp, rm } from 'fs/promises';
+import { mkdtemp, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { ConfigService } from '@nestjs/config';
@@ -40,8 +40,13 @@ describe('PromoSitesService', () => {
   });
 
   it('never keeps bridge from starting: an unusable volume is a warning, not an error', async () => {
+    // A path *inside a regular file* cannot be created on any system (ENOTDIR), at once.
+    const file = join(volume, 'not-a-directory');
+
+    await writeFile(file, 'x');
+
     await expect(
-      service('/proc/definitely/not/writable').onModuleInit(),
+      service(join(file, 'landing')).onModuleInit(),
     ).resolves.toBeUndefined();
   });
 });
