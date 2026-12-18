@@ -42,6 +42,7 @@ import { VectorService } from './vector.service';
 import { WEEKDAY_TITLES, localParts, parseWeekday, weekKey } from './week';
 
 const CHECK_EVERY_MS = 30 * 60_000;
+const PROFILE_RETRY_MS = 6 * 60 * 60_000;
 const ARCHIVE_DAYS = 30;
 const HABR_PREFILTER = 60;
 const SUMMARY_FROM_HOUR = 18;
@@ -130,6 +131,47 @@ export class VectorSprintService implements OnModuleInit {
 
   // ---- building a sprint
 
+  // What a sprint stands on — the profile and the forecast — is made here when it is missing, so the owner never has to run a command first. A profile is
+  // read at most once in 6 hours (the hourly tick would otherwise read GitHub again and again while there is nothing to read); a forecast only needs a profile.
+  private async inputs(now: Date): Promise<{
+    forecast: Awaited<ReturnType<VectorForecastService['latest']>>;
+    profile: VectorSkill[];
+  }> {
+    let profile = await this.skills.find();
+    const settings = await this.vector.settings();
+
+    if (
+      profile.length === 0 &&
+      settings.githubLogins.length > 0 &&
+      (!settings.lastSyncAt ||
+        now.getTime() - settings.lastSyncAt.getTime() > PROFILE_RETRY_MS)
+    ) {
+      try {
+        await this.profile.refresh();
+        profile = await this.skills.find();
+      } catch (error) {
+        this.logger.warn(
+          `Vector sprint: profile read failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+
+    let forecast = await this.forecast.latest();
+
+    if (forecast.lines.length === 0 && profile.length > 0) {
+      try {
+        await this.forecast.forecast(now);
+        forecast = await this.forecast.latest();
+      } catch (error) {
+        this.logger.warn(
+          `Vector sprint: forecast failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+
+    return { forecast, profile };
+  }
+
   async build(now = new Date()): Promise<SprintOutcome> {
     const settings = await this.vector.settings();
     const week = weekKey(localParts(now, settings.timezone).date);
@@ -146,8 +188,7 @@ export class VectorSprintService implements OnModuleInit {
       MAX_ITEMS,
       Math.max(MIN_ITEMS, settings.sprintItems),
     );
-    const forecast = await this.forecast.latest();
-    const profile = await this.skills.find();
+    const { forecast, profile } = await this.inputs(now);
     const targets = targetSkills(
       forecast.lines,
       profile.map((row) => ({
@@ -162,7 +203,7 @@ export class VectorSprintService implements OnModuleInit {
       return {
         status: 'no-targets',
         reason:
-          'нечего подбирать: нет ни прогноза, ни навыков с низким уровнем — сначала /vector_sync и /vector_forecast',
+          'пока нет данных о ваших навыках: профиль строится по GitHub и по вашим ответам на вопросы интервью, и подобрать не по чему',
       };
     }
 
@@ -343,7 +384,7 @@ export class VectorSprintService implements OnModuleInit {
           if (!this.told.has(week)) {
             this.told.add(week);
             await this.notifier?.send(
-              `Vector: спринт недели ${week} не отправлен — ${outcome.reason}.\n\nЧТО СДЕЛАТЬ: /vector_sync (профиль), /vector_forecast (прогноз), затем /vector_sprint_now.`,
+              `Vector: спринт недели ${week} не отправлен — ${outcome.reason}.\n\nЧТО СДЕЛАТЬ: ответьте на вопросы интервью, которые приходят сюда сами (получить вопрос сразу: /vector_ask), и проверьте аккаунт GitHub: /vector_github. Остальное — чтение профиля, прогноз и подбор — бот сделает сам, спринт придёт без команд.`,
             );
           }
         }
@@ -481,7 +522,7 @@ export class VectorSprintService implements OnModuleInit {
     const weeks = await this.recentWeeks();
 
     if (weeks.length === 0) {
-      return 'Спринтов ещё не было. Первый придёт по расписанию; сейчас: /vector_sprint_now (нужны профиль и прогноз: /vector_sync, /vector_forecast).';
+      return 'Спринтов ещё не было. Первый придёт по расписанию (профиль и прогноз для него бот строит сам); сейчас: /vector_sprint_now.';
     }
 
     return [sprintText(weeks[0].items, weeks[0].week), '', statsText(weeks)]

@@ -1,5 +1,6 @@
 import type { Direction } from './directions';
 import { type FitResult, type ProfileSkill, fitOf } from './gap';
+import { INTEREST_BONUS } from './interests';
 import { type Demand, type Horizon, scoreOf } from './signals';
 
 export interface Ranked {
@@ -19,6 +20,7 @@ export function rankFor(
   profile: Map<string, ProfileSkill>,
   demand: Map<string, Demand>,
   horizon: Horizon,
+  interests: ReadonlySet<string> = new Set(),
 ): Ranked[] {
   return directions
     .map((direction) => {
@@ -29,7 +31,11 @@ export function rankFor(
         direction,
         fit,
         demand: market,
-        score: scoreOf(fit.fit, market.demand, market.momentum, horizon),
+        score: Math.min(
+          1,
+          scoreOf(fit.fit, market.demand, market.momentum, horizon) +
+            (interests.has(direction.id) ? INTEREST_BONUS : 0),
+        ),
         rank: 0,
       };
     })

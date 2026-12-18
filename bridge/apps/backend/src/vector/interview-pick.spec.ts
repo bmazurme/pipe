@@ -62,6 +62,30 @@ describe('pickQuestion', () => {
   });
 });
 
+describe('pickQuestion with the forecast’s needs', () => {
+  it('asks first about the skill the best directions need and the profile has no data on', () => {
+    const plain = pickQuestion({ asked: new Set(), confidence: new Map() });
+    const needed = pickQuestion({
+      asked: new Set(),
+      confidence: new Map(),
+      importance: new Map([['industry.economics', 1]]),
+    });
+
+    expect(needed?.skillId).toBe('industry.economics');
+    expect(plain?.skillId).not.toBe('industry.economics');
+  });
+
+  it('does not let need outweigh a skill the profile is already sure about', () => {
+    const picked = pickQuestion({
+      asked: new Set(),
+      confidence: new Map([['industry.economics', 1]]),
+      importance: new Map([['industry.economics', 1]]),
+    });
+
+    expect(picked?.skillId).not.toBe('industry.economics');
+  });
+});
+
 describe('answers as evidence', () => {
   it('weighs a one-liner little, a story more, and figures most', () => {
     expect(answerWeight('да')).toBe(0.2);

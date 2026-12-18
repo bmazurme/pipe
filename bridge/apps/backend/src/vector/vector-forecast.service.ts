@@ -5,8 +5,12 @@ import { MoreThan, Repository } from 'typeorm';
 
 import { HabrArticle } from '../habr/entities/habr-article.entity';
 import { LeaderOnly } from '../leader/leader-only.decorator';
-import { TelegramCommandRegistry } from '../loop/telegram-callbacks';
+import {
+  TelegramCallbackRegistry,
+  TelegramCommandRegistry,
+} from '../loop/telegram-callbacks';
 import { NotifyService } from '../telegram/notify.service';
+import { TelegramService } from '../telegram/telegram.service';
 import { DIRECTIONS, DIRECTIONS_VERSION, findDirection } from './directions';
 import { VectorForecast } from './entities/vector-forecast.entity';
 import { VectorSignal } from './entities/vector-signal.entity';
@@ -22,6 +26,7 @@ import {
   templateScenario,
 } from './forecast-llm';
 import { rankFor } from './forecast';
+import { interestKeyboard, interestText, toggleInterest } from './interests';
 import {
   type HabrCounter,
   type SignalSource,
@@ -53,6 +58,7 @@ interface ScenarioPayload {
   unknown: string[];
   sources: string[];
   scenario: Scenario | null;
+  interested?: boolean;
 }
 
 // Directions for the next 1, 2 and 3 years (VECTOR-PLAN.md, stage 3). The ranking is arithmetic over the profile and the demand readings (gap.ts, signals.ts,
@@ -82,10 +88,13 @@ export class VectorForecastService implements OnModuleInit {
     private readonly articles: Repository<HabrArticle>,
     @Optional() private readonly notifier?: NotifyService,
     @Optional() private readonly commands?: TelegramCommandRegistry,
+    @Optional() private readonly callbacks?: TelegramCallbackRegistry,
+    @Optional() private readonly telegram?: TelegramService,
   ) {}
 
   onModuleInit(): void {
     this.vector.addStatusSection(() => this.statusLines());
+    this.callbacks?.register('vdr', (rest) => this.interestCallback(rest));
 
     const reg = this.commands;
 
@@ -93,6 +102,7 @@ export class VectorForecastService implements OnModuleInit {
 
     reg.register('/vector_directions', (args) => this.directionsCommand(args));
     reg.register('/vector_forecast', () => this.forecastCommand());
+    reg.register('/vector_interests', () => this.interestsCommand());
   }
 
   // ---- reading the demand
@@ -198,10 +208,11 @@ export class VectorForecastService implements OnModuleInit {
       DIRECTIONS.map((direction) => direction.id),
       now,
     );
+    const interests = new Set(settings.interests ?? []);
     const ranked = new Map(
       HORIZONS.map((horizon) => [
         horizon,
-        rankFor(DIRECTIONS, profile, demand, horizon),
+        rankFor(DIRECTIONS, profile, demand, horizon, interests),
       ]),
     );
 
@@ -273,6 +284,7 @@ export class VectorForecastService implements OnModuleInit {
           unknown: entry.fit.unknown,
           sources: entry.demand.sources,
           scenario,
+          interested: interests.has(entry.direction.id),
         };
 
         rows.push({
@@ -340,6 +352,7 @@ export class VectorForecastService implements OnModuleInit {
       assumptions: payload.scenario?.assumptions ?? [],
       indicators: payload.scenario?.indicators ?? [],
       firstStep: payload.scenario?.firstStep ?? null,
+      interested: payload.interested ?? false,
     };
   }
 
@@ -393,6 +406,9 @@ export class VectorForecastService implements OnModuleInit {
           await this.notifier?.send(
             `Vector: готов ежемесячный прогноз направлений.\n\n${directionsText(result.lines, null, null)}`,
           );
+
+          // The one thing the profile cannot tell: which of the directions the owner actually wants. Asked once, the first time there is a forecast.
+          if (!fresh.interestsAskedAt) await this.askInterests();
         }
       }
     } catch (error) {
@@ -402,6 +418,81 @@ export class VectorForecastService implements OnModuleInit {
     } finally {
       this.running = false;
     }
+  }
+
+  // ---- the owner's interests
+
+  private directionNames(): Map<string, string> {
+    return new Map(
+      DIRECTIONS.map((direction) => [direction.id, direction.name]),
+    );
+  }
+
+  /** Asks which directions interest the owner (buttons). Returns what to tell them when it was asked by hand; null when it went out. */
+  async askInterests(): Promise<string | null> {
+    const chatId = this.telegram?.chatId();
+
+    if (!this.telegram || !chatId)
+      return 'Не задан чат владельца (TELEGRAM_CHAT_ID).';
+
+    const settings = await this.vector.settings();
+    const sent = await this.telegram.request('sendMessage', {
+      chat_id: chatId,
+      text: interestText(settings.interests ?? [], this.directionNames()),
+      disable_web_page_preview: true,
+      reply_markup: { inline_keyboard: interestKeyboard(DIRECTIONS) },
+    });
+
+    if (!sent.ok)
+      return `Telegram не принял сообщение: ${sent.reason}`.slice(0, 300);
+
+    settings.interestsAskedAt = new Date();
+    await this.vector.saveSettings(settings);
+
+    return null;
+  }
+
+  async interestCallback(rest: string): Promise<string> {
+    const settings = await this.vector.settings();
+    const names = this.directionNames();
+
+    if (rest === 'ok') {
+      settings.interestsAskedAt = settings.interestsAskedAt ?? new Date();
+      await this.vector.saveSettings(settings);
+
+      const chosen = (settings.interests ?? []).map(
+        (id) => names.get(id) ?? id,
+      );
+
+      // The ranking changes, so it is recomputed in the background; the answer does not wait for a model.
+      void this.forecast().catch((error: unknown) =>
+        this.logger.warn(
+          `Vector forecast after interests failed: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      );
+
+      return chosen.length > 0
+        ? `Учту: ${chosen.join(', ')}. Прогноз пересчитываю — новый порядок: /vector_directions через пару минут.`
+        : 'Хорошо, без отмеченных. Изменить позже: /vector_interests.';
+    }
+
+    const match = /^t:([a-z-]{1,32})$/.exec(rest);
+
+    if (!match || !names.has(match[1])) return 'Не понял кнопку';
+
+    settings.interests = toggleInterest(settings.interests ?? [], match[1]);
+    await this.vector.saveSettings(settings);
+
+    return settings.interests.length > 0
+      ? `Отмечено: ${settings.interests.map((id) => names.get(id) ?? id).join(', ')}. «Готово» — когда закончите.`
+      : 'Отметок нет. «Готово» — когда закончите.';
+  }
+
+  private async interestsCommand(): Promise<string> {
+    return (
+      (await this.askInterests()) ??
+      'Отправил — отметьте направления кнопками выше.'
+    );
   }
 
   // ---- what the owner sees
@@ -415,7 +506,7 @@ export class VectorForecastService implements OnModuleInit {
     const lines = [
       settings.lastForecastAt
         ? `Направления: прогноз от ${settings.lastForecastAt.toISOString().slice(0, 10)} (/vector_directions).`
-        : 'Направления: прогноза ещё нет (/vector_forecast).',
+        : 'Направления: прогноза ещё нет (он строится сам после чтения профиля).',
     ];
 
     for (const source of sources) {

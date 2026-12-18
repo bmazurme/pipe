@@ -18,6 +18,8 @@ export interface ForecastLine {
   assumptions: string[];
   indicators: string[];
   firstStep: string | null;
+  /** The owner marked the direction as interesting (they were asked once): it is lifted a little in the ranking. */
+  interested?: boolean;
 }
 
 const MAX_CHARS = 3800;
@@ -41,7 +43,7 @@ function trend(momentum: number | null): string {
 
 function lineText(line: ForecastLine, detailed: boolean): string[] {
   const out = [
-    `${line.rank}. ${line.directionName} — подходит на ${pct(line.fit)} (замерено ${pct(line.coverage)} нужных навыков); ${
+    `${line.rank}. ${line.interested ? '★ ' : ''}${line.directionName} — подходит на ${pct(line.fit)} (замерено ${pct(line.coverage)} нужных навыков); ${
       line.demand === null
         ? 'спрос не измерен'
         : `спрос ${pct(line.demand)} (${line.sources.join(', ')}), ${trend(line.momentum)}`
@@ -91,7 +93,7 @@ export function directionsText(
   horizon: number | null,
 ): string {
   if (lines.length === 0) {
-    return 'Прогноза ещё нет. Он строится по профилю: сначала /vector_sync, затем /vector_forecast.';
+    return 'Прогноза ещё нет: он строится сам, как только прочитан профиль (в течение часа после запуска); если не появился — /vector_forecast.';
   }
 
   const horizons = [...new Set(lines.map((line) => line.horizon))]
@@ -113,10 +115,28 @@ export function directionsText(
       out.push(...lineText(line, line.rank === 1 && horizon !== null));
   }
 
+  // What the module does not know yet and asks about by itself: the skills of the best directions it has no data on.
+  const missing = [
+    ...new Set(
+      lines
+        .filter((line) => line.rank === 1 && horizons.includes(line.horizon))
+        .flatMap((line) => line.unknown),
+    ),
+  ]
+    .slice(0, 5)
+    .map(skillName);
+
+  if (missing.length > 0) {
+    out.push(
+      '',
+      `Не хватает данных по: ${missing.join(', ')} — спрошу об этом в вопросах интервью (они приходят сами; сразу — /vector_ask).`,
+    );
+  }
+
   out.push(
     '',
     'Как читать: «подходит» — насколько нынешние навыки закрывают требования направления (не измеренные навыки считаются наполовину, не нулём); спрос — по открытым источникам, не по вакансиям; оценка модели — её суждение, а не расчёт.',
-    'Подробно по одному горизонту: /vector_directions 1|2|3 · пересчитать: /vector_forecast · измерить недостающее: /vector_ask',
+    'Подробно по одному горизонту: /vector_directions 1|2|3 · пересчитать: /vector_forecast · отметить интересные направления (★): /vector_interests',
   );
 
   const text = out.join('\n');

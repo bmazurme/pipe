@@ -1,4 +1,7 @@
-import { TelegramCommandRegistry } from '../loop/telegram-callbacks';
+import {
+  TelegramCallbackRegistry,
+  TelegramCommandRegistry,
+} from '../loop/telegram-callbacks';
 import { DIRECTIONS } from './directions';
 import type { SignalSource } from './signal-sources';
 import { VectorForecastService } from './vector-forecast.service';
@@ -22,6 +25,8 @@ function build(
     models: ['haiku', 'deepseek'],
     lastSignalsAt: over.lastSignalsAt ?? null,
     lastForecastAt: over.lastForecastAt ?? null,
+    interests: [] as string[],
+    interestsAskedAt: null as Date | null,
   };
   const db = {
     signals: [] as Array<Record<string, unknown>>,
@@ -43,6 +48,14 @@ function build(
       })),
   };
   const commands = new TelegramCommandRegistry();
+  const callbacks = new TelegramCallbackRegistry();
+  const telegram = {
+    chatId: () => '42',
+    request: jest.fn<
+      Promise<{ ok: boolean; reason?: string }>,
+      [string, Record<string, unknown>]
+    >(async () => ({ ok: true })),
+  };
   const notifier = {
     send: jest.fn<Promise<boolean>, [string]>(async () => true),
   };
@@ -85,11 +98,23 @@ function build(
     {} as never,
     notifier as never,
     commands,
+    callbacks,
+    telegram as never,
   );
 
   service.onModuleInit();
 
-  return { service, db, settings, vector, llm, commands, notifier };
+  return {
+    service,
+    db,
+    settings,
+    vector,
+    llm,
+    commands,
+    notifier,
+    callbacks,
+    telegram,
+  };
 }
 
 const source = (key: string, fail = false): SignalSource => ({
@@ -340,5 +365,84 @@ describe('VectorForecastService', () => {
 
     expect(lines.join('\n')).toContain('прогноза ещё нет');
     expect(lines.join('\n')).toContain('signal:a: a down');
+  });
+
+  describe('the owner’s interests (asked by the bot, once)', () => {
+    it('asks which directions interest them right after the first forecast, with buttons, and only once', async () => {
+      const { service, telegram, settings } = build();
+
+      jest.spyOn(service, 'signalSources').mockResolvedValue([source('a')]);
+      await service.tick();
+
+      expect(telegram.request).toHaveBeenCalledTimes(1);
+
+      const body = telegram.request.mock.calls[0][1] as {
+        chat_id: string;
+        text: string;
+        reply_markup: { inline_keyboard: unknown[][] };
+      };
+
+      expect(body.chat_id).toBe('42');
+      expect(body.text).toContain('какие из этих направлений вам интересны');
+      expect(body.reply_markup.inline_keyboard.flat()).toContainEqual({
+        text: 'Готово',
+        callback_data: 'vdr:ok',
+      });
+      expect(settings.interestsAskedAt).toBeTruthy();
+
+      settings.lastForecastAt = new Date(Date.now() - 40 * DAY);
+      await service.tick();
+      expect(telegram.request).toHaveBeenCalledTimes(1);
+    });
+
+    it('toggles marks by button and says what is marked; refuses a direction that does not exist', async () => {
+      const { callbacks, settings } = build();
+
+      expect(await callbacks.dispatch('vdr:t:devops-sre')).toContain(
+        'Отмечено: DevOps / SRE',
+      );
+      expect(settings.interests).toEqual(['devops-sre']);
+      expect(await callbacks.dispatch('vdr:t:devops-sre')).toContain(
+        'Отметок нет',
+      );
+      expect(settings.interests).toEqual([]);
+      expect(await callbacks.dispatch('vdr:t:nope')).toContain('Не понял');
+    });
+
+    it('«Готово» confirms, marks the question as asked and recomputes the forecast with the marks lifted and starred', async () => {
+      const { callbacks, service, settings, db } = build();
+
+      await callbacks.dispatch('vdr:t:tech-founder');
+
+      const answer = await callbacks.dispatch('vdr:ok');
+
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(answer).toContain('Учту: Технический основатель');
+      expect(settings.interestsAskedAt).toBeTruthy();
+      expect(db.forecasts.length).toBeGreaterThan(0);
+
+      const { lines } = await service.latest();
+
+      expect(
+        lines.find((line) => line.directionName === 'Технический основатель')
+          ?.interested,
+      ).toBe(true);
+      expect(
+        lines.find((line) => line.directionName === 'DevOps / SRE')?.interested,
+      ).toBe(false);
+    });
+
+    it('/vector_interests asks again; a Telegram that refuses is reported, not hidden', async () => {
+      const { commands, telegram } = build();
+
+      expect(await commands.dispatch('/vector_interests', '')).toContain(
+        'Отправил',
+      );
+      telegram.request.mockResolvedValueOnce({ ok: false, reason: 'blocked' });
+      expect(await commands.dispatch('/vector_interests', '')).toContain(
+        'blocked',
+      );
+    });
   });
 });

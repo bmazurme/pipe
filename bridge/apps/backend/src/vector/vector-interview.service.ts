@@ -17,12 +17,14 @@ import { VectorQuestion } from './entities/vector-question.entity';
 import { VectorSkill } from './entities/vector-skill.entity';
 import { evidenceFromAnswer, pickQuestion } from './interview-pick';
 import { QUESTION_BANK } from './question-bank';
+import { type Importance, importanceOf, reasonText } from './question-reason';
 import { DIMENSION_TITLES, type Dimension, findSkill } from './taxonomy';
 import { MAX_QUESTIONS_PER_DAY } from './vector-defaults';
 import {
   INTERVIEW_SOURCE,
   VectorProfileService,
 } from './vector-profile.service';
+import { VectorForecastService } from './vector-forecast.service';
 import { VectorService } from './vector.service';
 
 const TICK_EVERY_MS = 10 * 60_000;
@@ -64,6 +66,8 @@ export class VectorInterviewService implements OnModuleInit {
     @Optional() private readonly replies?: TelegramReplyRegistry,
     @Optional() private readonly callbacks?: TelegramCallbackRegistry,
     @Optional() private readonly commands?: TelegramCommandRegistry,
+    // The forecast says which skills are missing for the best directions; with none the order is by unknown-ness alone.
+    @Optional() private readonly forecast?: VectorForecastService,
   ) {}
 
   onModuleInit(): void {
@@ -131,12 +135,16 @@ export class VectorInterviewService implements OnModuleInit {
         (latest, row) => (!latest || row.id > latest.id ? row : latest),
         null,
       );
+      const needed = await this.neededSkills();
       const template = pickQuestion({
         asked: new Set(all.map((row) => row.templateId)),
         confidence: new Map(
           profile.map((row) => [row.skillId, row.confidence]),
         ),
         lastDimension: (last?.dimension as Dimension | undefined) ?? undefined,
+        importance: new Map(
+          [...needed].map(([skillId, entry]) => [skillId, entry.weight]),
+        ),
       });
 
       if (!template)
@@ -165,6 +173,12 @@ export class VectorInterviewService implements OnModuleInit {
             '',
             template.text,
             '',
+            ...(reasonText(template.skillId, needed.get(template.skillId))
+              ? [
+                  reasonText(template.skillId, needed.get(template.skillId))!,
+                  '',
+                ]
+              : []),
             'Ответьте сообщением (лучше «Ответить» на это). Пока вопрос открыт, ваш следующий текст считается ответом. Про что-то другое — после ответа или /vector_skip.',
           ].join('\n'),
           disable_web_page_preview: true,
@@ -189,6 +203,15 @@ export class VectorInterviewService implements OnModuleInit {
       return null;
     } finally {
       this.asking = false;
+    }
+  }
+
+  // The skills the best directions need and the profile has no data on. A forecast that cannot be read only means the order is by unknown-ness alone.
+  private async neededSkills(): Promise<Map<string, Importance>> {
+    try {
+      return importanceOf((await this.forecast?.latest())?.lines ?? []);
+    } catch {
+      return new Map();
     }
   }
 

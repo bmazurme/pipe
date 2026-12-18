@@ -91,6 +91,8 @@ export class VectorService implements OnModuleInit {
         sprintWeekday: 1,
         sprintHour: 9,
         sprintItems: 4,
+        interests: [],
+        interestsAskedAt: null,
         timezone: DEFAULT_TIMEZONE,
       }),
     );

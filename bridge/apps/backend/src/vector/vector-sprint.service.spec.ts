@@ -38,6 +38,9 @@ function build(
     habrRows?: Array<ReturnType<typeof habrRow>>;
     lines?: unknown[];
     skills?: unknown[];
+    // What reading the profile / computing the forecast by the service itself adds.
+    afterRefresh?: unknown[];
+    afterForecast?: unknown[];
     sendOk?: boolean;
     past?: Array<Record<string, unknown>>;
     settings?: Record<string, unknown>;
@@ -53,6 +56,8 @@ function build(
     sprintWeekday: 1,
     sprintHour: 9,
     sprintItems: 4,
+    githubLogins: ['me'] as string[],
+    lastSyncAt: null as Date | null,
     ...over.settings,
   };
   const db = {
@@ -65,21 +70,42 @@ function build(
     saveSettings: jest.fn(async () => settings),
     addStatusSection: jest.fn(),
   };
+  const forecastLines: unknown[] = [
+    ...(over.lines ?? [
+      {
+        horizon: 1,
+        rank: 1,
+        directionName: 'DevOps / SRE',
+        gaps: [
+          { skillId: 'technical.infra', have: 2, need: 4 },
+          { skillId: 'technical.security', have: 1, need: 3 },
+        ],
+      },
+    ]),
+  ];
+  const skillRows: unknown[] = [
+    ...(over.skills ?? [
+      { skillId: 'technical.infra', level: 2, confidence: 0.5 },
+    ]),
+  ];
   const forecast = {
     latest: jest.fn(async () => ({
       runAt: new Date(),
-      lines: over.lines ?? [
-        {
-          horizon: 1,
-          rank: 1,
-          directionName: 'DevOps / SRE',
-          gaps: [
-            { skillId: 'technical.infra', have: 2, need: 4 },
-            { skillId: 'technical.security', have: 1, need: 3 },
-          ],
-        },
-      ],
+      lines: forecastLines,
     })),
+    forecast: jest.fn(async () => {
+      forecastLines.push(...(over.afterForecast ?? []));
+
+      return { ok: true, status: '', lines: [] };
+    }),
+  };
+  const profileService = {
+    githubTokens: async () => ({ tokens: [], own: false }),
+    refresh: jest.fn(async () => {
+      skillRows.push(...(over.afterRefresh ?? []));
+
+      return [];
+    }),
   };
   const telegram = {
     request: jest.fn<
@@ -156,16 +182,11 @@ function build(
   const service = new VectorSprintService(
     vector as never,
     forecast as never,
-    { githubTokens: async () => ({ tokens: [], own: false }) } as never,
+    profileService as never,
     telegram as never,
     sprints as never,
     items as never,
-    {
-      find: async () =>
-        over.skills ?? [
-          { skillId: 'technical.infra', level: 2, confidence: 0.5 },
-        ],
-    } as never,
+    { find: async () => skillRows } as never,
     { createQueryBuilder: () => builder } as never,
     notifier as never,
     commands,
@@ -183,6 +204,7 @@ function build(
     commands,
     callbacks,
     forecast,
+    profileService,
   };
 }
 
@@ -501,5 +523,94 @@ describe('buttons and commands', () => {
 
     expect(lines.join('\n')).toContain('понедельник в 09:00, 4 пунктов');
     expect(lines.join('\n')).toContain('ещё не было');
+  });
+});
+
+describe('VectorSprintService makes what it stands on by itself', () => {
+  it('reads the profile and computes the forecast when neither exists, then sends the sprint — no command needed', async () => {
+    const { service, profileService, forecast, telegram } = build({
+      skills: [],
+      lines: [],
+      afterRefresh: [{ skillId: 'technical.infra', level: 2, confidence: 0.5 }],
+      afterForecast: [
+        {
+          horizon: 1,
+          rank: 1,
+          directionName: 'DevOps / SRE',
+          gaps: [{ skillId: 'technical.infra', have: 2, need: 4 }],
+        },
+      ],
+      habrRows: [habrRow(1, 'Docker и мониторинг')],
+    });
+    const outcome = await service.build(monday);
+
+    expect(profileService.refresh).toHaveBeenCalledTimes(1);
+    expect(forecast.forecast).toHaveBeenCalledTimes(1);
+    expect(outcome.status).toBe('sent');
+    expect(telegram.request).toHaveBeenCalledTimes(1);
+  });
+
+  it('computes only the forecast when the profile is there', async () => {
+    const { service, profileService, forecast } = build({
+      lines: [],
+      afterForecast: [
+        {
+          horizon: 1,
+          rank: 1,
+          directionName: 'X',
+          gaps: [{ skillId: 'technical.infra', have: 1, need: 4 }],
+        },
+      ],
+    });
+
+    await service.build(monday);
+
+    expect(profileService.refresh).not.toHaveBeenCalled();
+    expect(forecast.forecast).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not read GitHub again within six hours while there is still nothing to build from', async () => {
+    const { service, profileService } = build({ skills: [], lines: [] });
+
+    await service.build(monday);
+    // The read set the mark (as the real one does).
+    const again = build({
+      skills: [],
+      lines: [],
+      settings: { lastSyncAt: new Date(monday.getTime() - 3_600_000) },
+    });
+
+    await again.service.build(monday);
+
+    expect(profileService.refresh).toHaveBeenCalledTimes(1);
+    expect(again.profileService.refresh).not.toHaveBeenCalled();
+  });
+
+  it('does not read a profile when no GitHub account is set', async () => {
+    const { service, profileService } = build({
+      skills: [],
+      lines: [],
+      settings: { githubLogins: [] },
+    });
+
+    await service.build(monday);
+
+    expect(profileService.refresh).not.toHaveBeenCalled();
+  });
+
+  it('survives a failing read and tells the owner to answer the interview instead of to run commands', async () => {
+    const { service, profileService, notifier } = build({
+      skills: [],
+      lines: [],
+    });
+
+    profileService.refresh.mockRejectedValue(new Error('GitHub down'));
+    await service.tick(monday);
+
+    const text = notifier.send.mock.calls[0][0];
+
+    expect(text).toContain('ЧТО СДЕЛАТЬ');
+    expect(text).toContain('вопросы интервью');
+    expect(text).not.toContain('/vector_sync');
   });
 });

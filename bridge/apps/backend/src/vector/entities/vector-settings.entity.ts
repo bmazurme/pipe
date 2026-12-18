@@ -72,6 +72,13 @@ export class VectorSettings {
   @Column({ type: 'smallint', default: 4 })
   sprintItems: number;
 
+  // The directions the owner marked as interesting (asked once, with buttons, after the first forecast) and when they were asked.
+  @Column({ type: 'jsonb', default: () => `'[]'` })
+  interests: string[];
+
+  @Column({ type: 'timestamp', nullable: true })
+  interestsAskedAt: Date | null;
+
   @Column({ type: 'varchar', length: 64, default: 'Europe/Moscow' })
   timezone: string;
 
