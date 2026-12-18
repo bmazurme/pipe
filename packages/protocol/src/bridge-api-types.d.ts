@@ -4835,6 +4835,7 @@ export interface components {
             disks: components["schemas"]["NasDiskDto"][];
         };
         RestoreDrillReportDto: {
+            source?: string | null;
             host: string;
             ok: boolean;
             backupCreatedAt?: string | null;

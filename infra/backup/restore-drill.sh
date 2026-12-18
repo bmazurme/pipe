@@ -11,7 +11,12 @@
 #
 # Where the backup comes from (first that applies):
 #   BACKUP_DIR=/srv/backups           a local directory holding `latest` (the Pi itself)
-#   SOURCE_HOST=192.168.50.12         ssh pi@HOST 'sudo tar -C /srv/backups/latest -c .' (a workstation; the default, red)
+#   SOURCE_HOST=192.168.50.12         ssh pi@HOST 'sudo tar -C $SOURCE_DIR -c .' (a workstation; the default, red)
+#   SOURCE_DIR=/srv/backups/latest    which `latest` on that host (default: the canonical one). The other site's dump is
+#                                     /srv/backups-vm/latest on red — drill it too, it is the one a move will have to restore.
+#   DRILL_SOURCE=vm                   a label for what is restored when it is not the canonical dump (a–z, 0–9, . _ -; at most 32). It goes into
+#                                     the report, so bridge judges «last restored N days ago» per source, and into STATE_DIR (so the sources do
+#                                     not share a «last good drill» clock). Leave empty for the canonical one.
 # Encrypted backups need AGE_IDENTITY (the private key file) — so the drill runs where that key lives, not on a board that must never hold it.
 #
 # Report: BRIDGE_URL (https://…, no trailing slash) and BRIDGE_API_KEY — a personal key made with scope «boards» (Profile → API keys): it can
@@ -44,7 +49,18 @@ PG_IMAGE="${PG_IMAGE:-postgres:16-alpine}"
 KEY_TABLES="${KEY_TABLES:-users api_keys jobs chats workers improve_runs}"
 REQUIRED_TABLES="${REQUIRED_TABLES:-users}"
 SOURCE_HOST="${SOURCE_HOST:-192.168.50.12}"
-if [ "$(id -u)" = 0 ]; then STATE_DIR="${STATE_DIR:-/var/lib/pipe-restore-drill}"; else STATE_DIR="${STATE_DIR:-$HOME/.local/state/pipe-restore-drill}"; fi
+SOURCE_DIR="${SOURCE_DIR:-/srv/backups/latest}"
+DRILL_SOURCE="${DRILL_SOURCE:-}"
+case "$DRILL_SOURCE" in
+  '') ;;
+  [a-z0-9]*) case "$DRILL_SOURCE" in *[!a-z0-9._-]*) echo "DRILL_SOURCE: only a-z 0-9 . _ - are allowed" >&2; exit 64;; esac
+             [ "${#DRILL_SOURCE}" -le 32 ] || { echo "DRILL_SOURCE: at most 32 characters" >&2; exit 64; };;
+  *) echo "DRILL_SOURCE must start with a letter or a digit" >&2; exit 64;;
+esac
+case "$SOURCE_DIR" in /*) ;; *) echo "SOURCE_DIR must be an absolute path" >&2; exit 64;; esac
+case "$SOURCE_DIR" in *[!A-Za-z0-9_./-]*|*..*) echo "SOURCE_DIR: only plain path characters are allowed" >&2; exit 64;; esac
+SUFFIX=""; [ -z "$DRILL_SOURCE" ] || SUFFIX="-$DRILL_SOURCE"
+if [ "$(id -u)" = 0 ]; then STATE_DIR="${STATE_DIR:-/var/lib/pipe-restore-drill$SUFFIX}"; else STATE_DIR="${STATE_DIR:-$HOME/.local/state/pipe-restore-drill$SUFFIX}"; fi
 DRILL_HOST="${DRILL_HOST:-$(hostname -s 2>/dev/null | tr -c 'A-Za-z0-9._\n-' '-' | sed 's/^[^A-Za-z0-9]*//' | cut -c1-60)}"
 [ -n "$DRILL_HOST" ] || DRILL_HOST=drill
 
@@ -115,6 +131,7 @@ fail() {
   log "DRILL FAILED: $1"
   {
     printf '{"host":"%s","ok":false' "$(json_str "$DRILL_HOST")"
+    [ -z "$DRILL_SOURCE" ] || printf ',"source":"%s"' "$DRILL_SOURCE"
     [ -z "$CREATED" ] || printf ',"backupCreatedAt":"%s"' "$(json_str "$CREATED")"
     printf ',"error":"%s"}\n' "$(json_str "$1")"
   } > "$TMP/report.json"
@@ -133,8 +150,8 @@ if [ -n "${BACKUP_DIR:-}" ]; then
   log "using the local backup in $BACKUP_DIR/latest"
   cp -RL "$BACKUP_DIR/latest/." "$TMP/" 2>/dev/null || fail "cannot read $BACKUP_DIR/latest"
 else
-  log "fetching latest from $SOURCE_HOST"
-  { $SSH -o BatchMode=yes -o ConnectTimeout=20 "pi@$SOURCE_HOST" 'sudo tar -C /srv/backups/latest -c .' | tar -x -C "$TMP"; } 2>/dev/null \
+  log "fetching $SOURCE_DIR from $SOURCE_HOST${DRILL_SOURCE:+ (source: $DRILL_SOURCE)}"
+  { $SSH -o BatchMode=yes -o ConnectTimeout=20 "pi@$SOURCE_HOST" "sudo tar -C $SOURCE_DIR -c ." | tar -x -C "$TMP"; } 2>/dev/null \
     || skip "cannot fetch the latest backup from $SOURCE_HOST (off the home network?)"
 fi
 
@@ -208,6 +225,7 @@ log "restored in ${restore_seconds}s: $tables tables with rows, $rows rows; key 
 {
   printf '{"host":"%s","ok":true,"backupCreatedAt":"%s","restoreSeconds":%s,"tables":%s,"rows":%s,"counts":{%s}' \
     "$(json_str "$DRILL_HOST")" "$(json_str "$CREATED")" "$restore_seconds" "$tables" "$rows" "$counts"
+  [ -z "$DRILL_SOURCE" ] || printf ',"source":"%s"' "$DRILL_SOURCE"
   [ -z "$migration" ] || printf ',"lastMigration":"%s"' "$(json_str "$migration")"
   printf '}\n'
 } > "$TMP/report.json"

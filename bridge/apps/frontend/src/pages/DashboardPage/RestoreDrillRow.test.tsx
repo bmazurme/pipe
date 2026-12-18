@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { store } from '../../store';
 import { dashboardApi, type DashboardRestoreDrill } from '../../store/api';
 import { RestoreDrillRow } from './RestoreDrillRow';
-import { daysAgo, drillFacts } from './restoreDrillFacts';
+import { daysAgo, drillFacts, sourceFacts } from './restoreDrillFacts';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -57,6 +57,13 @@ describe('drillFacts', () => {
   });
 });
 
+describe('sourceFacts', () => {
+  it('lists what is known and nothing else', () => {
+    expect(sourceFacts({ source: 'vm', status: 'ok', reasons: [], lastAt: null, lastOkAt: null, backupAgeHours: 3, restoreSeconds: 600, nextDueAt: null })).toEqual(['копия была старше базы на 3 ч', 'загрузилась за 10 мин']);
+    expect(sourceFacts({ source: 'vm', status: 'ok', reasons: [], lastAt: null, lastOkAt: null, backupAgeHours: null, restoreSeconds: null, nextDueAt: null })).toEqual([]);
+  });
+});
+
 describe('RestoreDrillRow', () => {
   it('says when the last good restore was and what it measured', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json(GOOD)));
@@ -82,6 +89,37 @@ describe('RestoreDrillRow', () => {
     renderRow();
 
     expect(await screen.findByText('Восстановление не проверялось 36 дн')).toBeTruthy();
+  });
+
+  it('lists every other source under the main one, each with its own verdict and reasons', async () => {
+    const source = { status: 'ok' as const, reasons: [], lastAt: daysBack(5), lastOkAt: daysBack(5), backupAgeHours: 12, restoreSeconds: 40, nextDueAt: null };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json({
+          ...GOOD,
+          sources: [
+            { source: 'nas', ...source },
+            { source: 'vm', ...source, status: 'bad', lastOkAt: null, reasons: ['Ни одно учение не закончилось успешно'] },
+          ],
+        }),
+      ),
+    );
+    renderRow();
+
+    expect(await screen.findByText('«nas»: проверено 5 дней назад')).toBeTruthy();
+    expect(screen.getByText('«vm»: не проверялось')).toBeTruthy();
+    expect(screen.getByText('Ни одно учение не закончилось успешно')).toBeTruthy();
+    expect(screen.getByTestId('restore-drill-nas')).toHaveTextContent('копия была старше базы на 12 ч');
+  });
+
+  it('shows no extra rows from an older bridge that does not send sources', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(GOOD)));
+    renderRow();
+
+    await screen.findByText('восстановление проверено 3 дня назад');
+    expect(screen.queryByTestId('restore-drill-nas')).toBeNull();
   });
 
   it('renders nothing when the request fails (the tile above it already has its own error)', async () => {

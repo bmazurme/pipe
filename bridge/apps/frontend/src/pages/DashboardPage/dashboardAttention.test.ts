@@ -20,6 +20,17 @@ const rotation = (...items: [string, 'ok' | 'warn' | 'bad', string[]][]): Rotati
   keyCopies: { verified: 0, status: 'ok', reasons: [], copies: [] },
 });
 
+describe('a source other than the main dump', () => {
+  it('is its own item, named, with its own level', () => {
+    const items = buildAttention({
+      ...calm,
+      restoreDrill: { ...drill('ok'), sources: [{ source: 'vm', status: 'bad', reasons: ['Восстановление не проверялось 40 дн', 'ещё'], lastAt: null, lastOkAt: null, backupAgeHours: null, restoreSeconds: null, nextDueAt: null }] },
+    });
+
+    expect(items).toEqual([{ id: 'restore-drill:vm', level: 'bad', text: 'Восстановление «vm»: Восстановление не проверялось 40 дн (и ещё 1)' }]);
+  });
+});
+
 describe('buildAttention', () => {
   it('names each key that is late or unverified, and stays quiet about the ones that are fine', () => {
     expect(buildAttention({ ...calm, rotation: rotation(['jwt', 'ok', [] ]) })).toEqual([]);
@@ -32,6 +43,7 @@ describe('buildAttention', () => {
 
   it('names a restore drill that is late or failed, and stays quiet when it is fine', () => {
     expect(buildAttention({ ...calm, restoreDrill: drill('ok') })).toEqual([]);
+    expect(buildAttention({ ...calm, restoreDrill: { ...drill('ok'), sources: [{ source: 'nas', status: 'ok', reasons: [], lastAt: null, lastOkAt: null, backupAgeHours: null, restoreSeconds: null, nextDueAt: null }] } })).toEqual([]);
     expect(buildAttention({ ...calm, restoreDrill: null })).toEqual([]);
     expect(buildAttention({ ...calm, restoreDrill: drill('bad', ['Восстановление не проверялось 36 дн', 'второе']) })).toEqual([
       { id: 'restore-drill', level: 'bad', text: 'Восстановление бэкапа: Восстановление не проверялось 36 дн (и ещё 1)' },

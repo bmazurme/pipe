@@ -58,6 +58,8 @@ AGE_IDENTITY=~/Documents/pipe-backup-key.txt infra/vmbackup/verify-from-workstat
 
 It copies the latest snapshot off the NAS, checks `SHA256SUMS`, decrypts, restores each database into a throw-away Postgres and counts its tables.
 
+It also reports: with `BRIDGE_URL` and `BRIDGE_API_KEY` (a key with scope «boards») in the environment, or in `~/.config/pipe/restore-drill-nas.env`, the result goes to bridge as the restore-drill source `nas`, so the Dashboard shows when notes and places were last proved to restore and Telegram says so when that has not happened for 35 days. `--if-due 30` makes it run only when the last good run is 30+ days old; `bash infra/backup/install-drill-mac.sh install nas` installs that as a weekly launchd agent. A run that could not start (no Docker, the NAS out of reach) exits 3 and reports nothing.
+
 ## Restoring for real
 
 `age -d -i key.txt notes-db.dump.age | docker exec -i <postgres> pg_restore -U postgres -d notes-db --clean --if-exists`, `files.tar.age` → untar into the

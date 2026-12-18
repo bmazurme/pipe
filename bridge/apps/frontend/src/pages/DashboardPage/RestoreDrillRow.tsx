@@ -1,7 +1,7 @@
 import { Label, Skeleton, Text } from '@gravity-ui/uikit';
 
 import { type RestoreDrillStatus, useGetDashboardRestoreDrillQuery } from '../../store/api';
-import { daysAgo, drillFacts } from './restoreDrillFacts';
+import { daysAgo, drillFacts, sourceFacts } from './restoreDrillFacts';
 import styles from './RestoreDrillRow.module.css';
 
 const POLL_MS = 5 * 60_000;
@@ -41,6 +41,23 @@ export function RestoreDrillRow() {
           ))}
         </div>
       )}
+      {(data.sources ?? []).map((source) => (
+        <div key={source.source} className={styles.source} data-testid={`restore-drill-${source.source}`}>
+          <div className={styles.head}>
+            <Label theme={THEME[source.status]} size="s">
+              {`«${source.source}»: ${source.lastOkAt ? `проверено ${daysAgo(source.lastOkAt)}` : 'не проверялось'}`}
+            </Label>
+            <Text color="secondary" variant="caption-2">
+              {sourceFacts(source).join(' · ')}
+            </Text>
+          </div>
+          {source.reasons.map((reason) => (
+            <Text key={reason} variant="caption-2" color={source.status === 'bad' ? 'danger' : 'warning'}>
+              {reason}
+            </Text>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }

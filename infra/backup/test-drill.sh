@@ -166,6 +166,30 @@ if command -v python3 >/dev/null 2>&1; then
   python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["ok"] is False and d["error"]' "$POSTED"; check "a failure payload is valid JSON too" $?
 fi
 
+# 6b. another dump (DRILL_SOURCE / SOURCE_DIR): reported under its own name, with its own clock
+reset; ( export DRILL_SOURCE=vm; run ); [ $? -eq 0 ]; check "a drill of another source works" $?
+posted_has '"source":"vm"'; check "…and reports which source it restored" $?
+# Without an explicit STATE_DIR each source gets a directory of its own (HOME pointed into the temp dir).
+rm -rf "$T/home"; mkdir -p "$T/home"
+reset; ( unset STATE_DIR; export HOME="$T/home" DRILL_SOURCE=vm; run ); [ $? -eq 0 ] && [ -f "$T/home/.local/state/pipe-restore-drill-vm/last-ok" ]; check "…with its own last-ok clock" $?
+[ ! -e "$T/home/.local/state/pipe-restore-drill/last-ok" ]; check "…that does not move the main clock" $?
+reset; ( unset STATE_DIR; export HOME="$T/home"; run ); [ -f "$T/home/.local/state/pipe-restore-drill/last-ok" ]; check "…and the main drill keeps the old directory" $?
+reset; run; posted_has '"source"' && false; [ $? -ne 0 ]; check "the main dump's report carries no source" $?
+
+reset; ( export DRILL_SOURCE=vm; FAKE_RESTORE_FAIL=1 run ); [ $? -eq 1 ]; check "a failed drill of another source fails" $?
+posted_has '"ok":false' && posted_has '"source":"vm"'; check "…and the failure names the source too" $?
+
+reset; export FAKE_LATEST="$BK/latest"; ( unset BACKUP_DIR; export SOURCE_HOST=10.0.0.9 SOURCE_DIR=/srv/backups-vm/latest DRILL_SOURCE=vm; run ); [ $? -eq 0 ]; check "a remote drill of the other site's dump works" $?
+grep -q "tar -C /srv/backups-vm/latest -c" "$SSH_LOG"; check "…asking for that directory" $?
+
+reset; ( export DRILL_SOURCE='Bad Source'; run ); [ $? -eq 64 ]; check "a source label with spaces or capitals is refused" $?
+reset; ( export DRILL_SOURCE='-x'; run ); [ $? -eq 64 ]; check "a source label that starts with a dash is refused" $?
+reset; ( export DRILL_SOURCE="$(printf 'a%.0s' $(seq 1 33))"; run ); [ $? -eq 64 ]; check "a source label of 33 characters is refused" $?
+reset; ( export SOURCE_DIR='/srv/x; rm -rf /'; run ); [ $? -eq 64 ]; check "a SOURCE_DIR with shell characters is refused" $?
+reset; ( export SOURCE_DIR='/srv/../etc'; run ); [ $? -eq 64 ]; check "a SOURCE_DIR with .. is refused" $?
+reset; ( export SOURCE_DIR='relative/dir'; run ); [ $? -eq 64 ]; check "a relative SOURCE_DIR is refused" $?
+[ ! -s "$CURL_LOG" ]; check "…and nothing is reported for a refused setting" $?
+
 # 7. encrypted backups (only when age is available)
 if command -v age >/dev/null 2>&1 && command -v age-keygen >/dev/null 2>&1; then
   make_backup yes

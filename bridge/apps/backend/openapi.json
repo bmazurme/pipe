@@ -11719,6 +11719,11 @@
       "RestoreDrillReportDto": {
         "type": "object",
         "properties": {
+          "source": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,31}$"
+          },
           "host": {
             "type": "string"
           },

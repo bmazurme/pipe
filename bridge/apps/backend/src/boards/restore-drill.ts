@@ -5,6 +5,8 @@
 export type DrillStatus = 'ok' | 'warn' | 'bad';
 
 export interface DrillData {
+  /** What was restored, when it is not the main database dump: `vm` / `white` (the other site's dump), `notes-db`, `places`… Absent = the main dump (`latest`). */
+  source?: string | null;
   host: string;
   ok: boolean;
   // The backup that was restored (meta.env CREATED, a bare UTC stamp such as 20261112T030000Z, or an ISO date).
@@ -179,8 +181,31 @@ export function assessDrills(
 }
 
 // The Telegram text: only when the verdict is `bad` — a late drill that is merely «пора» is on the Dashboard, not in the owner's pocket.
-export function drillAlert(assessment: DrillAssessment): string | null {
+export function drillAlert(
+  assessment: DrillAssessment,
+  source?: string | null,
+): string | null {
   if (assessment.status !== 'bad') return null;
 
-  return `⚠️ Учение восстановления БД: ${assessment.reasons[0]}${assessment.reasons.length > 1 ? ` (и ещё ${assessment.reasons.length - 1})` : ''}. Запуск и разбор — infra/backup/README.md.`;
+  const what = source ? `восстановления «${source}»` : 'восстановления БД';
+
+  return `⚠️ Учение ${what}: ${assessment.reasons[0]}${assessment.reasons.length > 1 ? ` (и ещё ${assessment.reasons.length - 1})` : ''}. Запуск и разбор — infra/backup/README.md.`;
+}
+
+/** The main dump's drills and, per source, the drills of everything else; each list newest first, as given. */
+export function splitBySource(rows: DrillRow[]): {
+  main: DrillRow[];
+  others: Map<string, DrillRow[]>;
+} {
+  const main: DrillRow[] = [];
+  const others = new Map<string, DrillRow[]>();
+
+  for (const row of rows) {
+    const source = row.data.source;
+
+    if (!source) main.push(row);
+    else others.set(source, [...(others.get(source) ?? []), row]);
+  }
+
+  return { main, others };
 }

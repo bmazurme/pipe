@@ -53,6 +53,12 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
     items.push({ id: 'restore-drill', level: input.restoreDrill.status, text: `Восстановление бэкапа: ${reasons[0] ?? 'есть замечания'}${reasons.length > 1 ? ` (и ещё ${reasons.length - 1})` : ''}` });
   }
 
+  for (const source of input.restoreDrill?.sources ?? []) {
+    if (source.status === 'ok') continue;
+
+    items.push({ id: `restore-drill:${source.source}`, level: source.status, text: `Восстановление «${source.source}»: ${source.reasons[0] ?? 'есть замечания'}${source.reasons.length > 1 ? ` (и ещё ${source.reasons.length - 1})` : ''}` });
+  }
+
   for (const item of input.rotation?.items ?? []) {
     if (item.status === 'ok') continue;
 
