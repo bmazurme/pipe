@@ -400,7 +400,30 @@ describe('VectorInterviewService commands', () => {
 
     await service.tick(NOON);
 
-    const [line] = await service.statusLines();
+    // statusLines() reads the real clock; pin only Date to NOON's day
+    jest.useFakeTimers({
+      now: NOON,
+      doNotFake: [
+        'setTimeout',
+        'clearTimeout',
+        'setInterval',
+        'clearInterval',
+        'setImmediate',
+        'clearImmediate',
+        'nextTick',
+        'queueMicrotask',
+        'performance',
+        'hrtime',
+      ],
+    });
+
+    let line: string;
+
+    try {
+      [line] = await service.statusLines();
+    } finally {
+      jest.useRealTimers();
+    }
 
     expect(line).toContain('до 2 в день');
     expect(line).toContain('сегодня задано 1');
