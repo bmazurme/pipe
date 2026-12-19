@@ -95,6 +95,19 @@ export function ContextPage() {
             <li key={context.id} className={styles.row}>
               <div className={styles.rowMain}>
                 <Text variant="body-2">{context.name}</Text>
+                <div className={styles.contextId}>
+                  <Text variant="caption-2" color="secondary">
+                    #{context.id} · sync-cli push-issue … --run sonnet --context {context.id}
+                  </Text>
+                  <Button
+                    view="flat-secondary"
+                    size="xs"
+                    aria-label={`Скопировать id: ${context.name}`}
+                    onClick={() => void navigator.clipboard?.writeText(String(context.id))}
+                  >
+                    <Icon data={Copy} size={12} />
+                  </Button>
+                </div>
                 <Text variant="caption-2" color="secondary">
                   {context.contentLength !== null ? `${context.contentLength} симв. · ` : ''}обновлён {formatRelativeTime(context.updatedAt)} · в расписаниях: {context.schedules.length} ·{' '}
                   {context.lastUsedAt ? `запускался ${formatRelativeTime(context.lastUsedAt)}` : 'не использовался'}

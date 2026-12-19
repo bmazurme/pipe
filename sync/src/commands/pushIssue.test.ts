@@ -503,3 +503,47 @@ describe('buildAndUploadIssueParcel — --run', () => {
     rmSync(projectPath, { recursive: true, force: true });
   });
 });
+
+describe('buildAndUploadIssueParcel — --context', () => {
+  function setup(): { projectPath: string; calls: { url: string; body?: unknown }[] } {
+    const projectPath = mkdtempSync(path.join(tmpdir(), 'sync-cli-push-issue-test-ctx-'));
+    writeFileSync(path.join(projectPath, 'a.ts'), 'export const a = 1;');
+    const calls: { url: string; body?: unknown }[] = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, body: url.endsWith('/api/v1/worker/jobs') ? JSON.parse(String(init?.body)) : undefined });
+      if (url.endsWith('/api/v1/worker/jobs')) return Response.json({ id: 42, status: 'queued' }, { status: 201 });
+      return Response.json({ id: 7, originalName: 'x.zip', mimeType: 'application/zip', size: 1, createdAt: '2026-01-01' });
+    }) as typeof fetch;
+    return { projectPath, calls };
+  }
+
+  it('sends contextId in the job body', async () => {
+    const { projectPath, calls } = setup();
+    const result = await buildAndUploadIssueParcel(
+      makeProject(projectPath, { include: ['**/*.ts'] }),
+      config,
+      issue,
+      'b',
+      't',
+      { run: 'sonnet', context: '7' },
+    );
+    const jobCall = calls.find((c) => c.url.endsWith('/worker/jobs'));
+    assert.deepEqual(jobCall?.body, { sourceFileId: 7, model: 'sonnet', contextId: 7 });
+    assert.equal(result?.job?.contextId, 7);
+    rmSync(projectPath, { recursive: true, force: true });
+  });
+
+  it('rejects --context without --run, or with abc/0, before uploading', async () => {
+    const { projectPath, calls } = setup();
+    const project = makeProject(projectPath, { include: ['**/*.ts'] });
+    await assert.rejects(buildAndUploadIssueParcel(project, config, issue, 'b', 't', { context: '7' }), /--context only applies/);
+    for (const bad of ['abc', '0', '-1', '1.5']) {
+      await assert.rejects(
+        buildAndUploadIssueParcel(project, config, issue, 'b', 't', { run: 'sonnet', context: bad }),
+        /positive integer/,
+      );
+    }
+    assert.equal(calls.length, 0);
+    rmSync(projectPath, { recursive: true, force: true });
+  });
+});
