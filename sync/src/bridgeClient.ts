@@ -200,6 +200,37 @@ export class BridgeClient {
     return { id: job.id, status: job.status, errorMessage: job.errorMessage ?? null, logsLength: job.logsLength };
   }
 
+  // Stops a worker job: a queued one is cancelled at once, a running one is asked to stop (`force` sent only when true).
+  // A 409 means the job already finished.
+  async cancelJob(id: number, force = false): Promise<{ id: number; status: string }> {
+    const response = await this.request(
+      `${this.apiUrl}/api/v1/worker/jobs/${id}/cancel`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(force ? { force: true } : {}),
+      },
+      API_TIMEOUT_MS,
+    );
+
+    if (response.status === 409) {
+      let status = 'finished';
+      try {
+        const body = (await response.json()) as { message?: unknown };
+        const found = typeof body.message === 'string' ? /\b(succeeded|failed|cancelled)\b/.exec(body.message) : null;
+        if (found) status = found[1];
+      } catch {
+        // keep the generic wording
+      }
+      throw new Error(`Worker job #${id} is already ${status}, nothing to stop.`);
+    }
+    if (!response.ok) {
+      throw new Error(`Cancelling worker job #${id} failed (${response.status}): ${await response.text()}`);
+    }
+
+    return (await response.json()) as { id: number; status: string };
+  }
+
   // Note: bridge deletes the stored file server-side once this download
   // succeeds (mailbox semantics — see storage.controller.ts) so this can
   // only be consumed once.
