@@ -5657,6 +5657,177 @@
         ]
       }
     },
+    "/api/v1/vector/overview": {
+      "get": {
+        "operationId": "VectorController_view",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VectorOverviewDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Vector"
+        ]
+      }
+    },
+    "/api/v1/vector/skills/{skillId}/evidence": {
+      "get": {
+        "operationId": "VectorController_evidence",
+        "parameters": [
+          {
+            "name": "skillId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EvidenceViewDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Vector"
+        ]
+      }
+    },
+    "/api/v1/vector/backtest": {
+      "get": {
+        "operationId": "VectorController_report",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestReportDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Vector"
+        ]
+      }
+    },
+    "/api/v1/vector/uploads": {
+      "post": {
+        "operationId": "VectorController_upload",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadResultDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Vector"
+        ]
+      }
+    },
+    "/api/v1/vector/uploads/{kind}": {
+      "delete": {
+        "operationId": "VectorController_removeUpload",
+        "parameters": [
+          {
+            "name": "kind",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Vector"
+        ]
+      }
+    },
+    "/api/v1/vector/export": {
+      "get": {
+        "operationId": "VectorController_exportAll",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Vector"
+        ]
+      }
+    },
+    "/api/v1/vector/forget": {
+      "post": {
+        "operationId": "VectorController_forget",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgetDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForgetResultDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Vector"
+        ]
+      }
+    },
     "/api/v1/secrets": {
       "get": {
         "operationId": "SecretsController_list",
@@ -13527,6 +13698,851 @@
         "required": [
           "task",
           "executor"
+        ]
+      },
+      "SettingsViewDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "llmEnabled": {
+            "type": "boolean"
+          },
+          "answersToModel": {
+            "type": "boolean"
+          },
+          "newReposPrivate": {
+            "type": "boolean"
+          },
+          "githubLogins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "questionsPerDay": {
+            "type": "number"
+          },
+          "questionFromHour": {
+            "type": "number"
+          },
+          "questionToHour": {
+            "type": "number"
+          },
+          "sprintEnabled": {
+            "type": "boolean"
+          },
+          "sprintWeekday": {
+            "type": "number"
+          },
+          "sprintHour": {
+            "type": "number"
+          },
+          "sprintItems": {
+            "type": "number"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "chatTitle": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastSyncAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "lastForecastAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "enabled",
+          "models",
+          "llmEnabled",
+          "answersToModel",
+          "newReposPrivate",
+          "githubLogins",
+          "questionsPerDay",
+          "questionFromHour",
+          "questionToHour",
+          "sprintEnabled",
+          "sprintWeekday",
+          "sprintHour",
+          "sprintItems",
+          "timezone",
+          "chatTitle",
+          "lastSyncAt",
+          "lastForecastAt"
+        ]
+      },
+      "SkillViewDto": {
+        "type": "object",
+        "properties": {
+          "skillId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "about": {
+            "type": "string"
+          },
+          "level": {
+            "type": "number",
+            "nullable": true
+          },
+          "confidence": {
+            "type": "number",
+            "nullable": true
+          },
+          "evidenceCount": {
+            "type": "number"
+          },
+          "lastEvidenceAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "method": {
+            "type": "string",
+            "nullable": true
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "skillId",
+          "name",
+          "about",
+          "level",
+          "confidence",
+          "evidenceCount",
+          "lastEvidenceAt",
+          "method",
+          "note"
+        ]
+      },
+      "DimensionViewDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "level": {
+            "type": "number",
+            "nullable": true
+          },
+          "measured": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillViewDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "level",
+          "measured",
+          "total",
+          "skills"
+        ]
+      },
+      "SourceViewDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "lastSyncAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "lastOkAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "lastError": {
+            "type": "string",
+            "nullable": true
+          },
+          "items": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "type",
+          "lastSyncAt",
+          "lastOkAt",
+          "lastError",
+          "items"
+        ]
+      },
+      "OpenQuestionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "text": {
+            "type": "string"
+          },
+          "skillName": {
+            "type": "string"
+          },
+          "askedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "skillName",
+          "askedAt"
+        ]
+      },
+      "QuestionsViewDto": {
+        "type": "object",
+        "properties": {
+          "answered": {
+            "type": "number"
+          },
+          "skipped": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "open": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OpenQuestionDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "answered",
+          "skipped",
+          "total",
+          "open"
+        ]
+      },
+      "GapViewDto": {
+        "type": "object",
+        "properties": {
+          "skillId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "have": {
+            "type": "number"
+          },
+          "need": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "skillId",
+          "name",
+          "have",
+          "need"
+        ]
+      },
+      "ForecastLineDto": {
+        "type": "object",
+        "properties": {
+          "horizon": {
+            "type": "number"
+          },
+          "rank": {
+            "type": "number"
+          },
+          "directionName": {
+            "type": "string"
+          },
+          "fit": {
+            "type": "number"
+          },
+          "coverage": {
+            "type": "number"
+          },
+          "demand": {
+            "type": "number",
+            "nullable": true
+          },
+          "momentum": {
+            "type": "number",
+            "nullable": true
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "gaps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GapViewDto"
+            }
+          },
+          "unknown": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "method": {
+            "type": "string"
+          },
+          "probability": {
+            "type": "number",
+            "nullable": true
+          },
+          "assumptions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "indicators": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "firstStep": {
+            "type": "string",
+            "nullable": true
+          },
+          "interested": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "horizon",
+          "rank",
+          "directionName",
+          "fit",
+          "coverage",
+          "demand",
+          "momentum",
+          "sources",
+          "gaps",
+          "unknown",
+          "method",
+          "probability",
+          "assumptions",
+          "indicators",
+          "firstStep",
+          "interested"
+        ]
+      },
+      "ForecastViewDto": {
+        "type": "object",
+        "properties": {
+          "runAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ForecastLineDto"
+            }
+          }
+        },
+        "required": [
+          "runAt",
+          "lines"
+        ]
+      },
+      "SprintItemViewDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "position": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "skillName": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "nullable": true
+          },
+          "minutes": {
+            "type": "number"
+          },
+          "why": {
+            "type": "string",
+            "nullable": true
+          },
+          "feedback": {
+            "type": "number",
+            "nullable": true
+          },
+          "doneAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "position",
+          "kind",
+          "skillName",
+          "title",
+          "url",
+          "minutes",
+          "why",
+          "feedback",
+          "doneAt"
+        ]
+      },
+      "SprintViewDto": {
+        "type": "object",
+        "properties": {
+          "weekKey": {
+            "type": "string"
+          },
+          "sentAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SprintItemViewDto"
+            }
+          }
+        },
+        "required": [
+          "weekKey",
+          "sentAt",
+          "items"
+        ]
+      },
+      "DimensionPointDto": {
+        "type": "object",
+        "properties": {
+          "dimension": {
+            "type": "string"
+          },
+          "level": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "dimension",
+          "level"
+        ]
+      },
+      "HistoryPointDto": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "dimensions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DimensionPointDto"
+            }
+          }
+        },
+        "required": [
+          "at",
+          "dimensions"
+        ]
+      },
+      "VectorOverviewDto": {
+        "type": "object",
+        "properties": {
+          "taxonomyVersion": {
+            "type": "number"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/SettingsViewDto"
+          },
+          "dimensions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DimensionViewDto"
+            }
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SourceViewDto"
+            }
+          },
+          "questions": {
+            "$ref": "#/components/schemas/QuestionsViewDto"
+          },
+          "forecast": {
+            "$ref": "#/components/schemas/ForecastViewDto"
+          },
+          "sprint": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SprintViewDto"
+              }
+            ]
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryPointDto"
+            }
+          }
+        },
+        "required": [
+          "taxonomyVersion",
+          "settings",
+          "dimensions",
+          "sources",
+          "questions",
+          "forecast",
+          "sprint",
+          "history"
+        ]
+      },
+      "EvidenceViewDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "sourceKey": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "weight": {
+            "type": "number"
+          },
+          "observedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sourceKey",
+          "text",
+          "weight",
+          "observedAt"
+        ]
+      },
+      "GapCheckDto": {
+        "type": "object",
+        "properties": {
+          "skillId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "then": {
+            "type": "number"
+          },
+          "need": {
+            "type": "number"
+          },
+          "now": {
+            "type": "number",
+            "nullable": true
+          },
+          "closed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "skillId",
+          "name",
+          "then",
+          "need",
+          "now",
+          "closed"
+        ]
+      },
+      "HorizonCheckDto": {
+        "type": "object",
+        "properties": {
+          "horizon": {
+            "type": "number"
+          },
+          "directionName": {
+            "type": "string"
+          },
+          "thenFit": {
+            "type": "number"
+          },
+          "thenProbability": {
+            "type": "number",
+            "nullable": true
+          },
+          "nowRank": {
+            "type": "number",
+            "nullable": true
+          },
+          "nowFit": {
+            "type": "number",
+            "nullable": true
+          },
+          "topNowName": {
+            "type": "string",
+            "nullable": true
+          },
+          "verdict": {
+            "type": "string"
+          },
+          "gaps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GapCheckDto"
+            }
+          }
+        },
+        "required": [
+          "horizon",
+          "directionName",
+          "thenFit",
+          "thenProbability",
+          "nowRank",
+          "nowFit",
+          "topNowName",
+          "verdict",
+          "gaps"
+        ]
+      },
+      "SprintCheckDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "number"
+          },
+          "done": {
+            "type": "number"
+          },
+          "onGaps": {
+            "type": "number"
+          },
+          "doneOnGaps": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "done",
+          "onGaps",
+          "doneOnGaps"
+        ]
+      },
+      "BacktestReportDto": {
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "thenAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "nowAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true
+          },
+          "days": {
+            "type": "number"
+          },
+          "horizons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HorizonCheckDto"
+            }
+          },
+          "sprints": {
+            "$ref": "#/components/schemas/SprintCheckDto"
+          }
+        },
+        "required": [
+          "ready",
+          "reason",
+          "thenAt",
+          "nowAt",
+          "days",
+          "horizons",
+          "sprints"
+        ]
+      },
+      "UploadSkillDto": {
+        "type": "object",
+        "properties": {
+          "skillId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "weight": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "skillId",
+          "name",
+          "weight"
+        ]
+      },
+      "UploadResultDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "items": {
+            "type": "number"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UploadSkillDto"
+            }
+          }
+        },
+        "required": [
+          "kind",
+          "documents",
+          "skipped",
+          "items",
+          "skills"
+        ]
+      },
+      "ForgetDto": {
+        "type": "object",
+        "properties": {
+          "confirm": {
+            "type": "string",
+            "enum": [
+              "forget"
+            ]
+          },
+          "disable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "confirm"
+        ]
+      },
+      "ForgetCountDto": {
+        "type": "object",
+        "properties": {
+          "what": {
+            "type": "string"
+          },
+          "count": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "what",
+          "count"
+        ]
+      },
+      "ForgetResultDto": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ForgetCountDto"
+            }
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "removed",
+          "disabled",
+          "notes"
         ]
       },
       "SecretResponseDto": {
