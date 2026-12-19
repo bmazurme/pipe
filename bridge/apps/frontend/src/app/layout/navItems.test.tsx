@@ -27,6 +27,7 @@ describe('the sidebar sections', () => {
       'reports',
       'lab',
       'promo',
+      'vector',
       'inbox',
       'usage',
       'dashboard',
