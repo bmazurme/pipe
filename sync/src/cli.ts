@@ -14,6 +14,7 @@ import { pullIssueCommand } from './commands/pullIssue.js';
 import { gitlabWorkerCommand } from './commands/gitlabWorker.js';
 import { inboxCommand } from './commands/inbox.js';
 import { recallCommand } from './commands/recall.js';
+import { cancelJobCommand } from './commands/cancelJob.js';
 import { doctorCommand } from './commands/doctor.js';
 import { log, setVerbose } from './log.js';
 import { setupProxy } from '@pipe/protocol/proxy';
@@ -150,6 +151,13 @@ program
   .description('Delete an issue parcel still waiting in bridge (not yet taken by an agent); never touches result parcels')
   .option('-y, --yes', 'do not ask for confirmation')
   .action((projectId, iid, options) => recallCommand(projectId, iid, options));
+
+program
+  .command('cancel-job <jobId>')
+  .description('Stop a worker job queued with push-issue --run: a queued job is cancelled, a running one is asked to stop')
+  .option('--force', 'ask bridge to force-stop a running job')
+  .option('-y, --yes', 'do not ask for confirmation')
+  .action((jobId, options) => cancelJobCommand(jobId, options));
 
 program
   .command('generate-keys <name>')
