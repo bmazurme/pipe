@@ -158,14 +158,19 @@ export class BridgeClient {
   async createJob(
     sourceFileId: number,
     model: string,
-    options: { includeHistory?: boolean } = {},
+    options: { includeHistory?: boolean; contextId?: number } = {},
   ): Promise<{ id: number; status: string }> {
     const response = await this.request(
       `${this.apiUrl}/api/v1/worker/jobs`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sourceFileId, model, ...(options.includeHistory ? { includeHistory: true } : {}) }),
+        body: JSON.stringify({
+          sourceFileId,
+          model,
+          ...(options.includeHistory ? { includeHistory: true } : {}),
+          ...(options.contextId !== undefined ? { contextId: options.contextId } : {}),
+        }),
       },
       API_TIMEOUT_MS,
     );

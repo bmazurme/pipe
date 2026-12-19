@@ -100,6 +100,7 @@ program
     '--with-history',
     "with --run: mix in the outcomes of earlier worker runs of this issue, so the new run does not repeat their dead end",
   )
+  .option('--context <id>', 'with --run: attach a saved Context (its id is shown on the Context page) to the queued job')
   .option(
     '--wait <seconds>',
     'with --run: follow the queued job every <seconds>, pull the result when it succeeds, exit 1 if it fails or is cancelled',

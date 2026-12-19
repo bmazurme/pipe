@@ -101,3 +101,9 @@
     justify-content: flex-end;
   }
 }
+
+.contextId {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}

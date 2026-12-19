@@ -42,7 +42,7 @@ export interface PushedIssueParcel {
   storedSize: number;
   encrypted: boolean;
   // Set when `run` was requested: the worker job queued for this parcel.
-  job?: { id: number; status: string; model: string; withHistory?: boolean };
+  job?: { id: number; status: string; model: string; withHistory?: boolean; contextId?: number };
 }
 
 export const RUN_MODELS = ['sonnet', 'opus', 'haiku', 'gpt', 'deepseek', 'qwen'] as const;
@@ -50,8 +50,16 @@ export const RUN_MODELS = ['sonnet', 'opus', 'haiku', 'gpt', 'deepseek', 'qwen']
 // Fails before anything is uploaded: --with-history or --wait without --run, a bad --wait, unknown model, --dry-run, or an encrypting project (worker holds no private key).
 export function assertRunOptions(
   project: ProjectConfig,
-  options: { run?: string; dryRun?: boolean; withHistory?: boolean; wait?: string },
+  options: { run?: string; dryRun?: boolean; withHistory?: boolean; wait?: string; context?: string },
 ): void {
+  if (options.context !== undefined) {
+    if (options.run === undefined) {
+      throw new Error('--context only applies to a queued job: add --run <model>.');
+    }
+    if (!/^[1-9][0-9]*$/.test(options.context) || !Number.isSafeInteger(Number(options.context))) {
+      throw new Error(`--context expects a positive integer context id, got "${options.context}".`);
+    }
+  }
   if (options.withHistory && options.run === undefined) {
     throw new Error('--with-history only applies to a queued job: add --run <model>.');
   }
@@ -91,7 +99,7 @@ export async function buildAndUploadIssueParcel(
   issue: GitlabIssue,
   branch: string,
   gitlabToken: string,
-  options: { strict?: boolean; dryRun?: boolean; note?: string; run?: string; withHistory?: boolean; wait?: string } = {},
+  options: { strict?: boolean; dryRun?: boolean; note?: string; run?: string; withHistory?: boolean; wait?: string; context?: string } = {},
 ): Promise<PushedIssueParcel | null> {
   assertRunOptions(project, options);
   const dictionary = loadOptionalDictionary(project.dictionary);
@@ -213,8 +221,12 @@ export async function buildAndUploadIssueParcel(
 
   const job = options.run
     ? {
-        ...(await client.createJob(stored.id, options.run, options.withHistory ? { includeHistory: true } : {})),
+        ...(await client.createJob(stored.id, options.run, {
+          ...(options.withHistory ? { includeHistory: true } : {}),
+          ...(options.context !== undefined ? { contextId: Number(options.context) } : {}),
+        })),
         model: options.run,
+        ...(options.context !== undefined ? { contextId: Number(options.context) } : {}),
         ...(options.withHistory ? { withHistory: true } : {}),
       }
     : undefined;
@@ -240,6 +252,7 @@ export async function pushIssueCommand(
     run?: string;
     withHistory?: boolean;
     wait?: string;
+    context?: string;
   } = {},
 ): Promise<void> {
   const config = loadConfig();
@@ -270,7 +283,7 @@ export async function pushIssueCommand(
   );
   if (result.job) {
     log.info(
-      `Queued worker job #${result.job.id} (${result.job.model}${result.job.withHistory ? ', with history' : ''}) — pull the result with: ` +
+      `Queued worker job #${result.job.id} (${result.job.model}${result.job.withHistory ? ', with history' : ''}${result.job.contextId !== undefined ? `, context #${result.job.contextId}` : ''}) — pull the result with: ` +
         `sync-cli pull-issue ${name} ${projectId} ${iid}`,
     );
 

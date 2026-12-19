@@ -401,3 +401,12 @@ describe('ContextPage duplicate', () => {
     expect(sent).toEqual([]);
   });
 });
+
+describe('ContextPage — id for sync-cli', () => {
+  it('shows each context’s id with the push-issue hint', async () => {
+    renderPage();
+
+    expect(await screen.findByText(/#1 · sync-cli push-issue … --run sonnet --context 1/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Скопировать id: Project notes' })).toBeTruthy();
+  });
+});
