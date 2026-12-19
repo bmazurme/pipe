@@ -29,7 +29,7 @@ const CHAT_ID_RE = /^(-?\d{1,20}|@[A-Za-z][A-Za-z0-9_]{3,31})$/;
 
 // Vector: the owner's profile of skills, the directions for the next 1, 2 and 3 years, and short reading sprints (VECTOR-PLAN.md). Stage 0 is the
 // ground the rest stands on: the settings, the list of skills, the Telegram commands, and (in loop/) the way a free-text answer of the owner reaches
-// a module. No HTTP endpoints yet, so nothing in openapi.json. Pool: the models are an ordered list, not one name.
+// a module. The page's HTTP endpoints are in vector.controller.ts. Pool: the models are an ordered list, not one name.
 @Injectable()
 export class VectorService implements OnModuleInit {
   constructor(
@@ -93,6 +93,7 @@ export class VectorService implements OnModuleInit {
         sprintItems: 4,
         interests: [],
         interestsAskedAt: null,
+        lastBacktestQuarter: null,
         timezone: DEFAULT_TIMEZONE,
       }),
     );
@@ -126,7 +127,7 @@ export class VectorService implements OnModuleInit {
         ? `Чат для подборок: ${settings.chatTitle ?? settings.chatId}.`
         : 'Чат для подборок: этот (отдельный не привязан).',
       ...extra,
-      'Профиль: /vector_profile · /vector_github · /vector_sync · /vector_llm · вопросы: /vector_ask · направления: /vector_directions · /vector_forecast · спринт: /vector_sprint · /vector_sprint_plan.',
+      'Профиль: /vector_profile · /vector_github · /vector_sync · /vector_llm · вопросы: /vector_ask · направления: /vector_directions · /vector_forecast · спринт: /vector_sprint · /vector_sprint_plan · сверка прогнозов: /vector_backtest.',
       'Остальное: /vector_chat · /vector_models · /vector_on · /vector_off',
     ].join('\n');
   }

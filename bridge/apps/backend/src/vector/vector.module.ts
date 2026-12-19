@@ -27,11 +27,17 @@ import { VectorRepoService } from './vector-repo.service';
 import { VectorSprintService } from './vector-sprint.service';
 import { VectorProfileLlmService } from './vector-profile-llm.service';
 import { VectorProfileService } from './vector-profile.service';
+import { VectorBacktestService } from './vector-backtest.service';
+import { VectorController } from './vector.controller';
+import { VectorDataService } from './vector-data.service';
+import { VectorOverviewService } from './vector-overview.service';
+import { VectorUploadService } from './vector-upload.service';
 import { VectorService } from './vector.service';
 
 // The owner's skills profile, directions and sprints (VECTOR-PLAN.md). Stage 0: settings, the skills list, /vector… commands. Stage 1: the profile from
-// GitHub. Stage 2: the interview in Telegram. Stage 3: directions for 1/2/3 years. Stage 4: weekly sprints. Stage 5: practice repositories (made on the owner's confirmation, then connected to Lab). No HTTP endpoints yet.
+// GitHub. Stage 2: the interview in Telegram. Stage 3: directions for 1/2/3 years. Stage 4: weekly sprints. Stage 5: practice repositories. Stage 6: uploads (CV, LinkedIn), the page's API (owner-only, step-up on export and forget), the quarterly backtest.
 @Module({
+  controllers: [VectorController],
   imports: [
     TypeOrmModule.forFeature([
       VectorSettings,
@@ -64,6 +70,10 @@ import { VectorService } from './vector.service';
     VectorForecastService,
     VectorSprintService,
     VectorRepoService,
+    VectorUploadService,
+    VectorBacktestService,
+    VectorOverviewService,
+    VectorDataService,
   ],
   exports: [VectorService],
 })
