@@ -284,7 +284,7 @@ export async function pushIssueCommand(
   if (result.job) {
     log.info(
       `Queued worker job #${result.job.id} (${result.job.model}${result.job.withHistory ? ', with history' : ''}${result.job.contextId !== undefined ? `, context #${result.job.contextId}` : ''}) — pull the result with: ` +
-        `sync-cli pull-issue ${name} ${projectId} ${iid}`,
+        `sync-cli pull-issue ${name} ${projectId} ${iid}; stop it with: sync-cli cancel-job ${result.job.id}`,
     );
 
     if (options.wait !== undefined) {
