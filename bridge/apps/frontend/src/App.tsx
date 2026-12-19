@@ -79,6 +79,9 @@ const LabPage = lazy(() =>
 const PromoPage = lazy(() =>
   import('./pages/PromoPage').then((m) => ({ default: m.PromoPage })),
 );
+const VectorPage = lazy(() =>
+  import('./pages/VectorPage').then((m) => ({ default: m.VectorPage })),
+);
 const RagPage = lazy(() =>
   import('./pages/RagPage').then((m) => ({ default: m.RagPage })),
 );
@@ -164,6 +167,14 @@ export function App() {
                   element={
                     <OwnerOnlyPage title="Промо">
                       <PromoPage />
+                    </OwnerOnlyPage>
+                  }
+                />
+                <Route
+                  path="/vector"
+                  element={
+                    <OwnerOnlyPage title="Vector">
+                      <VectorPage />
                     </OwnerOnlyPage>
                   }
                 />
