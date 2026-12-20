@@ -294,6 +294,14 @@ export async function pushIssueCommand(
       log.info(`Following job #${result.job.id} every ${intervalSec}s; the result is pulled when it succeeds. Ctrl+C to stop.`);
       await followJob(result.job.id, intervalSec, {
         getJob: (id, logsFrom) => client.getJob(id, logsFrom),
+        findRetry: async (failed) => {
+          if (failed.sourceFileId == null) return null;
+          const base = failed.updatedAt ? Date.parse(failed.updatedAt) : Date.now();
+          const since = new Date((Number.isNaN(base) ? Date.now() : base) - 60_000);
+          const jobs = await client.listJobsUpdatedAfter(since);
+          const newer = jobs.filter((j) => j.sourceFileId === failed.sourceFileId && j.id > failed.id);
+          return newer.length > 0 ? Math.max(...newer.map((j) => j.id)) : null;
+        },
         pullOnce: () => tryPullOnce(name, projectId, iid, {}),
         onPulled: () =>
           notify('Result ready', `Issue #${iid} (project ${projectId}) pulled into ${project.path}.`),

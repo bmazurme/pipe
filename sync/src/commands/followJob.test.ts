@@ -98,3 +98,75 @@ describe('followJob', () => {
     assert.ok(Date.now() - started >= 15);
   });
 });
+
+describe('followJob — bridge automatic retry', () => {
+  const withRetry = (script: Record<number, Array<JobState | Error>>, retries: Array<number | null>) => {
+    const polled: number[] = [];
+    const counts: Record<number, number> = {};
+    let r = 0;
+    const state = { pulled: 0, sleeps: 0, polled };
+    const deps = {
+      getJob: async (id: number) => {
+        polled.push(id);
+        const list = script[id];
+        const n = counts[id] ?? 0;
+        counts[id] = n + 1;
+        const next = list[Math.min(n, list.length - 1)];
+        if (next instanceof Error) throw next;
+        return next;
+      },
+      findRetry: async (): Promise<number | null> => retries[Math.min(r++, retries.length - 1)],
+      pullOnce: async () => {
+        state.pulled++;
+        return true;
+      },
+      onPulled: () => {},
+      sleep: async () => {
+        state.sleeps++;
+      },
+    };
+    return { state, deps };
+  };
+  const j = (id: number, status: string, errorMessage: string | null = null): JobState => ({ id, status, errorMessage });
+
+  it('follows a retry and pulls its result', async () => {
+    const { state, deps } = withRetry({ 1: [j(1, 'failed', 'lost')], 2: [j(2, 'running'), j(2, 'succeeded')] }, [2]);
+    await followJob(1, 1, deps);
+    assert.deepEqual(state.polled, [1, 2, 2]);
+    assert.equal(state.pulled, 1);
+  });
+
+  it('gives up with the error after one extra tick when no retry exists', async () => {
+    const { state, deps } = withRetry({ 1: [j(1, 'failed', 'boom')] }, [null]);
+    await assert.rejects(followJob(1, 1, deps), /#1 failed: boom/);
+    assert.equal(state.polled.length, 2);
+    assert.equal(state.pulled, 0);
+  });
+
+  it('finds a retry written one tick late', async () => {
+    const { state, deps } = withRetry({ 1: [j(1, 'failed')], 2: [j(2, 'succeeded')] }, [null, 2]);
+    await followJob(1, 1, deps);
+    assert.equal(state.pulled, 1);
+  });
+
+  it('cancelled throws at once without looking for a retry', async () => {
+    let looked = false;
+    const { deps } = withRetry({ 1: [j(1, 'cancelled')] }, [2]);
+    deps.findRetry = async () => {
+      looked = true;
+      return 2;
+    };
+    await assert.rejects(followJob(1, 1, deps), /cancelled/);
+    assert.equal(looked, false);
+  });
+
+  it('follows at most 3 retries', async () => {
+    const { state, deps } = withRetry(
+      { 1: [j(1, 'failed')], 2: [j(2, 'failed')], 3: [j(3, 'failed')], 4: [j(4, 'failed', 'last')] },
+      [2, 3, 4, 5],
+    );
+    await assert.rejects(followJob(1, 1, deps), /#4 failed: last/);
+    assert.equal(state.pulled, 0);
+    assert.ok(!state.polled.includes(5));
+  });
+});

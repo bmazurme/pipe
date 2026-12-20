@@ -187,7 +187,14 @@ export class BridgeClient {
   async getJob(
     id: number,
     logsFrom?: number,
-  ): Promise<{ id: number; status: string; errorMessage: string | null; logsLength?: number }> {
+  ): Promise<{
+    id: number;
+    status: string;
+    errorMessage: string | null;
+    logsLength?: number;
+    sourceFileId: number | null;
+    updatedAt: string | null;
+  }> {
     const query = logsFrom === undefined ? '' : `?logsFrom=${logsFrom}`;
     const response = await this.request(`${this.apiUrl}/api/v1/worker/jobs/${id}${query}`, {}, API_TIMEOUT_MS);
 
@@ -200,9 +207,35 @@ export class BridgeClient {
       status: string;
       errorMessage?: string | null;
       logsLength?: number;
+      sourceFileId?: number | null;
+      updatedAt?: string | null;
     };
 
-    return { id: job.id, status: job.status, errorMessage: job.errorMessage ?? null, logsLength: job.logsLength };
+    return {
+      id: job.id,
+      status: job.status,
+      errorMessage: job.errorMessage ?? null,
+      logsLength: job.logsLength,
+      sourceFileId: job.sourceFileId ?? null,
+      updatedAt: job.updatedAt ?? null,
+    };
+  }
+
+  // The account's jobs changed after `date` (`GET /worker/jobs?updatedAfter=`), used to find the retry bridge queued for a failed job.
+  async listJobsUpdatedAfter(date: Date): Promise<Array<{ id: number; status: string; sourceFileId: number | null }>> {
+    const response = await this.request(
+      `${this.apiUrl}/api/v1/worker/jobs?updatedAfter=${encodeURIComponent(date.toISOString())}`,
+      {},
+      API_TIMEOUT_MS,
+    );
+
+    if (!response.ok) {
+      throw new Error(`Listing worker jobs failed (${response.status}): ${await response.text()}`);
+    }
+
+    const jobs = (await response.json()) as Array<{ id: number; status: string; sourceFileId?: number | null }>;
+
+    return jobs.map((j) => ({ id: j.id, status: j.status, sourceFileId: j.sourceFileId ?? null }));
   }
 
   // Stops a worker job: a queued one is cancelled at once, a running one is asked to stop (`force` sent only when true).
