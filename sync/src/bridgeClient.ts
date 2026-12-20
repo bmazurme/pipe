@@ -155,10 +155,11 @@ export class BridgeClient {
   // Queues a worker job for an already-uploaded parcel; the result comes back to Storage under the same taskKey.
   // `includeHistory` makes bridge mix in the summarised outcomes of earlier worker runs of the same task (the parcel's taskKey);
   // it is sent only when true, so a plain call posts exactly the body it always did.
+  // `timeoutSec` (bridge: 300–14400) overrides the worker's own job time limit; absent = the worker's limit applies.
   async createJob(
     sourceFileId: number,
     model: string,
-    options: { includeHistory?: boolean; contextId?: number } = {},
+    options: { includeHistory?: boolean; contextId?: number; timeoutSec?: number } = {},
   ): Promise<{ id: number; status: string }> {
     const response = await this.request(
       `${this.apiUrl}/api/v1/worker/jobs`,
@@ -170,6 +171,7 @@ export class BridgeClient {
           model,
           ...(options.includeHistory ? { includeHistory: true } : {}),
           ...(options.contextId !== undefined ? { contextId: options.contextId } : {}),
+          ...(options.timeoutSec !== undefined ? { timeoutSec: options.timeoutSec } : {}),
         }),
       },
       API_TIMEOUT_MS,

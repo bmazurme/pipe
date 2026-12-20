@@ -103,6 +103,10 @@ program
   )
   .option('--context <id>', 'with --run: attach a saved Context (its id is shown on the Context page) to the queued job')
   .option(
+    '--timeout <minutes>',
+    'with --run: time limit for this job, 5–240 minutes (default: the worker\'s own job timeout)',
+  )
+  .option(
     '--wait <seconds>',
     'with --run: follow the queued job every <seconds>, pull the result when it succeeds, exit 1 if it fails or is cancelled',
   )
