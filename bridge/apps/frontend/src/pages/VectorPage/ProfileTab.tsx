@@ -1,13 +1,23 @@
 import { useState } from 'react';
-import { Alert, Button, Card, Label, Skeleton, Text } from '@gravity-ui/uikit';
+import { Alert, Button, Card, Label, SegmentedRadioGroup, Skeleton, Text, TextInput } from '@gravity-ui/uikit';
 
 import { formatDateTime } from '../../shared/lib/formatRelativeTime';
-import { describeApiError, type VectorDimension, type VectorOverview, type VectorSkillView, useGetVectorEvidenceQuery } from '../../store/api';
+import {
+  describeApiError,
+  type VectorDimension,
+  type VectorOverview,
+  type VectorSkillView,
+  useClearVectorSkillLevelMutation,
+  useGetVectorEvidenceQuery,
+  useSetVectorSkillLevelMutation,
+} from '../../store/api';
 import { RadarChart } from './RadarChart';
+import { useSettledRefetch } from './useSettledRefetch';
 import { levelText, methodLabel, percent, sourceLabel, sourceNeedsAttention, trendOf, trendText } from './vectorLabels';
 import styles from './VectorPage.module.css';
 
 const MAX_LEVEL = 5;
+const MAX_NOTE = 300;
 
 function LevelBar({ level }: { level: number | null }) {
   return (
@@ -45,8 +55,81 @@ function Evidence({ skillId }: { skillId: string }) {
   );
 }
 
+// The owner's word about a skill: it outranks the counters and the model until it is given back. A skill with no data can be set too.
+function LevelEditor({ skill, onClose }: { skill: VectorSkillView; onClose: () => void }) {
+  const manual = skill.method === 'manual';
+  const [setLevel, setting] = useSetVectorSkillLevelMutation();
+  const [clearLevel, clearing] = useClearVectorSkillLevelMutation();
+  const settle = useSettledRefetch();
+  const [level, setChosen] = useState<number | null>(skill.level === null ? null : Math.round(skill.level));
+  const [note, setNote] = useState(manual ? (skill.note ?? '') : '');
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async () => {
+    if (level === null) return;
+
+    setError(null);
+
+    try {
+      await setLevel({ skillId: skill.skillId, level, note: note.trim() || undefined }).unwrap();
+      onClose();
+    } catch (err) {
+      setError(describeApiError(err));
+    }
+  };
+
+  const giveBack = async () => {
+    setError(null);
+
+    try {
+      await clearLevel(skill.skillId).unwrap();
+      // The calculated level comes back with the rebuild that follows.
+      settle();
+      onClose();
+    } catch (err) {
+      setError(describeApiError(err));
+    }
+  };
+
+  return (
+    <div className={styles.levelEditor}>
+      <Text variant="body-1" color="secondary">
+        Ваш уровень сильнее счётчиков и модели, пока вы не вернёте расчётный. 0 — «этого у меня нет», 5 — мастерство.
+      </Text>
+      <SegmentedRadioGroup
+        size="m"
+        value={level === null ? '' : String(level)}
+        onUpdate={(value) => setChosen(Number(value))}
+        options={Array.from({ length: MAX_LEVEL + 1 }, (_, value) => ({ value: String(value), content: String(value), title: `Уровень ${value}` }))}
+      />
+      <TextInput
+        size="m"
+        value={note}
+        placeholder="Почему так (необязательно)"
+        controlProps={{ 'aria-label': 'Заметка к уровню', maxLength: MAX_NOTE }}
+        onUpdate={setNote}
+      />
+      {error && <Alert theme="danger" view="filled" message={error} />}
+      <div className={styles.actions}>
+        <Button view="action" size="m" loading={setting.isLoading} disabled={level === null || clearing.isLoading} onClick={() => void save()}>
+          Сохранить уровень
+        </Button>
+        {manual && (
+          <Button view="outlined" size="m" loading={clearing.isLoading} disabled={setting.isLoading} onClick={() => void giveBack()}>
+            Вернуть расчётный
+          </Button>
+        )}
+        <Button view="flat" size="m" onClick={onClose}>
+          Отмена
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function SkillRow({ skill }: { skill: VectorSkillView }) {
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const measured = skill.level !== null;
 
   return (
@@ -64,6 +147,16 @@ function SkillRow({ skill }: { skill: VectorSkillView }) {
             уверенность {percent(skill.confidence)} · {methodLabel(skill.method)}
           </Text>
         )}
+        {skill.method === 'manual' && (
+          <Label theme="info" size="s">
+            вручную
+          </Label>
+        )}
+        {!editing && (
+          <Button view="flat" size="s" aria-label={`Поправить уровень: ${skill.name}`} onClick={() => setEditing(true)}>
+            Поправить
+          </Button>
+        )}
         {skill.evidenceCount > 0 && (
           <Button view="flat" size="s" aria-expanded={open} onClick={() => setOpen(!open)}>
             {open ? 'Скрыть' : `Доказательства: ${skill.evidenceCount}`}
@@ -80,6 +173,7 @@ function SkillRow({ skill }: { skill: VectorSkillView }) {
           {skill.note}
         </Text>
       )}
+      {editing && <LevelEditor skill={skill} onClose={() => setEditing(false)} />}
       {open && <Evidence skillId={skill.skillId} />}
     </div>
   );

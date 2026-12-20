@@ -43,6 +43,11 @@ function build(
     evidence: [] as Array<Record<string, unknown>>,
     skills: new Map<string, Record<string, unknown>>(),
     snapshots: [] as Array<Record<string, unknown>>,
+    overrides: [] as Array<{
+      skillId: string;
+      level: number;
+      note: string | null;
+    }>,
   };
   const manager = {
     transaction: async (fn: (m: unknown) => Promise<void>) => fn(manager),
@@ -143,6 +148,7 @@ function build(
       }),
     } as never,
     { ownerId: jest.fn(async () => 1) } as never,
+    { find: jest.fn(async () => db.overrides) } as never,
   );
 
   service.onModuleInit();
@@ -336,6 +342,50 @@ describe('VectorProfileService.rebuild', () => {
 
     expect(llm.refine).not.toHaveBeenCalled();
     expect(built.status).toContain('модель выключена');
+  });
+
+  it('the owner’s level outranks the counters and the model, also for a skill with no evidence, and a change rebuilds', async () => {
+    const { service, db, llm } = build();
+
+    collect.mockResolvedValue([repoFact('me/a')]);
+    await service.sync();
+    await service.rebuild();
+
+    db.overrides.push(
+      { skillId: 'technical.backend', level: 2, note: 'только pet-проекты' },
+      { skillId: 'technical.security', level: 3, note: null },
+    );
+
+    // The evidence did not move, the correction did: the profile is rebuilt without being forced.
+    const built = await service.rebuild();
+
+    expect(built.changed).toBe(true);
+    expect(db.skills.get('technical.backend')).toMatchObject({
+      level: 2,
+      method: 'manual',
+      note: 'только pet-проекты',
+      confidence: 0.8,
+    });
+    expect(db.skills.get('technical.security')).toMatchObject({
+      level: 3,
+      method: 'manual',
+      evidenceCount: 0,
+    });
+    expect(db.snapshots[db.snapshots.length - 1]).toMatchObject({
+      skills: expect.arrayContaining([
+        expect.objectContaining({ id: 'technical.security', level: 3 }),
+      ]),
+    });
+    expect(llm.refine).toHaveBeenCalled();
+
+    // Cleared: back to what is calculated, and the skill with no evidence is gone.
+    db.overrides.length = 0;
+    await service.rebuild();
+
+    expect(db.skills.get('technical.backend')).toMatchObject({
+      method: 'counters',
+    });
+    expect(db.skills.has('technical.security')).toBe(false);
   });
 
   it('keeps no skills when there is no evidence', async () => {

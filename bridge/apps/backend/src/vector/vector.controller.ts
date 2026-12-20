@@ -10,7 +10,9 @@ import {
   HttpStatus,
   NotFoundException,
   Param,
+  Patch,
   Post,
+  Put,
   UploadedFile,
   UseFilters,
   UseGuards,
@@ -28,12 +30,15 @@ import {
   EvidenceViewDto,
   ForgetDto,
   ForgetResultDto,
+  SkillLevelDto,
+  UpdateVectorSettingsDto,
   UploadResultDto,
   VectorOverviewDto,
 } from './dto/vector-overview.dto';
 import { UploadError } from './upload-parse';
 import { VectorBacktestService } from './vector-backtest.service';
 import { VectorDataService } from './vector-data.service';
+import { VectorManualService } from './vector-manual.service';
 import { VectorOverviewService } from './vector-overview.service';
 import { UPLOAD_KINDS, VectorUploadService } from './vector-upload.service';
 import {
@@ -52,6 +57,7 @@ export class VectorController {
     private readonly uploads: VectorUploadService,
     private readonly backtest: VectorBacktestService,
     private readonly data: VectorDataService,
+    private readonly manual: VectorManualService,
   ) {}
 
   @Get('overview')
@@ -71,6 +77,31 @@ export class VectorController {
     if (!rows) throw new NotFoundException('Unknown skill');
 
     return rows;
+  }
+
+  // The owner's own level for a skill: it outranks the counters and the model until it is cleared.
+  @Put('skills/:skillId/level')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async setLevel(
+    @Param('skillId') skillId: string,
+    @Body() dto: SkillLevelDto,
+  ): Promise<void> {
+    await this.manual.setLevel(skillId, dto);
+  }
+
+  @Delete('skills/:skillId/level')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async clearLevel(@Param('skillId') skillId: string): Promise<void> {
+    if (!(await this.manual.clearLevel(skillId))) {
+      throw new NotFoundException('No manual level for that skill');
+    }
+  }
+
+  // The module's settings (the same ones the /vector_… commands change). Whether new repositories are private is deliberately not here.
+  @Patch('settings')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async updateSettings(@Body() dto: UpdateVectorSettingsDto): Promise<void> {
+    await this.manual.updateSettings(dto);
   }
 
   @Get('backtest')

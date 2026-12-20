@@ -14,6 +14,7 @@ export type VectorUploadResult = Schemas['UploadResultDto'];
 export type VectorBacktest = Schemas['BacktestReportDto'];
 export type VectorHorizonCheck = Schemas['HorizonCheckDto'];
 export type VectorForgetResult = Schemas['ForgetResultDto'];
+export type VectorSettingsPatch = Schemas['UpdateVectorSettingsDto'];
 
 export type VectorUploadKind = 'cv' | 'linkedin';
 
@@ -51,6 +52,19 @@ const vectorApiEndpoints = vectorApi.injectEndpoints({
       query: (kind) => ({ url: `vector/uploads/${kind}`, method: 'DELETE' }),
       invalidatesTags: ['VectorOverview', 'VectorEvidence'],
     }),
+    // The owner's own level of a skill: it outranks the counters and the model until it is given back.
+    setVectorSkillLevel: builder.mutation<void, { skillId: string; level: number; note?: string }>({
+      query: ({ skillId, ...body }) => ({ url: `vector/skills/${encodeURIComponent(skillId)}/level`, method: 'PUT', body }),
+      invalidatesTags: ['VectorOverview'],
+    }),
+    clearVectorSkillLevel: builder.mutation<void, string>({
+      query: (skillId) => ({ url: `vector/skills/${encodeURIComponent(skillId)}/level`, method: 'DELETE' }),
+      invalidatesTags: ['VectorOverview'],
+    }),
+    updateVectorSettings: builder.mutation<void, VectorSettingsPatch>({
+      query: (body) => ({ url: 'vector/settings', method: 'PATCH', body }),
+      invalidatesTags: ['VectorOverview'],
+    }),
     // Lazy only (useLazy…): never fired by loading the page, every click fetches afresh and nothing is kept.
     exportVector: builder.query<string, void>({
       query: () => ({ url: 'vector/export', responseHandler: 'text' }),
@@ -69,6 +83,9 @@ export const {
   useGetVectorBacktestQuery,
   useUploadVectorFileMutation,
   useDeleteVectorUploadMutation,
+  useSetVectorSkillLevelMutation,
+  useClearVectorSkillLevelMutation,
+  useUpdateVectorSettingsMutation,
   useLazyExportVectorQuery,
   useForgetVectorMutation,
 } = vectorApiEndpoints;

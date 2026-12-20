@@ -413,3 +413,188 @@ describe('VectorPage — data', () => {
     await waitFor(() => expect(sent).toContainEqual({ method: 'POST', path: 'vector/forget', body: { confirm: 'forget', disable: false } }));
   });
 });
+
+describe('VectorPage — the owner’s level of a skill', () => {
+  it('sets a level with a note, and will not save before one is chosen', async () => {
+    const user = userEvent.setup();
+
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Поправить уровень: Серверная разработка' }));
+
+    const save = screen.getByRole('button', { name: 'Сохранить уровень' });
+
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    // A skill nobody measured has nothing to give back.
+    expect(screen.queryByRole('button', { name: 'Вернуть расчётный' })).toBeNull();
+
+    await user.click(screen.getByRole('radio', { name: '2' }));
+    await user.type(screen.getByLabelText('Заметка к уровню'), '  только pet-проекты ');
+    await user.click(save);
+
+    await waitFor(() =>
+      expect(sent).toContainEqual({ method: 'PUT', path: 'vector/skills/technical.backend/level', body: { level: 2, note: 'только pet-проекты' } }),
+    );
+    // The editor closes once it is saved.
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Сохранить уровень' })).toBeNull());
+  });
+
+  it('can say «0»: not having a skill at all is an answer', async () => {
+    const user = userEvent.setup();
+
+    overview = withData();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Поправить уровень: Инфраструктура и эксплуатация' }));
+    await user.click(screen.getByRole('radio', { name: '0' }));
+    await user.click(screen.getByRole('button', { name: 'Сохранить уровень' }));
+
+    await waitFor(() => expect(sent).toContainEqual({ method: 'PUT', path: 'vector/skills/technical.infra/level', body: { level: 0 } }));
+  });
+
+  it('marks a level set by hand and gives it back to the calculation', async () => {
+    const user = userEvent.setup();
+
+    overview = withData();
+    (overview.dimensions as Array<{ skills: Array<Record<string, unknown>> }>)[0].skills[0] = skill({ level: 2, confidence: 0.8, method: 'manual', note: 'только pet-проекты' });
+    renderPage();
+
+    expect(await screen.findByText('вручную')).toBeTruthy();
+    expect(screen.getByText(/задан вами/)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Поправить уровень: Серверная разработка' }));
+
+    // The editor starts from what the owner wrote.
+    expect((screen.getByLabelText('Заметка к уровню') as HTMLInputElement).value).toBe('только pet-проекты');
+    expect((screen.getByRole('radio', { name: '2' }) as HTMLInputElement).checked).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Вернуть расчётный' }));
+
+    await waitFor(() => expect(sent).toContainEqual({ method: 'DELETE', path: 'vector/skills/technical.backend/level', body: null }));
+  });
+
+  it('shows the server’s refusal and keeps the editor open', async () => {
+    const user = userEvent.setup();
+    const original = vi.mocked(fetch).getMockImplementation()!;
+
+    vi.mocked(fetch).mockImplementation(async (request) => {
+      if ((request as Request).method === 'PUT') return json({ message: 'level must not be greater than 5' }, 400);
+
+      return original(request as never);
+    });
+
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Поправить уровень: Серверная разработка' }));
+    await user.click(screen.getByRole('radio', { name: '3' }));
+    await user.click(screen.getByRole('button', { name: 'Сохранить уровень' }));
+
+    expect(await screen.findByText(/level must not be greater than 5/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Сохранить уровень' })).toBeTruthy();
+  });
+});
+
+describe('VectorPage — settings', () => {
+  const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
+
+  it('shows what is stored, saves only what changed, and keeps private repositories out of reach', async () => {
+    const user = userEvent.setup();
+
+    renderPage('settings');
+
+    expect(await screen.findByText('Интервью')).toBeTruthy();
+    expect(field('Вопросов в день').value).toBe('2');
+    expect(field('Часовой пояс').value).toBe('Europe/Moscow');
+    expect((screen.getByRole('button', { name: 'Сохранить' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/публичн/i)).toBeNull();
+    expect(screen.getByText(/Новые репозитории всегда создаются приватными/)).toBeTruthy();
+
+    await user.clear(field('Вопросов в день'));
+    await user.type(field('Вопросов в день'), '3');
+    await user.click(screen.getByRole('radio', { name: 'Пт' }));
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => expect(sent).toContainEqual({ method: 'PATCH', path: 'vector/settings', body: { questionsPerDay: 3, sprintWeekday: 5 } }));
+    expect(await screen.findByText('Сохранено.')).toBeTruthy();
+  });
+
+  it('will not send values the server would refuse, and says which', async () => {
+    const user = userEvent.setup();
+
+    renderPage('settings');
+
+    await screen.findByText('Интервью');
+    await user.clear(field('Вопросы с часа'));
+    await user.type(field('Вопросы с часа'), '21');
+
+    expect(screen.getByText(/«с» должно быть раньше «до»/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Сохранить' }) as HTMLButtonElement).disabled).toBe(true);
+
+    await user.clear(field('Вопросов в день'));
+    await user.type(field('Вопросов в день'), '9');
+    expect(screen.getByText(/Вопросов в день: целое число от 0 до 5/)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Сбросить изменения' }));
+    expect(field('Вопросы с часа').value).toBe('10');
+    expect(sent).toEqual([]);
+  });
+
+  it('edits the pool of models: order, removing, adding — and warns about a pool of one', async () => {
+    const user = userEvent.setup();
+
+    renderPage('settings');
+
+    await screen.findByText('Интервью');
+    expect((screen.getByRole('button', { name: 'haiku: выше' }) as HTMLButtonElement).disabled).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'haiku: ниже' }));
+    await user.click(screen.getByRole('button', { name: '+ gpt' }));
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => expect(sent).toContainEqual({ method: 'PATCH', path: 'vector/settings', body: { models: ['deepseek', 'haiku', 'gpt'] } }));
+
+    sent.length = 0;
+    await user.click(await screen.findByRole('button', { name: 'haiku: убрать' }));
+    await user.click(screen.getByRole('button', { name: 'gpt: убрать' }));
+
+    expect(screen.getByText(/В списке одна модель/)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'deepseek: убрать' }));
+    expect(screen.getByText(/Список пуст/)).toBeTruthy();
+  });
+
+  it('asks before the models may read the answers of the interview', async () => {
+    const user = userEvent.setup();
+
+    renderPage('settings');
+
+    await screen.findByText('Интервью');
+    await user.click(screen.getByRole('checkbox', { name: /Показывать модели ответы интервью/ }));
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    const dialog = await screen.findByRole('dialog');
+
+    expect(within(dialog).getByText(/называют клиентов, сделки и деньги/)).toBeTruthy();
+    expect(sent).toEqual([]);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Отмена' }));
+    expect(sent).toEqual([]);
+
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Разрешить' }));
+
+    await waitFor(() => expect(sent).toContainEqual({ method: 'PATCH', path: 'vector/settings', body: { answersToModel: true } }));
+  });
+
+  it('turning something off needs no question', async () => {
+    const user = userEvent.setup();
+
+    renderPage('settings');
+
+    await screen.findByText('Интервью');
+    await user.click(screen.getByRole('checkbox', { name: /Присылать спринт каждую неделю/ }));
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => expect(sent).toContainEqual({ method: 'PATCH', path: 'vector/settings', body: { sprintEnabled: false } }));
+  });
+});

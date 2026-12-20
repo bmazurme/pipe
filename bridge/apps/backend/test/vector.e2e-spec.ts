@@ -13,6 +13,7 @@ import { totpAt } from '../src/auth/step-up/totp';
 import { UsersService } from '../src/users/users.service';
 import { VectorForecast } from '../src/vector/entities/vector-forecast.entity';
 import { VectorDataService } from '../src/vector/vector-data.service';
+import { VectorProfileService } from '../src/vector/vector-profile.service';
 import { VectorService } from '../src/vector/vector.service';
 
 // The Vector page's API against the real guards and database: owner-only, the CV upload and what it becomes, the second factor on export and «forget
@@ -103,6 +104,9 @@ describe('Vector API (e2e)', () => {
       ['get', '/api/v1/vector/overview'],
       ['get', '/api/v1/vector/backtest'],
       ['get', '/api/v1/vector/skills/technical.backend/evidence'],
+      ['put', '/api/v1/vector/skills/technical.backend/level'],
+      ['delete', '/api/v1/vector/skills/technical.backend/level'],
+      ['patch', '/api/v1/vector/settings'],
       ['post', '/api/v1/vector/uploads'],
       ['delete', '/api/v1/vector/uploads/cv'],
       ['get', '/api/v1/vector/export'],
@@ -260,6 +264,147 @@ describe('Vector API (e2e)', () => {
     }
   });
 
+  const skillOf = async (skillId: string) => {
+    const read = await as(http().get('/api/v1/vector/overview')).expect(200);
+
+    return read.body.dimensions
+      .flatMap((d: { skills: Array<{ skillId: string }> }) => d.skills)
+      .find((skill: { skillId: string }) => skill.skillId === skillId);
+  };
+
+  it('the owner’s level shows at once, survives a rebuild, and giving it back restores the calculated one', async () => {
+    const before = await skillOf('technical.infra');
+
+    expect(before.method).toBe('counters');
+
+    await as(
+      http()
+        .put('/api/v1/vector/skills/technical.infra/level')
+        .send({ level: 1, note: 'только читал про это' }),
+    ).expect(204);
+
+    const set = await skillOf('technical.infra');
+
+    expect(set).toMatchObject({
+      level: 1,
+      method: 'manual',
+      note: 'только читал про это',
+      evidenceCount: before.evidenceCount,
+    });
+
+    // A skill with no evidence at all takes a level too.
+    await as(
+      http()
+        .put('/api/v1/vector/skills/technical.security/level')
+        .send({ level: 0 }),
+    ).expect(204);
+    expect(await skillOf('technical.security')).toMatchObject({
+      level: 0,
+      method: 'manual',
+      evidenceCount: 0,
+    });
+
+    // The rebuild that followed keeps both.
+    await app.get(VectorProfileService).rebuild(true);
+    expect(await skillOf('technical.infra')).toMatchObject({
+      level: 1,
+      method: 'manual',
+    });
+
+    await as(
+      http().delete('/api/v1/vector/skills/technical.security/level'),
+    ).expect(204);
+    await as(
+      http().delete('/api/v1/vector/skills/technical.security/level'),
+    ).expect(404);
+    await as(
+      http().delete('/api/v1/vector/skills/technical.infra/level'),
+    ).expect(204);
+
+    await waitFor(async () => {
+      const again = await skillOf('technical.infra');
+
+      return again.method === 'counters';
+    });
+    expect(await skillOf('technical.security')).toMatchObject({
+      level: null,
+    });
+  });
+
+  it('refuses a level outside 0..5, a note that is too long and a skill that does not exist', async () => {
+    const put = (skill: string, body: object) =>
+      as(http().put(`/api/v1/vector/skills/${skill}/level`).send(body));
+
+    await put('technical.infra', { level: 6 }).expect(400);
+    await put('technical.infra', { level: -1 }).expect(400);
+    await put('technical.infra', { level: 2.5 }).expect(400);
+    await put('technical.infra', { level: 2, note: 'x'.repeat(301) }).expect(
+      400,
+    );
+    await put('technical.nope', { level: 2 }).expect(404);
+    await as(
+      http().delete('/api/v1/vector/skills/technical.nope/level'),
+    ).expect(404);
+  });
+
+  it('changes the settings the page owns, validates them, and leaves the private-repositories switch alone', async () => {
+    const patch = (body: object) =>
+      as(http().patch('/api/v1/vector/settings').send(body));
+
+    await patch({
+      questionsPerDay: 3,
+      questionFromHour: 9,
+      questionToHour: 21,
+      sprintWeekday: 5,
+      sprintHour: 18,
+      sprintItems: 5,
+      models: ['gpt', 'haiku'],
+      timezone: 'Europe/Berlin',
+      newReposPrivate: false,
+    }).expect(204);
+
+    const read = await as(http().get('/api/v1/vector/overview')).expect(200);
+
+    expect(read.body.settings).toMatchObject({
+      questionsPerDay: 3,
+      questionFromHour: 9,
+      questionToHour: 21,
+      sprintWeekday: 5,
+      sprintHour: 18,
+      sprintItems: 5,
+      models: ['gpt', 'haiku'],
+      timezone: 'Europe/Berlin',
+      newReposPrivate: true,
+    });
+
+    await patch({ questionsPerDay: 6 }).expect(400);
+    await patch({ sprintItems: 1 }).expect(400);
+    await patch({ sprintWeekday: 8 }).expect(400);
+    await patch({ sprintHour: 22 }).expect(400);
+    await patch({ models: ['gpt', 'gpt'] }).expect(400);
+    await patch({ models: ['llama'] }).expect(400);
+    await patch({ timezone: 'Mars/Olympus' }).expect(400);
+    await patch({ questionFromHour: 21 }).expect(400);
+
+    const unchanged = await as(http().get('/api/v1/vector/overview')).expect(
+      200,
+    );
+
+    expect(unchanged.body.settings.questionFromHour).toBe(9);
+
+    // Put it back for the tests that follow.
+    await patch({
+      questionsPerDay: 2,
+      questionFromHour: 10,
+      questionToHour: 20,
+      sprintWeekday: 1,
+      sprintHour: 9,
+      sprintItems: 4,
+      models: ['haiku', 'deepseek'],
+      timezone: 'Europe/Moscow',
+    }).expect(204);
+  });
+
   it('replaces a CV with the next one, and reads a LinkedIn archive next to it', async () => {
     await upload('cv2.txt', Buffer.from('Только SQL и PostgreSQL')).expect(201);
 
@@ -342,6 +487,12 @@ describe('Vector API (e2e)', () => {
   });
 
   it('exports everything in clear, with a grant', async () => {
+    await as(
+      http()
+        .put('/api/v1/vector/skills/technical.security/level')
+        .send({ level: 3, note: 'свой уровень' }),
+    ).expect(204);
+
     const res = await as(
       http().get('/api/v1/vector/export').set('X-Step-Up', owner.grant!),
     ).expect(200);
@@ -349,6 +500,13 @@ describe('Vector API (e2e)', () => {
     expect(res.headers['content-disposition']).toContain('vector-export.json');
     expect(res.headers['cache-control']).toBe('no-store');
     expect(res.body.skills.length).toBeGreaterThan(0);
+    expect(res.body.skillOverrides).toEqual([
+      expect.objectContaining({
+        skillId: 'technical.security',
+        level: 3,
+        note: 'свой уровень',
+      }),
+    ]);
     expect(JSON.stringify(res.body.evidence)).toContain('sql');
     expect(res.body.settings).toEqual(
       expect.objectContaining({ newReposPrivate: true }),
@@ -420,5 +578,6 @@ describe('Vector API (e2e)', () => {
 
     expect(exported.body.evidence).toEqual([]);
     expect(exported.body.skills).toEqual([]);
+    expect(exported.body.skillOverrides).toEqual([]);
   });
 });

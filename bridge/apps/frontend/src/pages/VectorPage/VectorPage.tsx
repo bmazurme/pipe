@@ -7,11 +7,12 @@ import { BacktestTab } from './BacktestTab';
 import { DataTab } from './DataTab';
 import { DirectionsTab } from './DirectionsTab';
 import { ProfileTab } from './ProfileTab';
+import { SettingsTab } from './SettingsTab';
 import { SprintTab } from './SprintTab';
 import { UploadsTab } from './UploadsTab';
 import styles from './VectorPage.module.css';
 
-const TABS = ['profile', 'directions', 'sprint', 'uploads', 'backtest', 'data'] as const;
+const TABS = ['profile', 'directions', 'sprint', 'uploads', 'backtest', 'settings', 'data'] as const;
 const POLL_MS = 60_000;
 
 // Vector: the owner's profile of skills, the directions for the next 1/2/3 years, the weekly sprint, and the data itself (uploads, export, forgetting).
@@ -33,6 +34,7 @@ export function VectorPage() {
           <Tab value="sprint">Спринт</Tab>
           <Tab value="uploads">Загрузки</Tab>
           <Tab value="backtest">Сверка</Tab>
+          <Tab value="settings">Настройки</Tab>
           <Tab value="data">Данные</Tab>
         </TabList>
 
@@ -48,6 +50,7 @@ export function VectorPage() {
             <TabPanel value="directions">{activeTab === 'directions' && <DirectionsTab overview={overview.data} />}</TabPanel>
             <TabPanel value="sprint">{activeTab === 'sprint' && <SprintTab overview={overview.data} />}</TabPanel>
             <TabPanel value="uploads">{activeTab === 'uploads' && <UploadsTab overview={overview.data} />}</TabPanel>
+            <TabPanel value="settings">{activeTab === 'settings' && <SettingsTab overview={overview.data} />}</TabPanel>
           </>
         )}
         <TabPanel value="backtest">{activeTab === 'backtest' && <BacktestTab />}</TabPanel>
