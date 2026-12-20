@@ -79,6 +79,10 @@ export class VectorSettings {
   @Column({ type: 'timestamp', nullable: true })
   interestsAskedAt: Date | null;
 
+  // The quarter (`2027-Q1`) whose backtest report was already sent.
+  @Column({ type: 'varchar', length: 8, nullable: true })
+  lastBacktestQuarter: string | null;
+
   @Column({ type: 'varchar', length: 64, default: 'Europe/Moscow' })
   timezone: string;
 

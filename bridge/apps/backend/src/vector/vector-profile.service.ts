@@ -535,8 +535,14 @@ export function digestsOf(
 
     const own = rows.filter((row) => row.skillId === counter.skillId);
     const interview = own.filter((row) => row.sourceKey === INTERVIEW_SOURCE);
+    // Evidence of an upload (a CV, a LinkedIn export) is a list of words the owner wrote about themselves, not «language 60%»: it only counts, and none of
+    // its text goes to a model.
     const whys = own
-      .filter((row) => row.sourceKey !== INTERVIEW_SOURCE)
+      .filter(
+        (row) =>
+          row.sourceKey !== INTERVIEW_SOURCE &&
+          !row.sourceKey?.startsWith('upload:'),
+      )
       .map((row) =>
         row.text.split(': ').slice(1).join(': ').split(';')[0].trim(),
       )
