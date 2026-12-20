@@ -197,3 +197,22 @@ describe('BridgeClient.getJob', () => {
     await assert.rejects(client.getJob(7), /Reading worker job #7 failed \(404\)/);
   });
 });
+
+describe('BridgeClient.createJob — timeoutSec', () => {
+  it('sends timeoutSec only when it is set', async () => {
+    const bodies: unknown[] = [];
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return Response.json({ id: 5, status: 'queued' }, { status: 201 });
+    }) as typeof fetch;
+    const client = new BridgeClient('https://bridge.example.com');
+
+    await client.createJob(9, 'opus', { timeoutSec: 7200 });
+    await client.createJob(9, 'opus', {});
+
+    assert.deepEqual(bodies, [
+      { sourceFileId: 9, model: 'opus', timeoutSec: 7200 },
+      { sourceFileId: 9, model: 'opus' },
+    ]);
+  });
+});

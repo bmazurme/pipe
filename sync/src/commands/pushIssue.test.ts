@@ -9,7 +9,7 @@ import { CREDENTIALS_PATH } from '../paths.js';
 import { saveApiKey } from '../credentials.js';
 import type { GitlabIssue } from '../gitlabClient.js';
 import type { ProjectConfig, SyncConfig } from '../types.js';
-import { buildAndUploadIssueParcel } from './pushIssue.js';
+import { assertRunOptions, buildAndUploadIssueParcel } from './pushIssue.js';
 
 // Backs up/restores the real CREDENTIALS_PATH (a fixed path, not injectable)
 // so a developer's actual saved credentials survive running this suite.
@@ -545,5 +545,82 @@ describe('buildAndUploadIssueParcel — --context', () => {
     }
     assert.equal(calls.length, 0);
     rmSync(projectPath, { recursive: true, force: true });
+  });
+});
+
+describe('buildAndUploadIssueParcel — --timeout', () => {
+  function setup(): { projectPath: string; bodies: unknown[] } {
+    const projectPath = mkdtempSync(path.join(tmpdir(), 'sync-cli-push-issue-test-timeout-'));
+    writeFileSync(path.join(projectPath, 'a.ts'), 'export const a = 1;');
+    const bodies: unknown[] = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/api/v1/worker/jobs')) {
+        bodies.push(JSON.parse(String(init?.body)));
+        return Response.json({ id: 42, status: 'queued' }, { status: 201 });
+      }
+      return Response.json({ id: 7, originalName: 'x.zip', mimeType: 'application/zip', size: 1, createdAt: '2026-01-01' });
+    }) as typeof fetch;
+    return { projectPath, bodies };
+  }
+
+  it('--timeout 120 posts timeoutSec 7200 and reports it on the job', async () => {
+    const { projectPath, bodies } = setup();
+    const result = await buildAndUploadIssueParcel(
+      makeProject(projectPath, { include: ['**/*.ts'] }),
+      config,
+      issue,
+      'b',
+      't',
+      { run: 'opus', timeout: '120' },
+    );
+    assert.deepEqual(bodies, [{ sourceFileId: 7, model: 'opus', timeoutSec: 7200 }]);
+    assert.deepEqual(result?.job, { id: 42, status: 'queued', model: 'opus', timeoutSec: 7200 });
+    rmSync(projectPath, { recursive: true, force: true });
+  });
+
+  it('without --timeout the job body has no timeoutSec key', async () => {
+    const { projectPath, bodies } = setup();
+    const result = await buildAndUploadIssueParcel(
+      makeProject(projectPath, { include: ['**/*.ts'] }),
+      config,
+      issue,
+      'b',
+      't',
+      { run: 'opus' },
+    );
+    assert.deepEqual(bodies, [{ sourceFileId: 7, model: 'opus' }]);
+    assert.ok(!('timeoutSec' in (bodies[0] as object)));
+    assert.ok(!('timeoutSec' in (result?.job ?? {})));
+    rmSync(projectPath, { recursive: true, force: true });
+  });
+
+  it('--timeout without --run is rejected before anything is uploaded', async () => {
+    const { projectPath, bodies } = setup();
+    const project = makeProject(projectPath, { include: ['**/*.ts'] });
+    await assert.rejects(
+      buildAndUploadIssueParcel(project, config, issue, 'b', 't', { timeout: '120' }),
+      /--timeout only applies to a queued job: add --run <model>\./,
+    );
+    assert.equal(bodies.length, 0);
+    rmSync(projectPath, { recursive: true, force: true });
+  });
+
+  it('rejects 4, 241, 1.5, abc and other non-integers or out-of-range values before uploading', async () => {
+    const { projectPath, bodies } = setup();
+    const project = makeProject(projectPath, { include: ['**/*.ts'] });
+    for (const bad of ['4', '241', '1.5', 'abc', '0', '-5', '', ' 30']) {
+      await assert.rejects(
+        buildAndUploadIssueParcel(project, config, issue, 'b', 't', { run: 'opus', timeout: bad }),
+        /--timeout expects a whole number of minutes from 5 to 240/,
+      );
+    }
+    assert.equal(bodies.length, 0);
+    rmSync(projectPath, { recursive: true, force: true });
+  });
+
+  it('accepts the range edges 5 and 240', () => {
+    const project = makeProject('/nonexistent', {});
+    assert.doesNotThrow(() => assertRunOptions(project, { run: 'opus', timeout: '5' }));
+    assert.doesNotThrow(() => assertRunOptions(project, { run: 'opus', timeout: '240' }));
   });
 });
