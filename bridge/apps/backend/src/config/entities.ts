@@ -65,6 +65,7 @@ import { VectorSprint } from '../vector/entities/vector-sprint.entity';
 import { VectorQuestion } from '../vector/entities/vector-question.entity';
 import { VectorSettings } from '../vector/entities/vector-settings.entity';
 import { VectorSignal } from '../vector/entities/vector-signal.entity';
+import { VectorSkillOverride } from '../vector/entities/vector-skill-override.entity';
 import { VectorSkill } from '../vector/entities/vector-skill.entity';
 import { VectorSnapshot } from '../vector/entities/vector-snapshot.entity';
 import { VectorSource } from '../vector/entities/vector-source.entity';
@@ -174,6 +175,7 @@ export const ENTITIES = [
   VectorSource,
   VectorEvidence,
   VectorSkill,
+  VectorSkillOverride,
   VectorSnapshot,
   VectorQuestion,
   VectorSignal,

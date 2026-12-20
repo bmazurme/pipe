@@ -2777,6 +2777,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vector/skills/{skillId}/level": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["VectorController_setLevel"];
+        post?: never;
+        delete: operations["VectorController_clearLevel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vector/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["VectorController_updateSettings"];
+        trace?: never;
+    };
     "/api/v1/vector/backtest": {
         parameters: {
             query?: never;
@@ -5519,6 +5551,24 @@ export interface components {
             weight: number;
             /** Format: date-time */
             observedAt: string;
+        };
+        SkillLevelDto: {
+            level: number;
+            note?: string;
+        };
+        UpdateVectorSettingsDto: {
+            enabled?: boolean;
+            models?: ("haiku" | "sonnet" | "opus" | "gpt" | "deepseek" | "qwen" | "codex")[];
+            llmEnabled?: boolean;
+            answersToModel?: boolean;
+            questionsPerDay?: number;
+            questionFromHour?: number;
+            questionToHour?: number;
+            sprintEnabled?: boolean;
+            sprintWeekday?: number;
+            sprintHour?: number;
+            sprintItems?: number;
+            timezone?: string;
         };
         GapCheckDto: {
             skillId: string;
@@ -10344,6 +10394,69 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["EvidenceViewDto"][];
                 };
+            };
+        };
+    };
+    VectorController_setLevel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skillId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillLevelDto"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VectorController_clearLevel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skillId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VectorController_updateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateVectorSettingsDto"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

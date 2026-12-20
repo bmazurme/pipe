@@ -36,6 +36,7 @@ import {
   summaryText,
   whyText,
 } from './sprint-text';
+import { MAX_SPRINT_ITEMS, MIN_SPRINT_ITEMS } from './vector-defaults';
 import { VectorForecastService } from './vector-forecast.service';
 import { VectorProfileService } from './vector-profile.service';
 import { VectorService } from './vector.service';
@@ -49,8 +50,8 @@ const SUMMARY_FROM_HOUR = 18;
 const SPRINT_UNTIL_HOUR = 22;
 const LAST_CATCH_UP_WEEKDAY = 5;
 const STATS_WEEKS = 4;
-const MIN_ITEMS = 2;
-const MAX_ITEMS = 6;
+const MIN_ITEMS = MIN_SPRINT_ITEMS;
+const MAX_ITEMS = MAX_SPRINT_ITEMS;
 
 export type SprintOutcome =
   | { status: 'sent'; sprintId: number }

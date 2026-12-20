@@ -26,6 +26,7 @@ export function methodLabel(method: string | null): string {
   if (!method) return '';
   if (method === 'counters') return 'по счётчикам';
   if (method === 'rules') return 'по шаблону';
+  if (method === 'manual') return 'задан вами';
   if (method.startsWith('model:')) return `модель ${method.slice(6)}`;
 
   return method;
@@ -89,3 +90,6 @@ export function uploadKindOf(source: VectorSource): 'cv' | 'linkedin' | null {
 
   return null;
 }
+
+export const WEEKDAYS_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+export const WEEKDAYS = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];

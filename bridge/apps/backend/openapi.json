@@ -5711,6 +5711,84 @@
         ]
       }
     },
+    "/api/v1/vector/skills/{skillId}/level": {
+      "put": {
+        "operationId": "VectorController_setLevel",
+        "parameters": [
+          {
+            "name": "skillId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillLevelDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Vector"
+        ]
+      },
+      "delete": {
+        "operationId": "VectorController_clearLevel",
+        "parameters": [
+          {
+            "name": "skillId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Vector"
+        ]
+      }
+    },
+    "/api/v1/vector/settings": {
+      "patch": {
+        "operationId": "VectorController_updateSettings",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateVectorSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Vector"
+        ]
+      }
+    },
     "/api/v1/vector/backtest": {
       "get": {
         "operationId": "VectorController_report",
@@ -14284,6 +14362,90 @@
           "weight",
           "observedAt"
         ]
+      },
+      "SkillLevelDto": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "level"
+        ]
+      },
+      "UpdateVectorSettingsDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "models": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "haiku",
+                "sonnet",
+                "opus",
+                "gpt",
+                "deepseek",
+                "qwen",
+                "codex"
+              ]
+            }
+          },
+          "llmEnabled": {
+            "type": "boolean"
+          },
+          "answersToModel": {
+            "type": "boolean"
+          },
+          "questionsPerDay": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "questionFromHour": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 23
+          },
+          "questionToHour": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 24
+          },
+          "sprintEnabled": {
+            "type": "boolean"
+          },
+          "sprintWeekday": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 7
+          },
+          "sprintHour": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 21
+          },
+          "sprintItems": {
+            "type": "number",
+            "minimum": 2,
+            "maximum": 6
+          },
+          "timezone": {
+            "type": "string",
+            "maxLength": 64
+          }
+        }
       },
       "GapCheckDto": {
         "type": "object",

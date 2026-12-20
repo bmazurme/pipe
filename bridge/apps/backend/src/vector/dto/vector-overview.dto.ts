@@ -1,5 +1,24 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsIn, IsOptional } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayUnique,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+
+import {
+  MAX_QUESTIONS_PER_DAY,
+  MAX_SPRINT_ITEMS,
+  MIN_SPRINT_ITEMS,
+  MODEL_CHOICES,
+} from '../vector-defaults';
 
 // What the Vector page reads. Plain classes, so openapi.json describes them; the numbers are the module's own (levels 0..5, shares 0..1).
 
@@ -12,8 +31,9 @@ export class SkillViewDto {
   confidence: number | null;
   evidenceCount: number;
   lastEvidenceAt: Date | null;
-  /** `counters` or `model:<name>`. */
+  /** `counters`, `model:<name>` or `manual` (the owner set the level by hand). */
   method: string | null;
+  /** The model's one-line reason, or the owner's own note for a manual level. */
   note: string | null;
 }
 
@@ -229,4 +249,106 @@ export class ForgetResultDto {
   removed: ForgetCountDto[];
   disabled: boolean;
   notes: string[];
+}
+
+export class SkillLevelDto {
+  /** 0 = «I do not have it at all» … 5 = mastery. */
+  @ApiProperty({ minimum: 0, maximum: 5 })
+  @IsInt()
+  @Min(0)
+  @Max(5)
+  level: number;
+
+  /** Why the owner thinks so; shown next to the level. */
+  @ApiPropertyOptional({ maxLength: 300 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  note?: string;
+}
+
+// Every field is optional: the page sends what changed. The cross-field rules (from < to, the ones that depend on the current values) are checked by the service.
+export class UpdateVectorSettingsDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+
+  /** The models that build the profile, in order (a pool: the next one is tried when one does not answer). */
+  @ApiPropertyOptional({ enum: MODEL_CHOICES, isArray: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @ArrayMaxSize(MODEL_CHOICES.length)
+  @IsIn(MODEL_CHOICES, { each: true })
+  models?: string[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  llmEnabled?: boolean;
+
+  /** Whether a model may READ the answers of the interview. */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  answersToModel?: boolean;
+
+  @ApiPropertyOptional({ minimum: 0, maximum: MAX_QUESTIONS_PER_DAY })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_QUESTIONS_PER_DAY)
+  questionsPerDay?: number;
+
+  @ApiPropertyOptional({ minimum: 0, maximum: 23 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(23)
+  questionFromHour?: number;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 24 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(24)
+  questionToHour?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  sprintEnabled?: boolean;
+
+  /** 1 = Monday … 7 = Sunday. */
+  @ApiPropertyOptional({ minimum: 1, maximum: 7 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(7)
+  sprintWeekday?: number;
+
+  @ApiPropertyOptional({ minimum: 0, maximum: 21 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(21)
+  sprintHour?: number;
+
+  @ApiPropertyOptional({
+    minimum: MIN_SPRINT_ITEMS,
+    maximum: MAX_SPRINT_ITEMS,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(MIN_SPRINT_ITEMS)
+  @Max(MAX_SPRINT_ITEMS)
+  sprintItems?: number;
+
+  /** An IANA zone, e.g. `Europe/Moscow`. */
+  @ApiPropertyOptional({ maxLength: 64 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  timezone?: string;
 }

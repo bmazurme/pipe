@@ -7,6 +7,7 @@ import { VectorEvidence } from './entities/vector-evidence.entity';
 import { VectorForecast } from './entities/vector-forecast.entity';
 import { VectorQuestion } from './entities/vector-question.entity';
 import { VectorRepoProposal } from './entities/vector-repo-proposal.entity';
+import { VectorSkillOverride } from './entities/vector-skill-override.entity';
 import { VectorSkill } from './entities/vector-skill.entity';
 import { VectorSnapshot } from './entities/vector-snapshot.entity';
 import { VectorSource } from './entities/vector-source.entity';
@@ -40,6 +41,7 @@ type Table = {
 const FORGOTTEN: Table[] = [
   { what: 'доказательства', entity: VectorEvidence },
   { what: 'навыки профиля', entity: VectorSkill },
+  { what: 'уровни, заданные вручную', entity: VectorSkillOverride },
   { what: 'версии профиля', entity: VectorSnapshot },
   { what: 'вопросы и ответы интервью', entity: VectorQuestion },
   { what: 'прогнозы', entity: VectorForecast },
@@ -59,6 +61,8 @@ export class VectorDataService {
     private readonly evidence: Repository<VectorEvidence>,
     @InjectRepository(VectorSkill)
     private readonly skills: Repository<VectorSkill>,
+    @InjectRepository(VectorSkillOverride)
+    private readonly overrides: Repository<VectorSkillOverride>,
     @InjectRepository(VectorSnapshot)
     private readonly snapshots: Repository<VectorSnapshot>,
     @InjectRepository(VectorQuestion)
@@ -88,6 +92,7 @@ export class VectorDataService {
       sources: await this.sources.find({ order: { key: 'ASC' } }),
       skills: await this.skills.find({ order: { skillId: 'ASC' } }),
       evidence: await this.evidence.find({ order: { id: 'ASC' } }),
+      skillOverrides: await this.overrides.find({ order: { skillId: 'ASC' } }),
       snapshots: await this.snapshots.find({ order: { id: 'ASC' } }),
       questions: await this.questions.find({ order: { id: 'ASC' } }),
       forecasts: (await this.forecasts.find({ order: { id: 'ASC' } })).map(
