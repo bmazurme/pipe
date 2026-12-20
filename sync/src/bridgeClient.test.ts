@@ -179,7 +179,7 @@ describe('BridgeClient.getJob', () => {
     const job = await new BridgeClient('https://bridge.example.com').getJob(42, 300);
 
     assert.equal(requestedUrl, 'https://bridge.example.com/api/v1/worker/jobs/42?logsFrom=300');
-    assert.deepEqual(job, { id: 42, status: 'failed', errorMessage: 'worker lost', logsLength: 900 });
+    assert.deepEqual(job, { id: 42, status: 'failed', errorMessage: 'worker lost', logsLength: 900, sourceFileId: null, updatedAt: null });
   });
 
   it('sends no query without logsFrom, treats a missing errorMessage as null, and throws on a bad status', async () => {
@@ -190,7 +190,7 @@ describe('BridgeClient.getJob', () => {
     }) as typeof fetch;
     const client = new BridgeClient('https://bridge.example.com');
 
-    assert.deepEqual(await client.getJob(7), { id: 7, status: 'queued', errorMessage: null, logsLength: undefined });
+    assert.deepEqual(await client.getJob(7), { id: 7, status: 'queued', errorMessage: null, logsLength: undefined, sourceFileId: null, updatedAt: null });
     assert.equal(requestedUrl, 'https://bridge.example.com/api/v1/worker/jobs/7');
 
     globalThis.fetch = (async () => new Response('nope', { status: 404 })) as typeof fetch;
