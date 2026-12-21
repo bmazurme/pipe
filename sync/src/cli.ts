@@ -14,6 +14,7 @@ import { pullIssueCommand } from './commands/pullIssue.js';
 import { gitlabWorkerCommand } from './commands/gitlabWorker.js';
 import { inboxCommand } from './commands/inbox.js';
 import { recallCommand } from './commands/recall.js';
+import { cancelJobCommand } from './commands/cancelJob.js';
 import { doctorCommand } from './commands/doctor.js';
 import { log, setVerbose } from './log.js';
 import { setupProxy } from '@pipe/protocol/proxy';
@@ -100,6 +101,11 @@ program
     '--with-history',
     "with --run: mix in the outcomes of earlier worker runs of this issue, so the new run does not repeat their dead end",
   )
+  .option('--context <id>', 'with --run: attach a saved Context (its id is shown on the Context page) to the queued job')
+  .option(
+    '--timeout <minutes>',
+    'with --run: time limit for this job, 5–240 minutes (default: the worker\'s own job timeout)',
+  )
   .option(
     '--wait <seconds>',
     'with --run: follow the queued job every <seconds>, pull the result when it succeeds, exit 1 if it fails or is cancelled',
@@ -150,6 +156,13 @@ program
   .description('Delete an issue parcel still waiting in bridge (not yet taken by an agent); never touches result parcels')
   .option('-y, --yes', 'do not ask for confirmation')
   .action((projectId, iid, options) => recallCommand(projectId, iid, options));
+
+program
+  .command('cancel-job <jobId>')
+  .description('Stop a worker job queued with push-issue --run: a queued job is cancelled, a running one is asked to stop')
+  .option('--force', 'ask bridge to force-stop a running job')
+  .option('-y, --yes', 'do not ask for confirmation')
+  .action((jobId, options) => cancelJobCommand(jobId, options));
 
 program
   .command('generate-keys <name>')

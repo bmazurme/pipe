@@ -296,7 +296,7 @@ describe('VectorForecastService', () => {
 
     it('/vector_forecast reads fresh signals once and reuses them within a day', async () => {
       const { commands, service, vector } = build({
-        lastSignalsAt: new Date(now.getTime() - 3_600_000),
+        lastSignalsAt: new Date(Date.now() - 3_600_000),
       });
       const spy = jest.spyOn(service, 'collectSignals');
       const answer = await commands.dispatch('/vector_forecast', '');

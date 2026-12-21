@@ -42,18 +42,45 @@ export interface PushedIssueParcel {
   storedSize: number;
   encrypted: boolean;
   // Set when `run` was requested: the worker job queued for this parcel.
-  job?: { id: number; status: string; model: string; withHistory?: boolean };
+  job?: { id: number; status: string; model: string; withHistory?: boolean; contextId?: number; timeoutSec?: number };
 }
 
 export const RUN_MODELS = ['sonnet', 'opus', 'haiku', 'gpt', 'deepseek', 'qwen'] as const;
 
-// Fails before anything is uploaded: --with-history or --wait without --run, a bad --wait, unknown model, --dry-run, or an encrypting project (worker holds no private key).
+// --timeout is in minutes; bridge takes seconds and accepts 300–14400, i.e. 5–240 minutes.
+export const TIMEOUT_MIN_MINUTES = 5;
+export const TIMEOUT_MAX_MINUTES = 240;
+
+// Fails before anything is uploaded: --with-history, --wait or --timeout without --run, a bad --wait or --timeout, unknown model, --dry-run, or an encrypting project (worker holds no private key).
 export function assertRunOptions(
   project: ProjectConfig,
-  options: { run?: string; dryRun?: boolean; withHistory?: boolean; wait?: string },
+  options: { run?: string; dryRun?: boolean; withHistory?: boolean; wait?: string; context?: string; timeout?: string },
 ): void {
+  if (options.context !== undefined) {
+    if (options.run === undefined) {
+      throw new Error('--context only applies to a queued job: add --run <model>.');
+    }
+    if (!/^[1-9][0-9]*$/.test(options.context) || !Number.isSafeInteger(Number(options.context))) {
+      throw new Error(`--context expects a positive integer context id, got "${options.context}".`);
+    }
+  }
   if (options.withHistory && options.run === undefined) {
     throw new Error('--with-history only applies to a queued job: add --run <model>.');
+  }
+  if (options.timeout !== undefined) {
+    if (options.run === undefined) {
+      throw new Error('--timeout only applies to a queued job: add --run <model>.');
+    }
+    const minutes = Number(options.timeout);
+    if (
+      !/^[1-9][0-9]*$/.test(options.timeout) ||
+      minutes < TIMEOUT_MIN_MINUTES ||
+      minutes > TIMEOUT_MAX_MINUTES
+    ) {
+      throw new Error(
+        `--timeout expects a whole number of minutes from ${TIMEOUT_MIN_MINUTES} to ${TIMEOUT_MAX_MINUTES}, got "${options.timeout}".`,
+      );
+    }
   }
   if (options.wait !== undefined) {
     if (options.run === undefined) {
@@ -91,7 +118,7 @@ export async function buildAndUploadIssueParcel(
   issue: GitlabIssue,
   branch: string,
   gitlabToken: string,
-  options: { strict?: boolean; dryRun?: boolean; note?: string; run?: string; withHistory?: boolean; wait?: string } = {},
+  options: { strict?: boolean; dryRun?: boolean; note?: string; run?: string; withHistory?: boolean; wait?: string; context?: string; timeout?: string } = {},
 ): Promise<PushedIssueParcel | null> {
   assertRunOptions(project, options);
   const dictionary = loadOptionalDictionary(project.dictionary);
@@ -211,11 +238,18 @@ export async function buildAndUploadIssueParcel(
     direction: 'outbound',
   });
 
+  const timeoutSec = options.timeout !== undefined ? Number(options.timeout) * 60 : undefined;
   const job = options.run
     ? {
-        ...(await client.createJob(stored.id, options.run, options.withHistory ? { includeHistory: true } : {})),
+        ...(await client.createJob(stored.id, options.run, {
+          ...(options.withHistory ? { includeHistory: true } : {}),
+          ...(options.context !== undefined ? { contextId: Number(options.context) } : {}),
+          ...(timeoutSec !== undefined ? { timeoutSec } : {}),
+        })),
         model: options.run,
+        ...(options.context !== undefined ? { contextId: Number(options.context) } : {}),
         ...(options.withHistory ? { withHistory: true } : {}),
+        ...(timeoutSec !== undefined ? { timeoutSec } : {}),
       }
     : undefined;
 
@@ -240,6 +274,8 @@ export async function pushIssueCommand(
     run?: string;
     withHistory?: boolean;
     wait?: string;
+    context?: string;
+    timeout?: string;
   } = {},
 ): Promise<void> {
   const config = loadConfig();
@@ -270,8 +306,8 @@ export async function pushIssueCommand(
   );
   if (result.job) {
     log.info(
-      `Queued worker job #${result.job.id} (${result.job.model}${result.job.withHistory ? ', with history' : ''}) — pull the result with: ` +
-        `sync-cli pull-issue ${name} ${projectId} ${iid}`,
+      `Queued worker job #${result.job.id} (${result.job.model}${result.job.withHistory ? ', with history' : ''}${result.job.contextId !== undefined ? `, context #${result.job.contextId}` : ''}${result.job.timeoutSec !== undefined ? `, time limit ${result.job.timeoutSec / 60} min` : ''}) — pull the result with: ` +
+        `sync-cli pull-issue ${name} ${projectId} ${iid}; stop it with: sync-cli cancel-job ${result.job.id}`,
     );
 
     if (options.wait !== undefined) {
@@ -281,6 +317,14 @@ export async function pushIssueCommand(
       log.info(`Following job #${result.job.id} every ${intervalSec}s; the result is pulled when it succeeds. Ctrl+C to stop.`);
       await followJob(result.job.id, intervalSec, {
         getJob: (id, logsFrom) => client.getJob(id, logsFrom),
+        findRetry: async (failed) => {
+          if (failed.sourceFileId == null) return null;
+          const base = failed.updatedAt ? Date.parse(failed.updatedAt) : Date.now();
+          const since = new Date((Number.isNaN(base) ? Date.now() : base) - 60_000);
+          const jobs = await client.listJobsUpdatedAfter(since);
+          const newer = jobs.filter((j) => j.sourceFileId === failed.sourceFileId && j.id > failed.id);
+          return newer.length > 0 ? Math.max(...newer.map((j) => j.id)) : null;
+        },
         pullOnce: () => tryPullOnce(name, projectId, iid, {}),
         onPulled: () =>
           notify('Result ready', `Issue #${iid} (project ${projectId}) pulled into ${project.path}.`),

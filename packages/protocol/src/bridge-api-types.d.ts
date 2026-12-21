@@ -2745,6 +2745,150 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vector/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VectorController_view"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vector/skills/{skillId}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VectorController_evidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vector/skills/{skillId}/level": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["VectorController_setLevel"];
+        post?: never;
+        delete: operations["VectorController_clearLevel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vector/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["VectorController_updateSettings"];
+        trace?: never;
+    };
+    "/api/v1/vector/backtest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VectorController_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vector/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["VectorController_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vector/uploads/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["VectorController_removeUpload"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vector/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VectorController_exportAll"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vector/forget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["VectorController_forget"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/secrets": {
         parameters: {
             query?: never;
@@ -5268,6 +5412,225 @@ export interface components {
             task: string;
             /** @enum {string} */
             executor: "any" | "fusion";
+        };
+        SettingsViewDto: {
+            enabled: boolean;
+            models: string[];
+            llmEnabled: boolean;
+            answersToModel: boolean;
+            newReposPrivate: boolean;
+            githubLogins: string[];
+            questionsPerDay: number;
+            questionFromHour: number;
+            questionToHour: number;
+            sprintEnabled: boolean;
+            sprintWeekday: number;
+            sprintHour: number;
+            sprintItems: number;
+            timezone: string;
+            chatTitle: string | null;
+            /** Format: date-time */
+            lastSyncAt: string | null;
+            /** Format: date-time */
+            lastForecastAt: string | null;
+        };
+        SkillViewDto: {
+            skillId: string;
+            name: string;
+            about: string;
+            level: number | null;
+            confidence: number | null;
+            evidenceCount: number;
+            /** Format: date-time */
+            lastEvidenceAt: string | null;
+            method: string | null;
+            note: string | null;
+        };
+        DimensionViewDto: {
+            id: string;
+            title: string;
+            level: number | null;
+            measured: number;
+            total: number;
+            skills: components["schemas"]["SkillViewDto"][];
+        };
+        SourceViewDto: {
+            key: string;
+            type: string;
+            /** Format: date-time */
+            lastSyncAt: string | null;
+            /** Format: date-time */
+            lastOkAt: string | null;
+            lastError: string | null;
+            items: number;
+        };
+        OpenQuestionDto: {
+            id: number;
+            text: string;
+            skillName: string;
+            /** Format: date-time */
+            askedAt: string;
+        };
+        QuestionsViewDto: {
+            answered: number;
+            skipped: number;
+            total: number;
+            open: components["schemas"]["OpenQuestionDto"] | null;
+        };
+        GapViewDto: {
+            skillId: string;
+            name: string;
+            have: number;
+            need: number;
+        };
+        ForecastLineDto: {
+            horizon: number;
+            rank: number;
+            directionName: string;
+            fit: number;
+            coverage: number;
+            demand: number | null;
+            momentum: number | null;
+            sources: string[];
+            gaps: components["schemas"]["GapViewDto"][];
+            unknown: string[];
+            method: string;
+            probability: number | null;
+            assumptions: string[];
+            indicators: string[];
+            firstStep: string | null;
+            interested: boolean;
+        };
+        ForecastViewDto: {
+            /** Format: date-time */
+            runAt: string | null;
+            lines: components["schemas"]["ForecastLineDto"][];
+        };
+        SprintItemViewDto: {
+            id: number;
+            position: number;
+            kind: string;
+            skillName: string;
+            title: string;
+            url: string | null;
+            minutes: number;
+            why: string | null;
+            feedback: number | null;
+            /** Format: date-time */
+            doneAt: string | null;
+        };
+        SprintViewDto: {
+            weekKey: string;
+            /** Format: date-time */
+            sentAt: string | null;
+            items: components["schemas"]["SprintItemViewDto"][];
+        };
+        DimensionPointDto: {
+            dimension: string;
+            level: number | null;
+        };
+        HistoryPointDto: {
+            /** Format: date-time */
+            at: string;
+            dimensions: components["schemas"]["DimensionPointDto"][];
+        };
+        VectorOverviewDto: {
+            taxonomyVersion: number;
+            settings: components["schemas"]["SettingsViewDto"];
+            dimensions: components["schemas"]["DimensionViewDto"][];
+            sources: components["schemas"]["SourceViewDto"][];
+            questions: components["schemas"]["QuestionsViewDto"];
+            forecast: components["schemas"]["ForecastViewDto"];
+            sprint: components["schemas"]["SprintViewDto"] | null;
+            history: components["schemas"]["HistoryPointDto"][];
+        };
+        EvidenceViewDto: {
+            id: number;
+            sourceKey: string;
+            text: string;
+            weight: number;
+            /** Format: date-time */
+            observedAt: string;
+        };
+        SkillLevelDto: {
+            level: number;
+            note?: string;
+        };
+        UpdateVectorSettingsDto: {
+            enabled?: boolean;
+            models?: ("haiku" | "sonnet" | "opus" | "gpt" | "deepseek" | "qwen" | "codex")[];
+            llmEnabled?: boolean;
+            answersToModel?: boolean;
+            questionsPerDay?: number;
+            questionFromHour?: number;
+            questionToHour?: number;
+            sprintEnabled?: boolean;
+            sprintWeekday?: number;
+            sprintHour?: number;
+            sprintItems?: number;
+            timezone?: string;
+        };
+        GapCheckDto: {
+            skillId: string;
+            name: string;
+            then: number;
+            need: number;
+            now: number | null;
+            closed: boolean;
+        };
+        HorizonCheckDto: {
+            horizon: number;
+            directionName: string;
+            thenFit: number;
+            thenProbability: number | null;
+            nowRank: number | null;
+            nowFit: number | null;
+            topNowName: string | null;
+            verdict: string;
+            gaps: components["schemas"]["GapCheckDto"][];
+        };
+        SprintCheckDto: {
+            items: number;
+            done: number;
+            onGaps: number;
+            doneOnGaps: number;
+        };
+        BacktestReportDto: {
+            ready: boolean;
+            reason: string | null;
+            /** Format: date-time */
+            thenAt: string | null;
+            /** Format: date-time */
+            nowAt: string | null;
+            days: number;
+            horizons: components["schemas"]["HorizonCheckDto"][];
+            sprints: components["schemas"]["SprintCheckDto"];
+        };
+        UploadSkillDto: {
+            skillId: string;
+            name: string;
+            weight: number;
+        };
+        UploadResultDto: {
+            kind: string;
+            documents: string[];
+            skipped: string[];
+            items: number;
+            skills: components["schemas"]["UploadSkillDto"][];
+        };
+        ForgetDto: {
+            /** @enum {string} */
+            confirm: "forget";
+            disable?: boolean;
+        };
+        ForgetCountDto: {
+            what: string;
+            count: number;
+        };
+        ForgetResultDto: {
+            removed: components["schemas"]["ForgetCountDto"][];
+            disabled: boolean;
+            notes: string[];
         };
         SecretResponseDto: {
             id: number;
@@ -9990,6 +10353,208 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+        };
+    };
+    VectorController_view: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VectorOverviewDto"];
+                };
+            };
+        };
+    };
+    VectorController_evidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skillId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceViewDto"][];
+                };
+            };
+        };
+    };
+    VectorController_setLevel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skillId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillLevelDto"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VectorController_clearLevel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skillId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VectorController_updateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateVectorSettingsDto"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VectorController_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BacktestReportDto"];
+                };
+            };
+        };
+    };
+    VectorController_upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadResultDto"];
+                };
+            };
+        };
+    };
+    VectorController_removeUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VectorController_exportAll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+        };
+    };
+    VectorController_forget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForgetDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForgetResultDto"];
                 };
             };
         };

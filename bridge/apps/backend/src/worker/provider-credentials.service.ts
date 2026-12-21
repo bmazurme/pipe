@@ -4,10 +4,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 
 import type { KeyProbeResultDto, KeyProbeTargetDto } from './dto/key-probe.dto';
-import { PROBE_BATCH, probeDue } from './provider-key-probe';
+import {
+  PROBE_BATCH,
+  PROBE_CLAIM_MS,
+  PROBE_EVERY_MS,
+} from './provider-key-probe';
 import type { CreateProviderCredentialDto } from './dto/create-provider-credential.dto';
 import { ClaimedProviderDto } from './dto/provider-credential-response.dto';
 import {
@@ -201,26 +205,41 @@ export class ProviderCredentialsService {
     workerId: number | undefined,
     now: Date = new Date(),
   ): Promise<KeyProbeTargetDto[]> {
-    const rows = await this.repository.find({
-      where: { userId },
-      order: { id: 'ASC' },
-    });
-    const due = rows
-      .filter(
-        (row) =>
-          probeDue(row, now) &&
-          (!row.allowedWorkerIds ||
-            (workerId !== undefined &&
-              row.allowedWorkerIds.includes(workerId))),
-      )
-      .slice(0, PROBE_BATCH);
+    // One statement claims and returns only ids: no encrypted column is read, and SKIP LOCKED plus the conditional WHERE mean two
+    // overlapping fetches never get the same key. The rule is the same as probeDue (provider-key-probe.ts).
+    const raw: unknown = await this.repository.query(
+      `UPDATE provider_credentials SET "probeClaimedAt" = $2
+       WHERE id IN (
+         SELECT id FROM provider_credentials
+         WHERE "userId" = $1
+           AND ("probeClaimedAt" IS NULL OR "probeClaimedAt" <= $3)
+           AND ("probedAt" IS NULL OR "probedAt" <= $4)
+           AND ("allowedWorkerIds" IS NULL OR ($5::int IS NOT NULL AND $5::int = ANY("allowedWorkerIds")))
+         ORDER BY id
+         LIMIT $6
+         FOR UPDATE SKIP LOCKED
+       )
+       RETURNING id`,
+      [
+        userId,
+        now,
+        new Date(now.getTime() - PROBE_CLAIM_MS),
+        new Date(now.getTime() - PROBE_EVERY_MS),
+        workerId ?? null,
+        PROBE_BATCH,
+      ],
+    );
+    // TypeORM's postgres driver answers an UPDATE as [rows, affected]; accept a bare row list too.
+    const claimed = (
+      Array.isArray(raw) && Array.isArray(raw[0]) ? raw[0] : raw
+    ) as Array<{ id: number }>;
+    const ids = Array.isArray(claimed) ? claimed.map((row) => row.id) : [];
 
-    if (due.length > 0) {
-      await this.repository.update(
-        due.map((row) => row.id),
-        { probeClaimedAt: now },
-      );
-    }
+    if (ids.length === 0) return [];
+
+    const due = (await this.repository.findBy({ id: In(ids) })).sort(
+      (left, right) => left.id - right.id,
+    );
 
     return due.map((row) => ({
       id: row.id,

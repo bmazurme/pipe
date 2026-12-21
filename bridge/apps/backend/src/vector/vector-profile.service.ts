@@ -10,6 +10,7 @@ import { TelegramCommandRegistry } from '../loop/telegram-callbacks';
 import { SecretsService } from '../secrets/secrets.service';
 import { NotifyService } from '../telegram/notify.service';
 import { VectorEvidence } from './entities/vector-evidence.entity';
+import { VectorSkillOverride } from './entities/vector-skill-override.entity';
 import { VectorSkill } from './entities/vector-skill.entity';
 import { VectorSnapshot } from './entities/vector-snapshot.entity';
 import { VectorSource } from './entities/vector-source.entity';
@@ -20,7 +21,7 @@ import type { SkillDigest } from './profile-llm';
 import { answerOf } from './interview-pick';
 import { diffText, profileText } from './profile-text';
 import { SKILLS, TAXONOMY_VERSION, findSkill } from './taxonomy';
-import { GITHUB_TOKEN_SECRET } from './vector-defaults';
+import { GITHUB_TOKEN_SECRET, MANUAL_CONFIDENCE } from './vector-defaults';
 import { VectorProfileLlmService } from './vector-profile-llm.service';
 import { VectorService } from './vector.service';
 
@@ -63,6 +64,9 @@ export class VectorProfileService implements OnModuleInit {
     // The owner's own GitHub token lives in their Secrets (VECTOR_GITHUB_TOKEN); it is read here, on the server, and never leaves it.
     @Optional() private readonly secrets?: SecretsService,
     @Optional() private readonly access?: DeploymentAccessService,
+    @Optional()
+    @InjectRepository(VectorSkillOverride)
+    private readonly overrides?: Repository<VectorSkillOverride>,
   ) {}
 
   onModuleInit(): void {
@@ -173,7 +177,15 @@ export class VectorProfileService implements OnModuleInit {
   ): Promise<{ changed: boolean; status: string; diff: string[] }> {
     const settings = await this.vector.settings();
     const rows = await this.evidence.find();
-    const hash = evidenceHash(rows);
+    const overrides = (await this.overrides?.find()) ?? [];
+    // The owner's corrections are part of what the profile is built from: changing one must rebuild even when the evidence did not move.
+    const hash = evidenceHash([
+      ...rows,
+      ...overrides.map((o) => ({
+        skillId: o.skillId,
+        hash: `override:${o.level}:${o.note ?? ''}`,
+      })),
+    ]);
     const previous = await this.snapshots.findOne({
       where: {},
       order: { id: 'DESC' },
@@ -232,32 +244,44 @@ export class VectorProfileService implements OnModuleInit {
       status = 'по счётчикам (модель выключена: /vector_llm on)';
     }
 
+    // The owner's word outranks the counters and the model: level as set, confidence high, even for a skill with no evidence at all.
+    const manual = new Map(overrides.map((o) => [o.skillId, o]));
+    const counterOf = new Map(counters.map((c) => [c.skillId, c]));
+    const built = [...new Set([...counterOf.keys(), ...manual.keys()])]
+      .filter((skillId) => findSkill(skillId))
+      .map((skillId) => {
+        const counter = counterOf.get(skillId);
+        const own = manual.get(skillId);
+
+        return {
+          skillId,
+          level: own ? own.level : (levels.get(skillId) ?? counter?.level ?? 0),
+          confidence: own
+            ? MANUAL_CONFIDENCE
+            : (confidence.get(skillId) ?? counter?.confidence ?? 0),
+          evidenceCount: counter?.evidenceCount ?? 0,
+          lastEvidenceAt: counter?.lastEvidenceAt ?? null,
+          method: own ? 'manual' : method,
+          note: own ? own.note : (notes.get(skillId) ?? null),
+        };
+      });
+
     await this.skills.manager.transaction(async (manager) => {
-      const ids = counters.map((counter) => counter.skillId);
+      const ids = built.map((skill) => skill.skillId);
 
       if (ids.length > 0)
         await manager.delete(VectorSkill, { skillId: Not(In(ids)) });
       else await manager.clear(VectorSkill);
 
-      for (const counter of counters) {
-        await manager.save(
-          manager.create(VectorSkill, {
-            skillId: counter.skillId,
-            level: levels.get(counter.skillId) ?? counter.level,
-            confidence: confidence.get(counter.skillId) ?? counter.confidence,
-            evidenceCount: counter.evidenceCount,
-            lastEvidenceAt: counter.lastEvidenceAt,
-            method,
-            note: notes.get(counter.skillId) ?? null,
-          }),
-        );
+      for (const skill of built) {
+        await manager.save(manager.create(VectorSkill, skill));
       }
     });
 
-    const skills = counters.map((counter) => ({
-      id: counter.skillId,
-      level: levels.get(counter.skillId) ?? counter.level,
-      confidence: confidence.get(counter.skillId) ?? counter.confidence,
+    const skills = built.map((skill) => ({
+      id: skill.skillId,
+      level: skill.level,
+      confidence: skill.confidence,
     }));
 
     await this.snapshots.save(
@@ -535,8 +559,14 @@ export function digestsOf(
 
     const own = rows.filter((row) => row.skillId === counter.skillId);
     const interview = own.filter((row) => row.sourceKey === INTERVIEW_SOURCE);
+    // Evidence of an upload (a CV, a LinkedIn export) is a list of words the owner wrote about themselves, not «language 60%»: it only counts, and none of
+    // its text goes to a model.
     const whys = own
-      .filter((row) => row.sourceKey !== INTERVIEW_SOURCE)
+      .filter(
+        (row) =>
+          row.sourceKey !== INTERVIEW_SOURCE &&
+          !row.sourceKey?.startsWith('upload:'),
+      )
       .map((row) =>
         row.text.split(': ').slice(1).join(': ').split(';')[0].trim(),
       )

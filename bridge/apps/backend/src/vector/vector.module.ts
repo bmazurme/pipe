@@ -16,6 +16,7 @@ import { VectorSprintItem } from './entities/vector-sprint-item.entity';
 import { VectorSprint } from './entities/vector-sprint.entity';
 import { VectorSettings } from './entities/vector-settings.entity';
 import { VectorSignal } from './entities/vector-signal.entity';
+import { VectorSkillOverride } from './entities/vector-skill-override.entity';
 import { VectorSkill } from './entities/vector-skill.entity';
 import { VectorSnapshot } from './entities/vector-snapshot.entity';
 import { VectorSource } from './entities/vector-source.entity';
@@ -27,17 +28,25 @@ import { VectorRepoService } from './vector-repo.service';
 import { VectorSprintService } from './vector-sprint.service';
 import { VectorProfileLlmService } from './vector-profile-llm.service';
 import { VectorProfileService } from './vector-profile.service';
+import { VectorBacktestService } from './vector-backtest.service';
+import { VectorController } from './vector.controller';
+import { VectorDataService } from './vector-data.service';
+import { VectorManualService } from './vector-manual.service';
+import { VectorOverviewService } from './vector-overview.service';
+import { VectorUploadService } from './vector-upload.service';
 import { VectorService } from './vector.service';
 
 // The owner's skills profile, directions and sprints (VECTOR-PLAN.md). Stage 0: settings, the skills list, /vector… commands. Stage 1: the profile from
-// GitHub. Stage 2: the interview in Telegram. Stage 3: directions for 1/2/3 years. Stage 4: weekly sprints. Stage 5: practice repositories (made on the owner's confirmation, then connected to Lab). No HTTP endpoints yet.
+// GitHub. Stage 2: the interview in Telegram. Stage 3: directions for 1/2/3 years. Stage 4: weekly sprints. Stage 5: practice repositories. Stage 6: uploads (CV, LinkedIn), the page's API (owner-only, step-up on export and forget), the quarterly backtest. Stage 7: the owner's manual level of a skill and the settings on the page.
 @Module({
+  controllers: [VectorController],
   imports: [
     TypeOrmModule.forFeature([
       VectorSettings,
       VectorSource,
       VectorEvidence,
       VectorSkill,
+      VectorSkillOverride,
       VectorSnapshot,
       VectorQuestion,
       VectorSignal,
@@ -64,6 +73,11 @@ import { VectorService } from './vector.service';
     VectorForecastService,
     VectorSprintService,
     VectorRepoService,
+    VectorUploadService,
+    VectorBacktestService,
+    VectorOverviewService,
+    VectorDataService,
+    VectorManualService,
   ],
   exports: [VectorService],
 })

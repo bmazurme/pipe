@@ -155,17 +155,24 @@ export class BridgeClient {
   // Queues a worker job for an already-uploaded parcel; the result comes back to Storage under the same taskKey.
   // `includeHistory` makes bridge mix in the summarised outcomes of earlier worker runs of the same task (the parcel's taskKey);
   // it is sent only when true, so a plain call posts exactly the body it always did.
+  // `timeoutSec` (bridge: 300–14400) overrides the worker's own job time limit; absent = the worker's limit applies.
   async createJob(
     sourceFileId: number,
     model: string,
-    options: { includeHistory?: boolean } = {},
+    options: { includeHistory?: boolean; contextId?: number; timeoutSec?: number } = {},
   ): Promise<{ id: number; status: string }> {
     const response = await this.request(
       `${this.apiUrl}/api/v1/worker/jobs`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sourceFileId, model, ...(options.includeHistory ? { includeHistory: true } : {}) }),
+        body: JSON.stringify({
+          sourceFileId,
+          model,
+          ...(options.includeHistory ? { includeHistory: true } : {}),
+          ...(options.contextId !== undefined ? { contextId: options.contextId } : {}),
+          ...(options.timeoutSec !== undefined ? { timeoutSec: options.timeoutSec } : {}),
+        }),
       },
       API_TIMEOUT_MS,
     );
@@ -182,7 +189,14 @@ export class BridgeClient {
   async getJob(
     id: number,
     logsFrom?: number,
-  ): Promise<{ id: number; status: string; errorMessage: string | null; logsLength?: number }> {
+  ): Promise<{
+    id: number;
+    status: string;
+    errorMessage: string | null;
+    logsLength?: number;
+    sourceFileId: number | null;
+    updatedAt: string | null;
+  }> {
     const query = logsFrom === undefined ? '' : `?logsFrom=${logsFrom}`;
     const response = await this.request(`${this.apiUrl}/api/v1/worker/jobs/${id}${query}`, {}, API_TIMEOUT_MS);
 
@@ -195,9 +209,66 @@ export class BridgeClient {
       status: string;
       errorMessage?: string | null;
       logsLength?: number;
+      sourceFileId?: number | null;
+      updatedAt?: string | null;
     };
 
-    return { id: job.id, status: job.status, errorMessage: job.errorMessage ?? null, logsLength: job.logsLength };
+    return {
+      id: job.id,
+      status: job.status,
+      errorMessage: job.errorMessage ?? null,
+      logsLength: job.logsLength,
+      sourceFileId: job.sourceFileId ?? null,
+      updatedAt: job.updatedAt ?? null,
+    };
+  }
+
+  // The account's jobs changed after `date` (`GET /worker/jobs?updatedAfter=`), used to find the retry bridge queued for a failed job.
+  async listJobsUpdatedAfter(date: Date): Promise<Array<{ id: number; status: string; sourceFileId: number | null }>> {
+    const response = await this.request(
+      `${this.apiUrl}/api/v1/worker/jobs?updatedAfter=${encodeURIComponent(date.toISOString())}`,
+      {},
+      API_TIMEOUT_MS,
+    );
+
+    if (!response.ok) {
+      throw new Error(`Listing worker jobs failed (${response.status}): ${await response.text()}`);
+    }
+
+    const jobs = (await response.json()) as Array<{ id: number; status: string; sourceFileId?: number | null }>;
+
+    return jobs.map((j) => ({ id: j.id, status: j.status, sourceFileId: j.sourceFileId ?? null }));
+  }
+
+  // Stops a worker job: a queued one is cancelled at once, a running one is asked to stop (`force` sent only when true).
+  // A 409 means the job already finished.
+  async cancelJob(id: number, force = false): Promise<{ id: number; status: string }> {
+    const response = await this.request(
+      `${this.apiUrl}/api/v1/worker/jobs/${id}/cancel`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(force ? { force: true } : {}),
+      },
+      API_TIMEOUT_MS,
+    );
+
+    if (response.status === 409) {
+      let status = 'finished';
+      try {
+        const body = (await response.json()) as { message?: unknown };
+        const found = typeof body.message === 'string' ? /\b(succeeded|failed|cancelled)\b/.exec(body.message) : null;
+        if (found) status = found[1];
+      } catch {
+        // keep the generic wording
+      }
+      throw new Error(`Worker job #${id} is already ${status}, nothing to stop.`);
+    }
+    if (!response.ok) {
+      throw new Error(`Cancelling worker job #${id} failed (${response.status}): ${await response.text()}`);
+    }
+
+    return (await response.json()) as { id: number; status: string };
   }
 
   // Note: bridge deletes the stored file server-side once this download

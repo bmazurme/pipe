@@ -21,3 +21,8 @@ export const DEFAULT_GITHUB_LOGINS = ['ntlstl'];
 export const GITHUB_TOKEN_SECRET = 'VECTOR_GITHUB_TOKEN';
 // A second token of the same account (a pool of keys, not one): used when the first is refused, expired or rate-limited.
 export const GITHUB_TOKEN_SECRET_2 = 'VECTOR_GITHUB_TOKEN_2';
+// The sprint's size, as the Telegram command and the page both accept it.
+export const MIN_SPRINT_ITEMS = 2;
+export const MAX_SPRINT_ITEMS = 6;
+// How sure the profile is of a level the owner set by hand: their word, not a measurement, so high but not 1.
+export const MANUAL_CONFIDENCE = 0.8;
