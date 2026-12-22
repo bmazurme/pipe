@@ -176,6 +176,7 @@ jobs:
       - run: bash infra/vmbackup/test-verify.sh
       - run: bash infra/ups/test.sh
       - run: bash infra/cloudagent/test.sh
+      - run: bash infra/diskguard/test.sh
       - run: bash infra/monitor/test.sh
       - run: bash infra/recovery/test.sh
       - run: bash infra/vpn-sync/test.sh
