@@ -14,10 +14,10 @@ const cell = (vantage: string, result: string, extra: object = {}) => ({ vantage
 
 const VIEW = {
   status: 'warn',
-  reasons: ['Канал IHOR-2: не доходит из: ubuntu-white, bridge — нет ответа на SYN (порт или адрес отфильтрован)'],
+  reasons: ['Канал vpn-2: не доходит из: ubuntu-white, bridge — нет ответа на SYN (порт или адрес отфильтрован)'],
   channels: [
-    { key: '185.125.231.78:443', name: 'IHOR-1', host: '185.125.231.78', port: 443, sni: 'www.samsung.com', state: 'ok', reason: null, cells: [cell('bridge', 'ok'), cell('cloud', 'ok'), cell('ubuntu-white', 'ok')] },
-    { key: '95.81.127.173:443', name: 'IHOR-2', host: '95.81.127.173', port: 443, sni: 'www.samsung.com', state: 'partial', reason: 'x', cells: [cell('bridge', 'tcp_timeout', { detail: 'ETIMEDOUT' }), cell('cloud', 'ok'), cell('ubuntu-white', 'tcp_timeout')] },
+    { key: '185.125.231.78:443', name: 'vpn-1', host: '185.125.231.78', port: 443, sni: 'www.samsung.com', state: 'ok', reason: null, cells: [cell('bridge', 'ok'), cell('cloud', 'ok'), cell('ubuntu-white', 'ok')] },
+    { key: '95.81.127.173:443', name: 'vpn-2', host: '95.81.127.173', port: 443, sni: 'www.samsung.com', state: 'partial', reason: 'x', cells: [cell('bridge', 'tcp_timeout', { detail: 'ETIMEDOUT' }), cell('cloud', 'ok'), cell('ubuntu-white', 'tcp_timeout')] },
     { key: '144.225.67.202:443', name: 'PaperVPN', host: '144.225.67.202', port: 443, sni: 'miro.com', state: 'ok', reason: null, cells: [cell('bridge', 'tls_reset'), cell('cloud', 'ok', { stale: true })] },
   ],
   vantages: [
@@ -47,14 +47,14 @@ describe('ChannelsCard', () => {
     renderCard();
 
     expect(await screen.findByText('есть замечания')).toBeTruthy();
-    expect(screen.getByText(/Канал IHOR-2: не доходит из: ubuntu-white, bridge/)).toBeTruthy();
+    expect(screen.getByText(/Канал vpn-2: не доходит из: ubuntu-white, bridge/)).toBeTruthy();
     expect(screen.getByText('живых каналов: 3 из 3')).toBeTruthy();
   });
 
   it('is a matrix: a row per channel, a column per vantage point', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json(VIEW)));
     renderCard();
-    await screen.findByText('IHOR-1');
+    await screen.findByText('vpn-1');
 
     const headers = screen.getAllByRole('columnheader').map((header) => header.textContent);
 
@@ -65,9 +65,9 @@ describe('ChannelsCard', () => {
   it('shows a blocked-from-here channel red from where it fails and green from where it answers — and how it fails', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json(VIEW)));
     renderCard();
-    await screen.findByText('IHOR-2');
+    await screen.findByText('vpn-2');
 
-    const row = rowOf('IHOR-2');
+    const row = rowOf('vpn-2');
     const cells = within(row).getAllByRole('cell');
 
     expect(within(cells[0]).getByText('нет SYN-ACK')).toBeTruthy();
@@ -79,9 +79,9 @@ describe('ChannelsCard', () => {
   it('says in words what a cell means, in its title', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json(VIEW)));
     renderCard();
-    await screen.findByText('IHOR-2');
+    await screen.findByText('vpn-2');
 
-    const failing = within(rowOf('IHOR-2')).getAllByText('нет SYN-ACK')[0];
+    const failing = within(rowOf('vpn-2')).getAllByText('нет SYN-ACK')[0];
 
     expect(failing.closest('[title]')?.getAttribute('title')).toMatch(/нет ответа на SYN.*\(ETIMEDOUT\).*проверено.*результат держится с/);
   });
@@ -99,9 +99,9 @@ describe('ChannelsCard', () => {
   it('puts a dash where a vantage point has not probed a channel', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({ ...VIEW, channels: [{ ...VIEW.channels[0], cells: [cell('bridge', 'ok')] }] })));
     renderCard();
-    await screen.findByText('IHOR-1');
+    await screen.findByText('vpn-1');
 
-    expect(within(rowOf('IHOR-1')).getAllByText('—')).toHaveLength(2);
+    expect(within(rowOf('vpn-1')).getAllByText('—')).toHaveLength(2);
   });
 
   it('counts a bad pool as a problem', async () => {
@@ -179,7 +179,7 @@ describe('ChannelsCard: through the tunnel', () => {
   it('shows no second table when no worker has reported, or when the bridge is older and sends no such field', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({ ...VIEW, e2e: [], e2eVantages: [] })));
     renderCard();
-    await screen.findByText('IHOR-1');
+    await screen.findByText('vpn-1');
     expect(screen.getAllByRole('table')).toHaveLength(1);
     expect(screen.queryByText('Сквозная проверка через туннель')).toBeNull();
   });
