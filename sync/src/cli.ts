@@ -14,6 +14,7 @@ import { pullIssueCommand } from './commands/pullIssue.js';
 import { gitlabWorkerCommand } from './commands/gitlabWorker.js';
 import { inboxCommand } from './commands/inbox.js';
 import { recallCommand } from './commands/recall.js';
+import { jobsCommand } from './commands/jobs.js';
 import { cancelJobCommand } from './commands/cancelJob.js';
 import { doctorCommand } from './commands/doctor.js';
 import { log, setVerbose } from './log.js';
@@ -156,6 +157,14 @@ program
   .description('Delete an issue parcel still waiting in bridge (not yet taken by an agent); never touches result parcels')
   .option('-y, --yes', 'do not ask for confirmation')
   .action((projectId, iid, options) => recallCommand(projectId, iid, options));
+
+program
+  .command('jobs')
+  .description('List recent worker jobs: id, status, model, task, age, worker and the first line of an error')
+  .option('--status <status>', 'only jobs with this status, e.g. "failed"')
+  .option('--limit <n>', 'how many of the newest jobs to fetch (default 20, max 200)')
+  .option('--json', 'print the list as JSON')
+  .action((options) => jobsCommand(options));
 
 program
   .command('cancel-job <jobId>')

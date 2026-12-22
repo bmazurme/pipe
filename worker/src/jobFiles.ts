@@ -55,9 +55,10 @@ export function collectResult(
   redact?: (text: string) => string,
   log?: (message: string) => void,
   source?: Pick<ExtractedParcel, 'files' | 'assets'>,
-): { files: PackedFile[]; assets: PackedAsset[] } {
+): { files: PackedFile[]; assets: PackedAsset[]; skipped: string[] } {
   const files: PackedFile[] = [];
   const assets: PackedAsset[] = [];
+  const skipped: string[] = [];
   for (const relPath of listFilesRecursively(dir, dir, EXCLUDED_RESULT_DIRS)) {
     if (isExcludedResultPath(relPath)) continue;
     // A credential-named file the run created is left out before it is read; one the parcel brought is kept if unchanged.
@@ -67,7 +68,18 @@ export function collectResult(
       log?.(`Left out a credential file: ${relPath}\n`);
       continue;
     }
-    const bytes = readFileSync(path.join(dir, relPath));
+    let bytes: Buffer;
+    try {
+      bytes = readFileSync(path.join(dir, relPath));
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'EACCES' || code === 'EPERM' || code === 'ENOENT') {
+        skipped.push(relPath);
+        log?.(`Skipped unreadable file ${relPath} (${code})\n`);
+        continue;
+      }
+      throw error;
+    }
     if (inSource && source && !sameAsSource(source, relPath, bytes)) {
       log?.(`Left out a credential file: ${relPath}\n`);
       continue;
@@ -80,7 +92,7 @@ export function collectResult(
       files.push({ relPath, content: masked });
     }
   }
-  return { files, assets };
+  return { files, assets, skipped };
 }
 
 // Paths the run added or modified relative to the parcel it was given (sorted). Content only decides "modified"; it is never returned.

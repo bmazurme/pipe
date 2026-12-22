@@ -463,7 +463,7 @@ export async function processJob(
       }
     }
 
-    const { files: resultFiles, assets: resultAssets } = collectResult(jobDir, redact, log, downloadedParcel);
+    const { files: resultFiles, assets: resultAssets, skipped: resultSkipped } = collectResult(jobDir, redact, log, downloadedParcel);
 
     if (cancel.signal.aborted) throw new CancelledError();
 
@@ -471,7 +471,7 @@ export async function processJob(
     // Encrypted for the owner when the job asked for it: bridge then only ever stores ciphertext of the result.
     const resultBuffer = job.resultPublicKey ? encryptBuffer(plainResult, job.resultPublicKey) : plainResult;
 
-    log(`Uploading result parcel (${resultFiles.length} files, ${resultAssets.length} binary assets)...\n`);
+    log(`Uploading result parcel (${resultFiles.length} files, ${resultAssets.length} binary assets${resultSkipped.length > 0 ? `, ${resultSkipped.length} unreadable skipped` : ''})...\n`);
     await client.uploadResult(job.id, resultFilename(job), resultBuffer);
 
     jlog.info('succeeded');

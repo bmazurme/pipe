@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { BridgeClient } from './bridgeClient.js';
@@ -11,9 +11,6 @@ type Call = { url: string; authorization: string | null };
 
 describe('BridgeClient 401 handling', () => {
   const realFetch = globalThis.fetch;
-  const originalCredentials = existsSync(CREDENTIALS_PATH)
-    ? readFileSync(CREDENTIALS_PATH, 'utf-8')
-    : undefined;
   let calls: Call[];
 
   function useCredentials(credentials: object): void {
@@ -39,8 +36,7 @@ describe('BridgeClient 401 handling', () => {
 
   afterEach(() => {
     globalThis.fetch = realFetch;
-    if (originalCredentials === undefined) rmSync(CREDENTIALS_PATH, { force: true });
-    else writeFileSync(CREDENTIALS_PATH, originalCredentials);
+    rmSync(CREDENTIALS_PATH, { force: true });
   });
 
   it('refreshes and retries exactly once after a 401', async () => {

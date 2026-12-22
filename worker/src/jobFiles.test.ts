@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -174,5 +174,34 @@ describe('collectResult credential files', () => {
     assert.deepEqual(collectResult(dir, undefined, undefined, source).files, [{ relPath: '.env', content: 'A=1\n' }]);
     writeFileSync(join(dir, '.env'), 'A=2\n');
     assert.deepEqual(collectResult(dir, undefined, undefined, source).files, []);
+  });
+});
+
+describe('collectResult unreadable files', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'jobfiles-eacces-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('skips a file it cannot read and names it in the log', { skip: process.getuid?.() === 0 }, () => {
+    writeFileSync(join(dir, 'ok.txt'), 'ok');
+    writeFileSync(join(dir, 'secret.json'), '{}');
+    chmodSync(join(dir, 'secret.json'), 0o000);
+    const logs: string[] = [];
+    const result = collectResult(dir, undefined, (m) => logs.push(m));
+    assert.deepEqual(
+      result.files.map((f) => f.relPath),
+      ['ok.txt'],
+    );
+    assert.deepEqual(result.skipped, ['secret.json']);
+    assert.ok(logs.some((l) => l.includes('Skipped unreadable file secret.json (EACCES)')));
+  });
+
+  it('reports nothing skipped when every file is readable', () => {
+    writeFileSync(join(dir, 'ok.txt'), 'ok');
+    assert.deepEqual(collectResult(dir).skipped, []);
   });
 });
