@@ -1,24 +1,15 @@
 import { describe, it, before, after, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { BridgeClient } from '../bridgeClient.js';
 import { saveConfig } from '../config.js';
-import { CONFIG_PATH, CREDENTIALS_PATH, STATE_PATH } from '../paths.js';
+import { STATE_PATH } from '../paths.js';
 import { getLastHash } from '../state.js';
 import type { SyncConfig } from '../types.js';
 import { pushCommand } from './push.js';
-
-// CONFIG_PATH, CREDENTIALS_PATH and STATE_PATH are fixed paths (not
-// injectable), so back them up and restore them to keep a developer's real
-// files intact. Other test files touch the same paths — the "test" script's
-// --test-concurrency=1 keeps the hooks from interleaving.
-const backedUp = [CONFIG_PATH, CREDENTIALS_PATH, STATE_PATH].map((p) => ({
-  path: p,
-  content: existsSync(p) ? readFileSync(p, 'utf-8') : null,
-}));
 
 const NAME = 'push-test-project';
 
@@ -44,10 +35,6 @@ before(() => {
 
 after(() => {
   mock.restoreAll();
-  for (const { path: p, content } of backedUp) {
-    if (content === null) rmSync(p, { force: true });
-    else writeFileSync(p, content);
-  }
 });
 
 beforeEach(() => {
