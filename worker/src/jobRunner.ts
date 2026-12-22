@@ -388,7 +388,7 @@ export async function processJob(
         let copy: string | undefined;
 
         try {
-          const changes = describeChangesForReview(parcel, collectResult(dir, redact));
+          const changes = describeChangesForReview(parcel, collectResult(dir, redact, undefined, parcel));
           const reviewPrompt = buildReviewPrompt({ task: describeTask(parcel), changes, executorReply: result.output, verification });
           // The reviewer reads a throwaway copy: whatever it writes goes with the copy, so it can say what is wrong but never change the result.
           copy = makeRunDir(config.workDir, `review-${job.id}-`);
@@ -463,7 +463,7 @@ export async function processJob(
       }
     }
 
-    const { files: resultFiles, assets: resultAssets } = collectResult(jobDir, redact, log);
+    const { files: resultFiles, assets: resultAssets } = collectResult(jobDir, redact, log, downloadedParcel);
 
     if (cancel.signal.aborted) throw new CancelledError();
 
@@ -510,7 +510,7 @@ export async function processJob(
         try {
           const base = downloadedParcel;
           const redactedBase = { files: base.files.map((f) => ({ ...f, content: redact(f.content) })), assets: base.assets };
-          const collected = collectResult(jobDir, redact);
+          const collected = collectResult(jobDir, redact, undefined, base);
           const names = changedFiles(redactedBase, collected);
           log(redact(describeChangedFiles(names)));
 

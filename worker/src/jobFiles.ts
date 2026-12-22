@@ -3,7 +3,7 @@ import path from 'node:path';
 
 import type { PackedAsset, PackedFile } from '@pipe/protocol';
 
-import { EXCLUDED_RESULT_DIRS, listFilesRecursively } from './fsWalk.js';
+import { EXCLUDED_RESULT_DIRS, isCredentialFileName, listFilesRecursively } from './fsWalk.js';
 import type { ExtractedParcel } from './parcel.js';
 import { resolveInDir } from '@pipe/protocol/resolveInDir';
 
@@ -33,6 +33,17 @@ export function writeParcelToDir(dir: string, parcel: ExtractedParcel): void {
   }
 }
 
+function sourceHasPath(source: Pick<ExtractedParcel, 'files' | 'assets'>, relPath: string): boolean {
+  return source.files.some((f) => f.relPath === relPath) || source.assets.some((a) => a.relPath === relPath);
+}
+
+function sameAsSource(source: Pick<ExtractedParcel, 'files' | 'assets'>, relPath: string, bytes: Buffer): boolean {
+  const file = source.files.find((f) => f.relPath === relPath);
+  if (file) return Buffer.from(file.content, 'utf-8').equals(bytes);
+  const asset = source.assets.find((a) => a.relPath === relPath);
+  return asset ? Buffer.from(asset.base64, 'base64').equals(bytes) : false;
+}
+
 // Re-reads every file currently on disk as the result's file set: edits, new files the model created — and the binary assets the
 // parcel brought too. What the result says about a file is what is on the disk NOW: a drawing the model regenerated comes back
 // as the new version (it used to come back as the one the parcel brought, so the update was lost), and a file the model deleted
@@ -43,12 +54,24 @@ export function collectResult(
   dir: string,
   redact?: (text: string) => string,
   log?: (message: string) => void,
+  source?: Pick<ExtractedParcel, 'files' | 'assets'>,
 ): { files: PackedFile[]; assets: PackedAsset[] } {
   const files: PackedFile[] = [];
   const assets: PackedAsset[] = [];
   for (const relPath of listFilesRecursively(dir, dir, EXCLUDED_RESULT_DIRS)) {
     if (isExcludedResultPath(relPath)) continue;
+    // A credential-named file the run created is left out before it is read; one the parcel brought is kept if unchanged.
+    const credentialName = isCredentialFileName(path.basename(relPath));
+    const inSource = credentialName && source ? sourceHasPath(source, relPath) : false;
+    if (credentialName && !inSource) {
+      log?.(`Left out a credential file: ${relPath}\n`);
+      continue;
+    }
     const bytes = readFileSync(path.join(dir, relPath));
+    if (inSource && source && !sameAsSource(source, relPath, bytes)) {
+      log?.(`Left out a credential file: ${relPath}\n`);
+      continue;
+    }
     const text = decodeUtf8Strict(bytes);
     if (text === undefined) assets.push({ relPath, base64: bytes.toString('base64') });
     else {

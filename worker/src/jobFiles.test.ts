@@ -137,3 +137,42 @@ describe('changedFiles', () => {
     assert.ok(!line.includes('f20'));
   });
 });
+
+describe('collectResult credential files', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'jobfiles-cred-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('leaves out files the run created and logs only the path', () => {
+    mkdirSync(join(dir, 'sync'));
+    writeFileSync(join(dir, 'sync', '.sync-credentials.json'), '{"token":"SECRET-VALUE"}');
+    writeFileSync(join(dir, '.env'), 'KEY=SECRET-VALUE');
+    writeFileSync(join(dir, 'k.pem'), 'SECRET-VALUE');
+    writeFileSync(join(dir, 'id_rsa'), 'SECRET-VALUE');
+    writeFileSync(join(dir, 'ok.txt'), 'fine');
+    const logs: string[] = [];
+    const { files, assets } = collectResult(dir, undefined, (m) => logs.push(m));
+    assert.deepEqual(files.map((f) => f.relPath), ['ok.txt']);
+    assert.equal(assets.length, 0);
+    assert.ok(logs.some((m) => m.includes('Left out a credential file: ' + join('sync', '.sync-credentials.json'))));
+    assert.ok(!logs.join('').includes('SECRET-VALUE'));
+  });
+
+  it('still collects .env.example and .pub files', () => {
+    writeFileSync(join(dir, '.env.example'), 'KEY=');
+    writeFileSync(join(dir, 'id_rsa.pub'), 'ssh-rsa AAA');
+    writeFileSync(join(dir, '.env.local'), 'x');
+    const { files } = collectResult(dir);
+    assert.deepEqual(files.map((f) => f.relPath).sort(), ['.env.example', 'id_rsa.pub']);
+  });
+
+  it('keeps a credential-named file from the source parcel unchanged, drops it if changed', () => {
+    const source = { files: [{ relPath: '.env', content: 'A=1\n' }], assets: [] };
+    writeFileSync(join(dir, '.env'), 'A=1\n');
+    assert.deepEqual(collectResult(dir, undefined, undefined, source).files, [{ relPath: '.env', content: 'A=1\n' }]);
+    writeFileSync(join(dir, '.env'), 'A=2\n');
+    assert.deepEqual(collectResult(dir, undefined, undefined, source).files, []);
+  });
+});
