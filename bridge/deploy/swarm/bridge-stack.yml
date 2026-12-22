@@ -213,7 +213,7 @@ services:
         component: frontend
 
   # The Xray client tunneling worker's AI-provider traffic out through the
-  # ihor VPN server (see worker/README.md) — a plain SOCKS5 proxy on the
+  # VPN server (see worker/README.md) — a plain SOCKS5 proxy on the
   # worker-net network, not reachable from bridge's own backend/frontend
   # (except backend, over the separate telegram-proxy-net below).
   # Config is a Swarm "config" object built at deploy time from the
