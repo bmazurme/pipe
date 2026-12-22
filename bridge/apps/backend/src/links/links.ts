@@ -1,7 +1,7 @@
 // How the channels (the VPN servers a tunnel can go out through) are doing, judged from probes made from several places. Pure: the
 // service stores the probes, this decides what is worth saying. A channel is a host:port a link of some connection points at; a probe
 // is made from one vantage point (bridge itself, a Pi at home, the cloud VM, a laptop, a beacon in another network) and says how far a
-// connection got — so "blocked from home but fine from the cloud" (what happened to 95.81.127.173) is visible, not guessed.
+// connection got — so "blocked from home but fine from the cloud" (what happened to a former VPN server) is visible, not guessed.
 
 export type ProbeResult =
   | 'ok'

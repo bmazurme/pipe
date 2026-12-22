@@ -16,8 +16,8 @@ const VIEW = {
   status: 'warn',
   reasons: ['Канал vpn-2: не доходит из: ubuntu-white, bridge — нет ответа на SYN (порт или адрес отфильтрован)'],
   channels: [
-    { key: '185.125.231.78:443', name: 'vpn-1', host: '185.125.231.78', port: 443, sni: 'www.samsung.com', state: 'ok', reason: null, cells: [cell('bridge', 'ok'), cell('cloud', 'ok'), cell('ubuntu-white', 'ok')] },
-    { key: '95.81.127.173:443', name: 'vpn-2', host: '95.81.127.173', port: 443, sni: 'www.samsung.com', state: 'partial', reason: 'x', cells: [cell('bridge', 'tcp_timeout', { detail: 'ETIMEDOUT' }), cell('cloud', 'ok'), cell('ubuntu-white', 'tcp_timeout')] },
+    { key: '203.0.113.10:443', name: 'vpn-1', host: '203.0.113.10', port: 443, sni: 'www.samsung.com', state: 'ok', reason: null, cells: [cell('bridge', 'ok'), cell('cloud', 'ok'), cell('ubuntu-white', 'ok')] },
+    { key: '203.0.113.20:443', name: 'vpn-2', host: '203.0.113.20', port: 443, sni: 'www.samsung.com', state: 'partial', reason: 'x', cells: [cell('bridge', 'tcp_timeout', { detail: 'ETIMEDOUT' }), cell('cloud', 'ok'), cell('ubuntu-white', 'tcp_timeout')] },
     { key: '144.225.67.202:443', name: 'PaperVPN', host: '144.225.67.202', port: 443, sni: 'miro.com', state: 'ok', reason: null, cells: [cell('bridge', 'tls_reset'), cell('cloud', 'ok', { stale: true })] },
   ],
   vantages: [
@@ -59,7 +59,7 @@ describe('ChannelsCard', () => {
     const headers = screen.getAllByRole('columnheader').map((header) => header.textContent);
 
     expect(headers).toEqual(['Канал', 'bridge', 'cloud', 'ubuntu-white']);
-    expect(screen.getByText('185.125.231.78:443 · SNI www.samsung.com')).toBeTruthy();
+    expect(screen.getByText('203.0.113.10:443 · SNI www.samsung.com')).toBeTruthy();
   });
 
   it('shows a blocked-from-here channel red from where it fails and green from where it answers — and how it fails', async () => {
