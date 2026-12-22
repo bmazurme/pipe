@@ -20,7 +20,7 @@
     "coverage:check": "npm run clean && tsc -b && node ../scripts/check-coverage.mjs ."
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@pipe/protocol": "*",
     "adm-zip": "^0.6.0",
     "pino": "^10.4.0",
@@ -30,7 +30,7 @@
   "devDependencies": {
     "@types/adm-zip": "^0.6.0",
     "@types/node": "^26.6.12",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "typescript": "^5.7.2"
   },
   "engines": {
