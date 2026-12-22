@@ -3,7 +3,8 @@ import { Alert, Button, Disclosure, Label, Loader, SegmentedRadioGroup, Switch, 
 
 import { usePeekFileMutation, usePeekJobResultMutation } from '../../store/api';
 import styles from './WorkerPage.module.css';
-import { compareWithSource, isMarkdownFile, lineDiff, listResultFiles, readResultText, readSourceText, type DiffLine, type ComparedFile, type ResultFile } from './resultFiles';
+import { triggerBlobDownload } from '../../shared/lib/parcelCrypto';
+import { buildPatchResult, compareWithSource, isMarkdownFile, lineDiff, listResultFiles, readResultText, readSourceText, type DiffLine, type ComparedFile, type ResultFile } from './resultFiles';
 
 // Loaded on first use: the markdown pipeline is large and most job dialogs never open a .md result.
 const MarkdownRenderer = lazy(() => import('@gravity-ui/aikit').then((module) => ({ default: module.MarkdownRenderer })));
@@ -38,6 +39,7 @@ export function ResultFilesSection({ jobId, sourceFileId = null }: ResultFilesSe
   const [showSource, setShowSource] = useState(false);
   const [diff, setDiff] = useState<DiffLine[] | null>(null);
   const [showWhole, setShowWhole] = useState(false);
+  const [patchSkipped, setPatchSkipped] = useState<string[] | null>(null);
 
   // Fetched once, on the first expansion — not on dialog open or on every job poll.
   const load = async () => {
@@ -70,6 +72,15 @@ export function ResultFilesSection({ jobId, sourceFileId = null }: ResultFilesSe
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleDownloadPatch = () => {
+    if (!bytesRef.current || !sourceRef.current) return;
+
+    const { patch, skipped } = buildPatchResult(bytesRef.current, sourceRef.current);
+
+    setPatchSkipped(skipped);
+    triggerBlobDownload(new Blob([patch], { type: 'text/x-diff' }), `job-${jobId}.patch`);
   };
 
   const handleUpdate = (expanded: boolean) => {
@@ -113,6 +124,17 @@ export function ResultFilesSection({ jobId, sourceFileId = null }: ResultFilesSe
             {deleted.length > 0 && (
               <Text variant="body-2" color="secondary">
                 Удалены: {deleted.join(', ')}
+              </Text>
+            )}
+            <Button view="outlined" size="s" onClick={handleDownloadPatch}>
+              Скачать .patch
+            </Button>
+            <Text variant="caption-2" color="secondary">
+              Текст посылки как его видел воркер (со словарной подстановкой, если использовался Purge) — как и в zip. Применить: git apply --check job-{jobId}.patch && git apply job-{jobId}.patch
+            </Text>
+            {patchSkipped !== null && patchSkipped.length > 0 && (
+              <Text variant="body-2" color="secondary">
+                Не вошли в patch (бинарные или слишком большие): {patchSkipped.join(', ')}
               </Text>
             )}
           </>
