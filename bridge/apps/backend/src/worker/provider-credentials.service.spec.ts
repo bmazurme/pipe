@@ -260,7 +260,7 @@ describe('ProviderCredentialsService', () => {
       ]);
 
       await expect(
-        service.resolveForJob(7, 'gpt', null),
+        service.resolveForJob(7, 'deepseek', null),
       ).resolves.toMatchObject({ apiKey: 'sk-ok' });
     });
 
@@ -271,7 +271,7 @@ describe('ProviderCredentialsService', () => {
       ]);
 
       await expect(
-        service.resolveForJob(7, 'gpt', null),
+        service.resolveForJob(7, 'deepseek', null),
       ).resolves.toMatchObject({ apiKey: 'sk-first' });
     });
 
@@ -282,7 +282,7 @@ describe('ProviderCredentialsService', () => {
       ]);
 
       await expect(
-        service.resolveForJob(7, 'gpt', null),
+        service.resolveForJob(7, 'deepseek', null),
       ).resolves.toMatchObject({ apiKey: 'sk-oldest' });
     });
 
