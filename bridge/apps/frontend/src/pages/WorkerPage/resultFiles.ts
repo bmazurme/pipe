@@ -57,6 +57,39 @@ export function lineDiff(before: string, after: string): DiffLine[] | null {
 
   if (a.length > MAX_DIFF_LINES || b.length > MAX_DIFF_LINES) return null;
 
+  const all = editScript(a, b);
+  const out: DiffLine[] = [];
+  let k = 0;
+
+  while (k < all.length) {
+    if (all[k].kind !== ' ') {
+      out.push(all[k]);
+      k += 1;
+      continue;
+    }
+
+    let end = k;
+
+    while (end < all.length && all[end].kind === ' ') end += 1;
+
+    const run = all.slice(k, end);
+    const head = k === 0 ? 0 : DIFF_CONTEXT;
+    const tail = end === all.length ? 0 : DIFF_CONTEXT;
+
+    if (run.length > head + tail + 1) {
+      out.push(...run.slice(0, head), { kind: ' ', text: '…' }, ...run.slice(run.length - tail));
+    } else {
+      out.push(...run);
+    }
+
+    k = end;
+  }
+
+  return out;
+}
+
+// The uncut edit script (every line marked ' ', '+' or '-'), shared by lineDiff and buildPatch.
+function editScript(a: string[], b: string[]): DiffLine[] {
   let start = 0;
 
   while (start < a.length && start < b.length && a[start] === b[start]) start += 1;
@@ -106,34 +139,7 @@ export function lineDiff(before: string, after: string): DiffLine[] | null {
 
   for (let k = endA; k < a.length; k += 1) all.push({ kind: ' ', text: a[k] });
 
-  const out: DiffLine[] = [];
-  let k = 0;
-
-  while (k < all.length) {
-    if (all[k].kind !== ' ') {
-      out.push(all[k]);
-      k += 1;
-      continue;
-    }
-
-    let end = k;
-
-    while (end < all.length && all[end].kind === ' ') end += 1;
-
-    const run = all.slice(k, end);
-    const head = k === 0 ? 0 : DIFF_CONTEXT;
-    const tail = end === all.length ? 0 : DIFF_CONTEXT;
-
-    if (run.length > head + tail + 1) {
-      out.push(...run.slice(0, head), { kind: ' ', text: '…' }, ...run.slice(run.length - tail));
-    } else {
-      out.push(...run);
-    }
-
-    k = end;
-  }
-
-  return out;
+  return all;
 }
 
 export type FileChange = 'added' | 'modified' | 'unchanged';
@@ -173,4 +179,131 @@ export function compareWithSource(result: Uint8Array, source: Uint8Array): { fil
     .sort(byPath);
 
   return { files, deleted };
+}
+
+interface Hunk {
+  header: string;
+  lines: string[];
+}
+
+// Unified-diff hunks (DIFF_CONTEXT lines of context) from an uncut edit script.
+function buildHunks(script: DiffLine[]): Hunk[] {
+  const changes: number[] = [];
+
+  script.forEach((line, index) => {
+    if (line.kind !== ' ') changes.push(index);
+  });
+
+  const hunks: Hunk[] = [];
+  let g = 0;
+
+  while (g < changes.length) {
+    let last = changes[g];
+    let h = g + 1;
+
+    while (h < changes.length && changes[h] - last <= 2 * DIFF_CONTEXT) {
+      last = changes[h];
+      h += 1;
+    }
+
+    const from = Math.max(0, changes[g] - DIFF_CONTEXT);
+    const to = Math.min(script.length, last + DIFF_CONTEXT + 1);
+    let oldStart = 1;
+    let newStart = 1;
+
+    for (let i = 0; i < from; i += 1) {
+      if (script[i].kind !== '+') oldStart += 1;
+      if (script[i].kind !== '-') newStart += 1;
+    }
+
+    const slice = script.slice(from, to);
+    const oldLen = slice.filter((line) => line.kind !== '+').length;
+    const newLen = slice.filter((line) => line.kind !== '-').length;
+    const range = (start: number, len: number) => (len === 1 ? `${start}` : `${len === 0 ? start - 1 : start},${len}`);
+
+    hunks.push({
+      header: `@@ -${range(oldStart, oldLen)} +${range(newStart, newLen)} @@`,
+      lines: slice.map((line) => (line.text.endsWith(NO_EOL) ? `${line.kind}${line.text.slice(0, -NO_EOL.length)}\n\\ No newline at end of file` : `${line.kind}${line.text}`)),
+    });
+    g = h;
+  }
+
+  return hunks;
+}
+
+// A last line without a trailing newline differs from the same text with one: the marker keeps them apart.
+const NO_EOL = '\u0000noeol';
+
+// Null when the bytes are binary (NUL byte or invalid UTF-8) or have more than MAX_DIFF_LINES lines.
+function toLines(data: Uint8Array | undefined): string[] | null {
+  if (!data) return [];
+  if (data.includes(0)) return null;
+
+  let text: string;
+
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(data);
+  } catch {
+    return null;
+  }
+
+  if (text === '') return [];
+
+  const lines = text.split('\n');
+  const endsWithNewline = lines[lines.length - 1] === '';
+
+  if (endsWithNewline) lines.pop();
+  else lines[lines.length - 1] += NO_EOL;
+
+  return lines.length > MAX_DIFF_LINES ? null : lines;
+}
+
+export interface PatchResult {
+  patch: string;
+  // Files that could only be mentioned as «Binary files … differ» (binary or too long).
+  skipped: string[];
+}
+
+// Git-applicable unified diff of the result against its source parcel (manifest and unchanged files left out).
+export function buildPatchResult(result: Uint8Array, source: Uint8Array): PatchResult {
+  const filter = (file: { name: string }) => isListed(file.name);
+  const after = unzipSync(result, { filter });
+  const before = unzipSync(source, { filter });
+  const { files, deleted } = compareWithSource(result, source);
+  const entries = [
+    ...files.filter((file) => file.change !== 'unchanged').map((file) => ({ path: file.path, change: file.change })),
+    ...deleted.map((path) => ({ path, change: 'deleted' as const })),
+  ].sort((x, y) => (x.path < y.path ? -1 : x.path > y.path ? 1 : 0));
+  const out: string[] = [];
+  const skipped: string[] = [];
+
+  for (const { path, change } of entries) {
+    out.push(`diff --git a/${path} b/${path}`);
+
+    if (change === 'added') out.push('new file mode 100644');
+    if (change === 'deleted') out.push('deleted file mode 100644');
+
+    const a = toLines(before[path]);
+    const b = toLines(after[path]);
+
+    if (a === null || b === null) {
+      skipped.push(path);
+      out.push(`Binary files ${change === 'added' ? '/dev/null' : `a/${path}`} and ${change === 'deleted' ? '/dev/null' : `b/${path}`} differ`);
+      continue;
+    }
+
+    const hunks = buildHunks(editScript(a, b));
+
+    if (hunks.length === 0) continue;
+
+    out.push(change === 'added' ? '--- /dev/null' : `--- a/${path}`, change === 'deleted' ? '+++ /dev/null' : `+++ b/${path}`);
+
+    for (const hunk of hunks) out.push(hunk.header, ...hunk.lines);
+  }
+
+  return { patch: out.length ? `${out.join('\n')}\n` : '', skipped };
+}
+
+export function buildPatch(result: Uint8Array, source: Uint8Array): string {
+  return buildPatchResult(result, source).patch;
 }
