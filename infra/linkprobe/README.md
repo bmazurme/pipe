@@ -2,7 +2,7 @@
 
 The Dashboard's «Каналы связи» tile is a matrix: a row per **channel** (a `host:port` a link of some VPN connection points at), a column per
 **vantage point** (a place that probes). One red cell in an otherwise green row is a server that is blocked *from there* and fine from
-elsewhere — what happened to 95.81.127.173, which dropped TCP from home and from the cloud VM while it answered from other networks.
+elsewhere — what happened to one of the former VPN servers, which dropped TCP from home and from the cloud VM while it answered from other networks.
 Without probes from several places that is guesswork.
 
 ```
