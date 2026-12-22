@@ -125,4 +125,35 @@ describe('RunCredentialsService', () => {
     expect((await withCodex.resolve(7, 3, 'sonnet')).codex).toBeNull();
     expect(codex.acquire).toHaveBeenCalledTimes(1);
   });
+
+  it('«gpt» runs on the ChatGPT plan: it leases a Codex sign-in and is never handed an API key', async () => {
+    const codex = {
+      acquire: jest.fn().mockResolvedValue({
+        credentialId: 4,
+        leaseToken: 'g',
+        authJson: '{"tokens":{}}',
+      }),
+    };
+    const withCodex = new RunCredentialsService(
+      claude as unknown as ClaudeCredentialsService,
+      providers as unknown as ProviderCredentialsService,
+      workers as unknown as WorkersService,
+      codex as never,
+    );
+
+    const run = await withCodex.resolve(
+      7,
+      3,
+      'gpt',
+      {},
+      { holder: 'chat turn 9', ttlMs: 7000 },
+    );
+
+    expect(run.codex).toEqual({
+      credentialId: 4,
+      leaseToken: 'g',
+      authJson: '{"tokens":{}}',
+    });
+    expect(codex.acquire).toHaveBeenCalledWith(7, 'chat turn 9', 7000);
+  });
 });

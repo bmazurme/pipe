@@ -36,6 +36,7 @@ import {
 import { isWorkerCapability } from './capabilities';
 import { MAX_JOB_LOG_CHARS, jobLogTruncationMarker } from './worker.limits';
 import { CodexCredentialsService } from './codex-credentials.service';
+import { runsOnCodex } from './codex-models';
 import { ClaudeCredentialsService } from './claude-credentials.service';
 import {
   clock,
@@ -330,7 +331,7 @@ export class WorkerService implements OnModuleInit {
 
     // A Codex job runs only on one of the account's ChatGPT sign-ins: without any it would wait in the queue forever.
     if (
-      dto.model === JobModel.Codex &&
+      runsOnCodex(dto.model) &&
       this.codexCredentials &&
       !(await this.codexCredentials.hasUsable(userId))
     ) {

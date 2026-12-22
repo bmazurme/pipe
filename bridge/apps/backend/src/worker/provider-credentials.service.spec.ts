@@ -34,7 +34,7 @@ describe('ProviderCredentialsService', () => {
 
   it('trims what is stored and turns empty optional fields into null', async () => {
     await service.create(7, {
-      provider: 'gpt',
+      provider: 'deepseek',
       name: '  personal ',
       apiKey: '  sk-abc  ',
       baseUrl: ' ',
@@ -43,12 +43,19 @@ describe('ProviderCredentialsService', () => {
 
     expect(repository.save).toHaveBeenCalledWith({
       userId: 7,
-      provider: 'gpt',
+      provider: 'deepseek',
       name: 'personal',
       apiKey: 'sk-abc',
       baseUrl: null,
       model: null,
     });
+  });
+
+  it('refuses an API key for gpt: it runs on the ChatGPT plan through a Codex sign-in', async () => {
+    await expect(
+      service.create(7, { provider: 'gpt', name: 'x', apiKey: 'sk-abc' }),
+    ).rejects.toThrow('вход Codex');
+    expect(repository.save).not.toHaveBeenCalled();
   });
 
   describe('custom keys', () => {
@@ -70,7 +77,7 @@ describe('ProviderCredentialsService', () => {
         'apiKey is required',
       );
       await expect(
-        service.create(7, { provider: 'gpt', name: 'x' }),
+        service.create(7, { provider: 'deepseek', name: 'x' }),
       ).rejects.toThrow('apiKey is required');
 
       await service.create(7, { ...custom, authScheme: 'none' });
@@ -115,7 +122,7 @@ describe('ProviderCredentialsService', () => {
 
     it('ignores the custom-only settings on a named provider', async () => {
       await service.create(7, {
-        provider: 'gpt',
+        provider: 'deepseek',
         name: 'g',
         apiKey: 'k',
         route: 'vpn',
@@ -124,7 +131,7 @@ describe('ProviderCredentialsService', () => {
 
       expect(repository.save).toHaveBeenCalledWith({
         userId: 7,
-        provider: 'gpt',
+        provider: 'deepseek',
         name: 'g',
         apiKey: 'k',
         baseUrl: null,
@@ -218,7 +225,7 @@ describe('ProviderCredentialsService', () => {
         model: 'm',
       });
 
-      await expect(service.resolveForJob(7, 'gpt', 3)).resolves.toEqual({
+      await expect(service.resolveForJob(7, 'deepseek', 3)).resolves.toEqual({
         apiKey: 'sk-named',
         baseUrl: 'https://x/v1',
         model: 'm',
@@ -226,7 +233,7 @@ describe('ProviderCredentialsService', () => {
       expect(repository.findOneBy).toHaveBeenCalledWith({
         id: 3,
         userId: 7,
-        provider: 'gpt',
+        provider: 'deepseek',
       });
     });
 
@@ -253,7 +260,7 @@ describe('ProviderCredentialsService', () => {
       ]);
 
       await expect(
-        service.resolveForJob(7, 'gpt', null),
+        service.resolveForJob(7, 'deepseek', null),
       ).resolves.toMatchObject({ apiKey: 'sk-ok' });
     });
 
@@ -264,7 +271,7 @@ describe('ProviderCredentialsService', () => {
       ]);
 
       await expect(
-        service.resolveForJob(7, 'gpt', null),
+        service.resolveForJob(7, 'deepseek', null),
       ).resolves.toMatchObject({ apiKey: 'sk-first' });
     });
 
@@ -275,7 +282,7 @@ describe('ProviderCredentialsService', () => {
       ]);
 
       await expect(
-        service.resolveForJob(7, 'gpt', null),
+        service.resolveForJob(7, 'deepseek', null),
       ).resolves.toMatchObject({ apiKey: 'sk-oldest' });
     });
 
@@ -290,10 +297,22 @@ describe('ProviderCredentialsService', () => {
       );
     });
 
+    it('never hands out a key stored for gpt earlier, named or not — gpt runs through Codex', async () => {
+      repository.findOneBy.mockResolvedValue({ apiKey: 'sk-old-openai' });
+      repository.find.mockResolvedValue([{ id: 1, apiKey: 'sk-old-openai' }]);
+
+      await expect(service.resolveForJob(7, 'gpt', 3)).resolves.toBeNull();
+      await expect(service.resolveForJob(7, 'gpt', null)).resolves.toBeNull();
+      expect(repository.findOneBy).not.toHaveBeenCalled();
+      expect(repository.find).not.toHaveBeenCalled();
+    });
+
     it('is null when the account has no key for the provider (the worker then uses its own environment)', async () => {
       repository.find.mockResolvedValue([]);
 
-      await expect(service.resolveForJob(7, 'gpt', null)).resolves.toBeNull();
+      await expect(
+        service.resolveForJob(7, 'deepseek', null),
+      ).resolves.toBeNull();
     });
   });
 

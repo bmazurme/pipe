@@ -181,7 +181,9 @@ export function resolveProvider(
   if (model === 'sonnet' || model === 'opus' || model === 'haiku') {
     return { tool: 'claude', claudeModel: model };
   }
-  if (model === 'codex') return { tool: 'codex' };
+  // «gpt» is the ChatGPT-plan model: it runs through Codex on a leased sign-in (auth.json) and spends the plan's own limits. It never takes an
+  // OpenAI API key — neither the one bridge stores nor OPENAI_API_KEY from the environment.
+  if (model === 'codex' || model === 'gpt') return { tool: 'codex' };
 
   return resolveOpenAiCompatibleConfig(model, env, override);
 }

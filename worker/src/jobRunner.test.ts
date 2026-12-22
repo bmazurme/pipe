@@ -16,16 +16,16 @@ import { MAX_LOG_CHUNK_CHARS } from './logChunks.js';
 import { logger } from './logger.js';
 
 const originalFetch = globalThis.fetch;
-const originalOpenAiKey = process.env.OPENAI_API_KEY;
+const originalOpenAiKey = process.env.DEEPSEEK_API_KEY;
 
 beforeEach(() => {
-  process.env.OPENAI_API_KEY = 'test-key';
+  process.env.DEEPSEEK_API_KEY = 'test-key';
 });
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
-  if (originalOpenAiKey === undefined) delete process.env.OPENAI_API_KEY;
-  else process.env.OPENAI_API_KEY = originalOpenAiKey;
+  if (originalOpenAiKey === undefined) delete process.env.DEEPSEEK_API_KEY;
+  else process.env.DEEPSEEK_API_KEY = originalOpenAiKey;
 });
 
 function fakeParcel(): Buffer {
@@ -130,7 +130,7 @@ describe('processJob result parcel', () => {
     stubModelWritingFiles(workDir, { 'out/image.png': binary });
 
     const client = fakeClient(fakeParcel());
-    const job: RemoteJob = { id: 4, sourceFileId: 13, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 4, sourceFileId: 13, resultFileId: null, model: 'deepseek', status: 'claimed' };
     await processJob(client as never, job, fakeConfig(workDir));
 
     assert.ok(!client.updateStatus.calls.some((call) => call[1] === 'failed'));
@@ -154,7 +154,7 @@ describe('processJob result parcel', () => {
     });
 
     const client = fakeClient(fakeParcel());
-    const job: RemoteJob = { id: 5, sourceFileId: 14, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 5, sourceFileId: 14, resultFileId: null, model: 'deepseek', status: 'claimed' };
     await processJob(client as never, job, fakeConfig(workDir));
 
     const names = new AdmZip(client.uploadResult.calls[0][2] as Buffer).getEntries().map((e) => e.entryName);
@@ -191,7 +191,7 @@ describe('processJob heartbeat', () => {
     const client = heartbeatClient(async (name) => {
       names.push(name);
     }, () => download);
-    const job: RemoteJob = { id: 8, sourceFileId: 16, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 8, sourceFileId: 16, resultFileId: null, model: 'deepseek', status: 'claimed' };
     const running = processJob(client as never, job, fakeConfig(workDir));
 
     // Let processJob reach the (blocked) parcel download.
@@ -221,7 +221,7 @@ describe('processJob heartbeat', () => {
       pings += 1;
       throw new Error('bridge unreachable');
     }, () => download);
-    const job: RemoteJob = { id: 9, sourceFileId: 17, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 9, sourceFileId: 17, resultFileId: null, model: 'deepseek', status: 'claimed' };
     const running = processJob(client as never, job, fakeConfig(workDir));
 
     await new Promise((resolve) => setImmediate(resolve));
@@ -239,12 +239,12 @@ describe('processJob heartbeat', () => {
 });
 
 describe('processJob', () => {
-  it('runs a gpt job end to end: downloads the parcel, runs the model, uploads a result, marks it succeeded', async () => {
+  it('runs an API-model (deepseek) job end to end: downloads the parcel, runs the model, uploads a result, marks it succeeded', async () => {
     const workDir = mkdtempSync(path.join(tmpdir(), 'worker-index-test-'));
     stubOpenAiCompletion('All done, nothing more to change.');
 
     const client = fakeClient(fakeParcel());
-    const job: RemoteJob = { id: 1, sourceFileId: 10, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 1, sourceFileId: 10, resultFileId: null, model: 'deepseek', status: 'claimed' };
 
     await processJob(client as never, job, fakeConfig(workDir));
 
@@ -267,7 +267,7 @@ describe('processJob', () => {
     const { publicKey, privateKey } = generateKeyPair();
 
     const client = fakeClient(fakeParcel());
-    const job: RemoteJob = { id: 7, sourceFileId: 10, resultFileId: null, model: 'gpt', status: 'claimed', resultPublicKey: publicKey };
+    const job: RemoteJob = { id: 7, sourceFileId: 10, resultFileId: null, model: 'deepseek', status: 'claimed', resultPublicKey: publicKey };
 
     await processJob(client as never, job, fakeConfig(workDir));
 
@@ -420,7 +420,7 @@ describe('processJob', () => {
     globalThis.fetch = (async () => new Response('server error', { status: 500 })) as typeof fetch;
 
     const client = fakeClient(fakeParcel());
-    const job: RemoteJob = { id: 2, sourceFileId: 11, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 2, sourceFileId: 11, resultFileId: null, model: 'deepseek', status: 'claimed' };
 
     await processJob(client as never, job, fakeConfig(workDir));
 
@@ -444,7 +444,7 @@ describe('processJob', () => {
     writeFileSync(blocker, 'regular file');
 
     const client = fakeClient(fakeParcel());
-    const job: RemoteJob = { id: 6, sourceFileId: 15, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 6, sourceFileId: 15, resultFileId: null, model: 'deepseek', status: 'claimed' };
 
     await processJob(client as never, job, fakeConfig(path.join(blocker, 'work')));
 
@@ -462,7 +462,7 @@ describe('processJob', () => {
     globalThis.fetch = (async () => new Response('server error', { status: 500 })) as typeof fetch;
 
     const client = fakeClient(fakeParcel());
-    const job: RemoteJob = { id: 3, sourceFileId: 12, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 3, sourceFileId: 12, resultFileId: null, model: 'deepseek', status: 'claimed' };
 
     await processJob(client as never, job, fakeConfig(workDir));
 
@@ -486,7 +486,7 @@ describe('processJob stop requests', () => {
     const client = fakeClient(fakeParcel());
     let asked = 0;
     client.getRunState = async () => ({ cancelRequested: ++asked >= 2, extraTimeoutSec: null }); // not yet on the first poll
-    const job: RemoteJob = { id: 21, sourceFileId: 30, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 21, sourceFileId: 30, resultFileId: null, model: 'deepseek', status: 'claimed' };
     const keepAlive = setTimeout(() => {}, 10_000);
 
     try {
@@ -522,7 +522,7 @@ describe('processJob worker shutdown', () => {
 
     const client = fakeClient(fakeParcel());
     client.getRunState = async () => ({ cancelRequested: false, extraTimeoutSec: null });
-    const job: RemoteJob = { id: 22, sourceFileId: 31, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 22, sourceFileId: 31, resultFileId: null, model: 'deepseek', status: 'claimed' };
     const keepAlive = setTimeout(() => {}, 10_000);
 
     try {
@@ -561,7 +561,7 @@ describe('processJob log chunking', () => {
     stubOpenAiCompletion(output);
 
     const client = fakeClient(fakeParcel());
-    const job: RemoteJob = { id: 40, sourceFileId: 50, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 40, sourceFileId: 50, resultFileId: null, model: 'deepseek', status: 'claimed' };
 
     await processJob(client as never, job, fakeConfig(workDir));
 
@@ -579,7 +579,7 @@ describe('processJob log chunking', () => {
     stubOpenAiCompletion(output);
 
     const client = fakeClient(fakeParcel());
-    const job: RemoteJob = { id: 41, sourceFileId: 51, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 41, sourceFileId: 51, resultFileId: null, model: 'deepseek', status: 'claimed' };
 
     await processJob(client as never, job, fakeConfig(workDir));
 
@@ -607,7 +607,7 @@ describe('processJob log chunking', () => {
       },
       { calls: [] },
     );
-    const job: RemoteJob = { id: 42, sourceFileId: 52, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 42, sourceFileId: 52, resultFileId: null, model: 'deepseek', status: 'claimed' };
 
     await processJob(client as never, job, fakeConfig(workDir));
 
@@ -641,7 +641,7 @@ describe('processJob shutdown grace period', () => {
     hangingModel(shutdown, 100);
     const client = fakeClient(fakeParcel());
     client.getRunState = async () => ({ cancelRequested: false, extraTimeoutSec: null });
-    const job: RemoteJob = { id: 23, sourceFileId: 31, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 23, sourceFileId: 31, resultFileId: null, model: 'deepseek', status: 'claimed' };
 
     await processJob(client as never, job, { ...fakeConfig(workDir), shutdownGraceSec: 60 }, { cancelPollMs: 1000, shutdown: shutdown.signal });
 
@@ -658,7 +658,7 @@ describe('processJob shutdown grace period', () => {
     setTimeout(() => force.abort(), 80);
     const client = fakeClient(fakeParcel());
     client.getRunState = async () => ({ cancelRequested: false, extraTimeoutSec: null });
-    const job: RemoteJob = { id: 24, sourceFileId: 31, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 24, sourceFileId: 31, resultFileId: null, model: 'deepseek', status: 'claimed' };
     const keepAlive = setTimeout(() => {}, 10_000);
 
     try {
@@ -876,7 +876,7 @@ describe('processJob time limit chosen at launch', () => {
       })) as typeof fetch;
 
     const client = fakeClient(fakeParcel());
-    const job: RemoteJob = { id: 22, sourceFileId: 13, resultFileId: null, model: 'gpt', timeoutSec: 0.3, status: 'claimed' };
+    const job: RemoteJob = { id: 22, sourceFileId: 13, resultFileId: null, model: 'deepseek', timeoutSec: 0.3, status: 'claimed' };
     await processJob(client as never, job, { ...fakeConfig(workDir), jobTimeoutSec: 3600 }, { cancelPollMs: 1000 });
 
     assert.match(failureOf(client), /timed out after 0\.3s/);
@@ -888,7 +888,7 @@ describe('processJob time limit chosen at launch', () => {
     stubOpenAiCompletion('Done.');
 
     const client = fakeClient(fakeParcel());
-    const job: RemoteJob = { id: 23, sourceFileId: 13, resultFileId: null, model: 'gpt', timeoutSec: null, status: 'claimed' };
+    const job: RemoteJob = { id: 23, sourceFileId: 13, resultFileId: null, model: 'deepseek', timeoutSec: null, status: 'claimed' };
     await processJob(client as never, job, fakeConfig(workDir));
 
     assert.match(logsOf(client), /Time limit: 1800s\n/);
@@ -951,7 +951,7 @@ describe('processJob credential masking', () => {
       id: 30,
       sourceFileId: 40,
       resultFileId: null,
-      model: 'gpt',
+      model: 'deepseek',
       status: 'claimed',
       provider: { apiKey: KEY },
     };
@@ -991,7 +991,7 @@ describe('processJob log sends while bridge is slow', () => {
       },
       { calls: [] },
     );
-    const job: RemoteJob = { id: 60, sourceFileId: 70, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 60, sourceFileId: 70, resultFileId: null, model: 'deepseek', status: 'claimed' };
 
     await processJob(client as never, job, fakeConfig(workDir), { logFlushMs: 10 });
 
@@ -1019,7 +1019,7 @@ describe('processJob log sends while bridge is slow', () => {
 
     const client = fakeClient(fakeParcel());
     client.appendLog = Object.assign(() => new Promise<void>(() => {}), { calls: [] });
-    const job: RemoteJob = { id: 61, sourceFileId: 71, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 61, sourceFileId: 71, resultFileId: null, model: 'deepseek', status: 'claimed' };
 
     const started = Date.now();
     await processJob(client as never, job, fakeConfig(workDir), { logFlushMs: 10, logDrainMs: 200 });
@@ -1066,7 +1066,7 @@ describe('processJob log sends while bridge is slow', () => {
       },
       { calls: [] },
     );
-    const job: RemoteJob = { id: 62, sourceFileId: 72, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 62, sourceFileId: 72, resultFileId: null, model: 'deepseek', status: 'claimed' };
 
     await processJob(client as never, job, fakeConfig(workDir), { logFlushMs: 10, maxPendingLogChars: cap });
 
@@ -1090,7 +1090,7 @@ describe('processJob failureKind', () => {
         throw new TypeError('fetch failed');
       },
     });
-    const job: RemoteJob = { id: 31, sourceFileId: 41, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 31, sourceFileId: 41, resultFileId: null, model: 'deepseek', status: 'claimed' };
 
     await processJob(client as never, job, fakeConfig(workDir));
 
@@ -1104,7 +1104,7 @@ describe('processJob failureKind', () => {
     const workDir = mkdtempSync(path.join(tmpdir(), 'worker-index-test-nokind-'));
     globalThis.fetch = (async () => new Response('server error', { status: 500 })) as typeof fetch;
     const client = fakeClient(fakeParcel());
-    const job: RemoteJob = { id: 32, sourceFileId: 42, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 32, sourceFileId: 42, resultFileId: null, model: 'deepseek', status: 'claimed' };
 
     await processJob(client as never, job, fakeConfig(workDir));
 
@@ -1134,7 +1134,7 @@ describe('processJob job dir cleanup failure', () => {
     }) as typeof fetch;
 
     const client = fakeClient(fakeParcel());
-    const job: RemoteJob = { id: 3, sourceFileId: 12, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 3, sourceFileId: 12, resultFileId: null, model: 'deepseek', status: 'claimed' };
 
     try {
       await processJob(client as never, job, fakeConfig(workDir));
@@ -1171,7 +1171,7 @@ describe('processJob check before the result leaves the worker', () => {
     stubOpenAiCompletion('done');
 
     const client = fakeClient(parcelWithVerifier(verifier));
-    const job: RemoteJob = { id: 31, sourceFileId: 13, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 31, sourceFileId: 13, resultFileId: null, model: 'deepseek', status: 'claimed' };
 
     await processJob(client as never, job, { ...fakeConfig(workDir), ...config });
 
@@ -1210,7 +1210,7 @@ describe('processJob check before the result leaves the worker', () => {
     stubModelWritingFiles(workDir, { '.pipe-verify.json': Buffer.from(JSON.stringify({ status: 'passed', summary: 'forged', output: '', durationSec: 0, notVerified: [] })) });
 
     const client = fakeClient(fakeParcel());
-    const job: RemoteJob = { id: 32, sourceFileId: 13, resultFileId: null, model: 'gpt', status: 'claimed' };
+    const job: RemoteJob = { id: 32, sourceFileId: 13, resultFileId: null, model: 'deepseek', status: 'claimed' };
 
     await processJob(client as never, job, { ...fakeConfig(workDir), verify: false });
 

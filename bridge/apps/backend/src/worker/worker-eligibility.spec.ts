@@ -79,7 +79,7 @@ describe('claimEligibilitySql', () => {
     const params: unknown[] = [];
 
     expect(claimEligibilitySql(null, params)).toBe(
-      ` AND "targetWorkerId" IS NULL AND "requiredCapability" IS NULL AND model::text NOT IN ('custom', 'codex')`,
+      ` AND "targetWorkerId" IS NULL AND "requiredCapability" IS NULL AND model::text NOT IN ('custom', 'codex', 'gpt')`,
     );
     expect(params).toEqual([]);
   });
@@ -206,6 +206,18 @@ describe('Codex', () => {
     ).toBeNull();
   });
 
+  it('«gpt» is held to the Codex rules: an old worker cannot take it, and the queue SQL treats it like codex', () => {
+    expect(
+      whyWorkerCannotRun(worker({ version: '0.2.0' }), {
+        model: 'gpt' as never,
+      }),
+    ).toContain('cannot run Codex');
+    expect(whyWorkerCannotRun(worker(), { model: 'gpt' as never })).toBeNull();
+    expect(
+      claimEligibilitySql(worker({ version: '0.2.0' }), [1, 2, 3, 4, 5]),
+    ).toContain(`model::text NOT IN ('codex', 'gpt')`);
+  });
+
   it('claimEligibilitySql: an old worker never gets a Codex job; a new one only while the account has a free sign-in', () => {
     const old = claimEligibilitySql(
       worker({ version: '0.2.0' }),
@@ -213,9 +225,9 @@ describe('Codex', () => {
     );
     const fresh = claimEligibilitySql(worker(), [1, 2, 3, 4, 5]);
 
-    expect(old).toContain(`AND model::text <> 'codex'`);
+    expect(old).toContain(`AND model::text NOT IN ('codex', 'gpt')`);
     expect(fresh).toContain(
-      `model::text <> 'codex' OR EXISTS (SELECT 1 FROM codex_credentials cc WHERE cc."userId" = $4`,
+      `model::text NOT IN ('codex', 'gpt') OR EXISTS (SELECT 1 FROM codex_credentials cc WHERE cc."userId" = $4`,
     );
     expect(fresh).toContain(`cc."authFailedAt" IS NULL`);
     expect(fresh).toContain(`cc."leaseUntil" < now()`);
@@ -223,15 +235,15 @@ describe('Codex', () => {
 
   it('claimCustomChatSql: the same for a Codex chat ($3 is the account there)', () => {
     expect(claimCustomChatSql(null, [1, 2, 3])).toContain(
-      `c.model::text <> 'codex'`,
+      `c.model::text NOT IN ('codex', 'gpt')`,
     );
     expect(
       claimCustomChatSql({ id: 9, version: '0.2.0' }, [1, 2, 3]),
-    ).toContain(`AND c.model::text <> 'codex'`);
+    ).toContain(`AND c.model::text NOT IN ('codex', 'gpt')`);
     expect(
       claimCustomChatSql({ id: 9, version: '0.3.0' }, [1, 2, 3]),
     ).toContain(
-      `c.model::text <> 'codex' OR EXISTS (SELECT 1 FROM codex_credentials cc WHERE cc."userId" = $3`,
+      `c.model::text NOT IN ('codex', 'gpt') OR EXISTS (SELECT 1 FROM codex_credentials cc WHERE cc."userId" = $3`,
     );
   });
 });

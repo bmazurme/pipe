@@ -73,7 +73,7 @@ const renderCard = () =>
 async function startCustom(user: ReturnType<typeof userEvent.setup>) {
   renderCard();
   await screen.findByText(/Ключей пока нет/);
-  await user.click(screen.getByText('GPT'));
+  await user.click(screen.getByText('DeepSeek'));
   await user.click(await screen.findByText('Другая модель (свой сервер)'));
 }
 
@@ -226,7 +226,7 @@ describe('ProviderCredentialsCard — a custom model', () => {
     await user.click(screen.getByRole('button', { name: 'Добавить ключ' }));
 
     await waitFor(() => expect(posted).toHaveLength(1));
-    expect(posted[0].body).toEqual({ provider: 'gpt', name: 'рабочий', apiKey: 'sk-1' });
+    expect(posted[0].body).toEqual({ provider: 'deepseek', name: 'рабочий', apiKey: 'sk-1' });
     expect(within(document.body).queryByText('Заголовки')).toBeNull();
   });
 });

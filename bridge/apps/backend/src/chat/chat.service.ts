@@ -22,6 +22,7 @@ import { CodexCredentialsService } from '../worker/codex-credentials.service';
 import { WorkerService } from '../worker/worker.service';
 import { ClaimedTurnHistoryEntry } from './dto/claimed-turn-response.dto';
 import { CreateChatDto } from './dto/create-chat.dto';
+import { runsOnCodex } from '../worker/codex-models';
 import { Chat, ChatModel } from './entities/chat.entity';
 import { ChatAttachment } from './entities/chat-attachment.entity';
 import {
@@ -110,7 +111,7 @@ export class ChatService {
 
     // A Codex chat runs only on one of the account's ChatGPT sign-ins: without any its turns would wait forever.
     if (
-      dto.model === ChatModel.Codex &&
+      runsOnCodex(dto.model) &&
       this.codexCredentials &&
       !(await this.codexCredentials.hasUsable(userId))
     ) {

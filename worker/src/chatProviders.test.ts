@@ -24,6 +24,11 @@ describe('resolveChatProvider', () => {
   });
 
   it('throws a clear error when the openai-compatible key is missing', () => {
-    assert.throws(() => resolveChatProvider('gpt', {}), /OPENAI_API_KEY/);
+    assert.throws(() => resolveChatProvider('deepseek', {}), /DEEPSEEK_API_KEY/);
+  });
+
+  it('runs a gpt chat through Codex on the ChatGPT plan, never an API key', () => {
+    assert.deepEqual(resolveChatProvider('gpt', {}), { tool: 'codex' });
+    assert.deepEqual(resolveChatProvider('gpt', { OPENAI_API_KEY: 'sk-x' }, { apiKey: 'sk-stored' }), { tool: 'codex' });
   });
 });

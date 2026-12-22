@@ -147,10 +147,10 @@ export const IMPROVE_MODELS = [
 // says which server it runs on, and no new column is needed. The key is checked when the job is made (WorkerService.create).
 const CUSTOM_MODEL = /^custom:(\d+)$/;
 
-// The model that checks a result (worker/src/review.ts): any model a job can run on, except the router's 'auto' (it checks nothing, it picks) and Codex
+// The model that checks a result (worker/src/review.ts): any model a job can run on, except the router's 'auto' (it checks nothing, it picks) and Codex and GPT (which runs through it)
 // (its sign-in is leased to one run and cannot be shared by two).
 export function requireReviewModel(model: string): void {
-  if (model === 'auto' || model === 'codex') {
+  if (model === 'auto' || model === 'codex' || model === 'gpt') {
     throw new BadRequestException(`Эта модель не может проверять: ${model}`);
   }
 

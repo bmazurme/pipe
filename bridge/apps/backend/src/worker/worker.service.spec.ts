@@ -515,12 +515,12 @@ describe('WorkerService', () => {
         await service.create(7, {
           sourceFileId: 1,
           model: JobModel.Sonnet,
-          reviewModel: JobModel.Gpt,
+          reviewModel: JobModel.Haiku,
         });
         await service.create(7, {
           sourceFileId: 1,
           model: JobModel.Sonnet,
-          reviewModel: JobModel.Gpt,
+          reviewModel: JobModel.Haiku,
           reviewMaxRounds: 0,
         });
 
@@ -538,8 +538,8 @@ describe('WorkerService', () => {
         await expect(
           service.create(7, {
             sourceFileId: 1,
-            model: JobModel.Gpt,
-            reviewModel: JobModel.Gpt,
+            model: JobModel.Qwen,
+            reviewModel: JobModel.Qwen,
           }),
         ).rejects.toThrow(/другая модель/);
         expect(repository.save).not.toHaveBeenCalled();

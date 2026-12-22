@@ -17,7 +17,7 @@ import { MODEL_OPTIONS } from './constants';
 
 const SAME = '';
 const NO_CONTEXT = 'none';
-const PROVIDER_MODELS: WorkerJobModel[] = ['gpt', 'deepseek', 'qwen', 'custom'];
+const PROVIDER_MODELS: WorkerJobModel[] = ['deepseek', 'qwen', 'custom'];
 
 interface RetryJobButtonProps {
   job: WorkerJob;

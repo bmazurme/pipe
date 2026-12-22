@@ -53,7 +53,7 @@ const TIMEOUT_OPTIONS = [
   { value: '14400', content: '4 ч' },
 ];
 
-const PROVIDER_MODELS: WorkerJobModel[] = ['gpt', 'deepseek', 'qwen', 'custom'];
+const PROVIDER_MODELS: WorkerJobModel[] = ['deepseek', 'qwen', 'custom'];
 
 // A per-viewer convenience only — storage can be blocked or throw, and the
 // form must work identically without it.

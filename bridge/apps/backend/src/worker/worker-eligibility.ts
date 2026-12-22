@@ -1,3 +1,4 @@
+import { CODEX_MODELS_SQL, runsOnCodex } from './codex-models';
 import type { WorkerCapability } from './capabilities';
 import { freeCodexSql } from './codex-credentials.service';
 import { AVOID_WORKER_MS } from './infra-failure';
@@ -68,7 +69,7 @@ export function whyWorkerCannotRun(
   if (worker.models !== null && !worker.models.includes(job.model)) {
     return `Worker "${worker.name}" is not set up to run ${job.model}`;
   }
-  if (job.model === 'codex' && !workerSupportsCodex(worker.version)) {
+  if (runsOnCodex(job.model) && !workerSupportsCodex(worker.version)) {
     return `Worker "${worker.name}" runs an old version (${worker.version ?? 'unknown'}) that cannot run Codex — update it`;
   }
   if (job.model === 'custom') {
@@ -115,7 +116,7 @@ export function claimEligibilitySql(
   unavailableCapabilities: readonly string[] = [],
 ): string {
   if (!worker) {
-    return ` AND "targetWorkerId" IS NULL AND "requiredCapability" IS NULL AND model::text NOT IN ('custom', 'codex')`;
+    return ` AND "targetWorkerId" IS NULL AND "requiredCapability" IS NULL AND model::text NOT IN ('custom', ${CODEX_MODELS_SQL})`;
   }
 
   // R4: an automatic retry stays off the worker that just failed it for a while (see AVOID_WORKER_MS); then any worker may take it.
@@ -134,8 +135,8 @@ export function claimEligibilitySql(
   // A Codex job goes only to a worker that can run Codex, and only while one of the account's sign-ins is free ($4 is the account): otherwise it waits
   // in the queue instead of being claimed and failed.
   eligibility += workerSupportsCodex(worker.version)
-    ? ` AND (model::text <> 'codex' OR EXISTS (${freeCodexSql('$4')}))`
-    : ` AND model::text <> 'codex'`;
+    ? ` AND (model::text NOT IN (${CODEX_MODELS_SQL}) OR EXISTS (${freeCodexSql('$4')}))`
+    : ` AND model::text NOT IN (${CODEX_MODELS_SQL})`;
 
   params.push(
     (worker.capabilities ?? []).filter(
@@ -170,8 +171,8 @@ function claimCodexChatSql(
   worker: { id: number; version: string | null } | null,
 ): string {
   return worker && workerSupportsCodex(worker.version)
-    ? ` AND (c.model::text <> 'codex' OR EXISTS (${freeCodexSql('$3')}))`
-    : ` AND c.model::text <> 'codex'`;
+    ? ` AND (c.model::text NOT IN (${CODEX_MODELS_SQL}) OR EXISTS (${freeCodexSql('$3')}))`
+    : ` AND c.model::text NOT IN (${CODEX_MODELS_SQL})`;
 }
 
 // The first worker release that can run a chat turn pinned to a capability (chatTurn.ts's dispatch on turn.requiredCapability, e.g.

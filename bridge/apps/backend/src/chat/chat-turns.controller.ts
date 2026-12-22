@@ -11,6 +11,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { runsOnCodex } from '../worker/codex-models';
 import { Response } from 'express';
 
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -18,7 +19,6 @@ import { MachineOnly } from '../auth/decorators/machine-only.decorator';
 import { WorkerKeyAllowed } from '../auth/decorators/worker-key-allowed.decorator';
 import { JwtOrApiKeyGuard } from '../auth/guards/jwt-or-api-key.guard';
 import { TURN_LEASE_MS } from '../worker/codex-credentials.service';
-import { ChatModel } from './entities/chat.entity';
 import { RunCredentialsService } from '../worker/run-credentials.service';
 import { WorkersService } from '../worker/workers.service';
 import { sendAttachment } from './attachments';
@@ -121,7 +121,7 @@ export class ChatTurnsController {
     const { claudeToken, provider, codex } = resolved;
 
     // A Codex turn needs a free ChatGPT sign-in; another claim may have taken the last one since this turn was offered: it waits again.
-    if (claimed.chat.model === ChatModel.Codex && !codex) {
+    if (runsOnCodex(claimed.chat.model) && !codex) {
       await this.chatService.returnToPending(claimed.message.id);
       res.status(HttpStatus.NO_CONTENT).end();
       return;

@@ -1,3 +1,4 @@
+import { runsOnCodex } from './codex-models';
 import { JobModel } from './entities/job.entity';
 
 // The check of a result by a second model (Job.reviewModel, worker/src/review.ts). What may be asked for, in one place.
@@ -19,8 +20,8 @@ export function whyReviewerUnusable(
   job: { model: JobModel; providerCredentialId?: number | null },
   review: { model: JobModel; providerCredentialId?: number | null },
 ): string | null {
-  if (review.model === JobModel.Codex) {
-    return 'Codex не может проверять результат: его вход выдаётся одному запуску и не делится на два';
+  if (runsOnCodex(review.model)) {
+    return 'Codex (и GPT, который идёт через него) не может проверять результат: его вход выдаётся одному запуску и не делится на два';
   }
 
   if (review.model === JobModel.Custom && review.providerCredentialId == null) {

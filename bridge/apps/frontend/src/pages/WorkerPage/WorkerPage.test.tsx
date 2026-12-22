@@ -158,7 +158,7 @@ describe('WorkerPage', () => {
         const url = request.url;
         if (url.endsWith('/worker/provider-credentials') && request.method === 'POST') {
           createdBody = JSON.parse(await request.clone().text());
-          return jsonResponse({ id: 1, provider: 'gpt', name: 'work', keyHint: '…1234', baseUrl: null, model: null, createdAt: '2026-10-14T00:00:00.000Z' });
+          return jsonResponse({ id: 1, provider: 'deepseek', name: 'work', keyHint: '…1234', baseUrl: null, model: null, createdAt: '2026-10-14T00:00:00.000Z' });
         }
         if (url.endsWith('/vpn/connections')) return jsonResponse(VPN_CONNECTIONS);
         if (url.includes('/worker/jobs')) return jsonResponse(JOBS);
@@ -172,7 +172,7 @@ describe('WorkerPage', () => {
     await user.type(screen.getByPlaceholderText('API-ключ'), 'sk-proj-test-1234');
     await user.click(screen.getByRole('button', { name: 'Добавить ключ' }));
 
-    await waitFor(() => expect(createdBody).toEqual({ provider: 'gpt', name: 'work', apiKey: 'sk-proj-test-1234' }));
+    await waitFor(() => expect(createdBody).toEqual({ provider: 'deepseek', name: 'work', apiKey: 'sk-proj-test-1234' }));
   });
 
   it('lists stored provider keys by a hint only, and deletes one', async () => {

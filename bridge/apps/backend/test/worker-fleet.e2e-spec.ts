@@ -801,18 +801,22 @@ describe('Worker fleet (e2e)', () => {
         request(server()).post('/api/v1/worker/provider-credentials'),
         accessToken,
       )
-        .send({ provider: 'gpt', name: 'mine', apiKey: 'sk-mine-0001' })
+        .send({ provider: 'deepseek', name: 'mine', apiKey: 'sk-mine-0001' })
         .expect(201);
       const theirs = await as(
         request(server()).post('/api/v1/worker/provider-credentials'),
         other.accessToken,
       )
-        .send({ provider: 'gpt', name: 'theirs', apiKey: 'sk-theirs-0002' })
+        .send({
+          provider: 'deepseek',
+          name: 'theirs',
+          apiKey: 'sk-theirs-0002',
+        })
         .expect(201);
       const file = await app
         .get(StorageService)
         .createFromBuffer(userId, parcelZip(), 'p.zip');
-      const create = (providerCredentialId: number, model = 'gpt') =>
+      const create = (providerCredentialId: number, model = 'deepseek') =>
         as(request(server()).post('/api/v1/worker/jobs'), accessToken).send({
           sourceFileId: file.id,
           model,
@@ -822,6 +826,17 @@ describe('Worker fleet (e2e)', () => {
       await create((mine.body as { id: number }).id).expect(201);
       await create((theirs.body as { id: number }).id).expect(400);
       await create((mine.body as { id: number }).id, 'qwen').expect(400);
+    });
+
+    it('refuses an API key for gpt: it runs on the ChatGPT plan through a Codex sign-in', async () => {
+      const { accessToken } = await owner();
+
+      await as(
+        request(server()).post('/api/v1/worker/provider-credentials'),
+        accessToken,
+      )
+        .send({ provider: 'gpt', name: 'openai', apiKey: 'sk-openai-0009' })
+        .expect(400);
     });
 
     it('can be deleted', async () => {

@@ -62,6 +62,13 @@ export class ProviderCredentialsService {
     userId: number,
     input: CreateProviderCredentialDto,
   ): Promise<ProviderCredential> {
+    // «gpt» runs on the ChatGPT plan through a Codex sign-in (codex-credentials), never on an API key.
+    if (input.provider === 'gpt') {
+      throw new BadRequestException(
+        'GPT работает на подписке ChatGPT через вход Codex, а не по API-ключу: загрузите auth.json на странице Worker → «Codex (подписка ChatGPT)»',
+      );
+    }
+
     const custom = input.provider === 'custom';
     const authScheme = custom ? (input.authScheme ?? 'bearer') : 'bearer';
     const apiKey = input.apiKey?.trim() ?? '';
@@ -171,7 +178,8 @@ export class ProviderCredentialsService {
     model: string,
     credentialId: number | null,
   ): Promise<ClaimedProviderDto | null> {
-    if (!isProviderModel(model)) {
+    // «gpt» has no API-key path any more (it runs through Codex, see codex-models.ts): a key stored for it earlier is never handed out.
+    if (!isProviderModel(model) || model === 'gpt') {
       return null;
     }
 
@@ -224,6 +232,7 @@ export class ProviderCredentialsService {
        WHERE id IN (
          SELECT id FROM provider_credentials
          WHERE "userId" = $1
+           AND provider <> 'gpt'
            AND ("probeClaimedAt" IS NULL OR "probeClaimedAt" <= $3)
            AND ("probedAt" IS NULL OR "probedAt" <= $4)
            AND ("allowedWorkerIds" IS NULL OR ($5::int IS NOT NULL AND $5::int = ANY("allowedWorkerIds")))
