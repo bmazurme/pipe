@@ -12,10 +12,10 @@
     "clean": "node -e \"for (const p of ['dist','tsconfig.tsbuildinfo']) require('fs').rmSync(p,{recursive:true,force:true})\"",
     "dev": "tsc -b -w",
     "start": "node dist/cli.js",
-    "test": "npm run clean && tsc -b && node --test --test-concurrency=1 'dist/**/*.test.js'",
-    "test:coverage": "npm run clean && tsc -b && node --test --experimental-test-coverage --test-concurrency=1 'dist/**/*.test.js'",
+    "test": "npm run clean && tsc -b && node --import ./dist/testHome.js --test --test-concurrency=1 'dist/**/*.test.js'",
+    "test:coverage": "npm run clean && tsc -b && node --import ./dist/testHome.js --test --experimental-test-coverage --test-concurrency=1 'dist/**/*.test.js'",
     "lint": "eslint .",
-    "coverage:check": "npm run clean && tsc -b && node ../scripts/check-coverage.mjs . -- --test-concurrency=1"
+    "coverage:check": "npm run clean && tsc -b && node ../scripts/check-coverage.mjs . -- --import ./dist/testHome.js --test-concurrency=1"
   },
   "dependencies": {
     "@pipe/protocol": "*",

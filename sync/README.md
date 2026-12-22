@@ -272,3 +272,11 @@ HTTPS_PROXY=http://user:pass@proxy.example.com:8080 sync-cli push bridge
   только самая свежая (см. `pack.ts`/`pull.ts`), более старая останется
   висеть в хранилище нескачанной.
 - Авторизация — через один и тот же bridge-аккаунт на обеих машинах.
+
+## SYNC_HOME
+
+По умолчанию `sync.config.json`, `.sync-credentials.json`, `.sync-state.json`,
+`.sync-agent-state.json`, `.gitlab-worker-state.json` и `.agent-work/` лежат рядом
+с CLI. `SYNC_HOME=/путь` переносит их в другую директорию (словари остаются
+относительно CLI). Тесты (`npm test`) сами ставят `SYNC_HOME` во временную
+директорию через `dist/testHome.js`, так что настоящие файлы не трогаются.
