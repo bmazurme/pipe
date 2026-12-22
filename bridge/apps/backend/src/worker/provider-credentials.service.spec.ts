@@ -174,7 +174,7 @@ describe('ProviderCredentialsService', () => {
       await expect(
         service.resolveForJob(7, 'custom', null),
       ).resolves.toBeNull();
-      expect(repository.findOne).not.toHaveBeenCalled();
+      expect(repository.find).not.toHaveBeenCalled();
     });
 
     it('lists a custom key without its secret: header names only, a price as a number', () => {
@@ -215,7 +215,7 @@ describe('ProviderCredentialsService', () => {
       await expect(
         service.resolveForJob(7, 'sonnet', null),
       ).resolves.toBeNull();
-      expect(repository.findOne).not.toHaveBeenCalled();
+      expect(repository.find).not.toHaveBeenCalled();
     });
 
     it('uses the credential the job named, when it is the account’s and the provider’s', async () => {
@@ -238,28 +238,57 @@ describe('ProviderCredentialsService', () => {
     });
 
     it('falls back to the account’s first key for the provider', async () => {
-      repository.findOne.mockResolvedValue({
-        apiKey: 'sk-first',
-        baseUrl: null,
-        model: null,
-      });
+      repository.find.mockResolvedValue([
+        { id: 1, apiKey: 'sk-first', baseUrl: null, model: null },
+      ]);
 
       await expect(service.resolveForJob(7, 'deepseek', null)).resolves.toEqual(
         { apiKey: 'sk-first', baseUrl: null, model: null },
       );
-      expect(repository.findOne).toHaveBeenCalledWith({
+      expect(repository.find).toHaveBeenCalledWith({
         where: { userId: 7, provider: 'deepseek' },
         order: { id: 'ASC' },
       });
     });
 
+    it('skips a key the probe found out of money or refused, and takes the next working one', async () => {
+      repository.find.mockResolvedValue([
+        { id: 1, apiKey: 'sk-dry', probeStatus: 'quota' },
+        { id: 2, apiKey: 'sk-revoked', probeStatus: 'auth' },
+        { id: 3, apiKey: 'sk-ok', probeStatus: 'ok' },
+        { id: 4, apiKey: 'sk-later', probeStatus: null },
+      ]);
+
+      await expect(
+        service.resolveForJob(7, 'gpt', null),
+      ).resolves.toMatchObject({ apiKey: 'sk-ok' });
+    });
+
+    it('does not skip a key only because the probe could not reach the provider or got an odd answer', async () => {
+      repository.find.mockResolvedValue([
+        { id: 1, apiKey: 'sk-first', probeStatus: 'unreachable' },
+        { id: 2, apiKey: 'sk-second', probeStatus: 'ok' },
+      ]);
+
+      await expect(
+        service.resolveForJob(7, 'gpt', null),
+      ).resolves.toMatchObject({ apiKey: 'sk-first' });
+    });
+
+    it('still hands over the oldest key when every key is marked dead (the mark can be a day stale)', async () => {
+      repository.find.mockResolvedValue([
+        { id: 1, apiKey: 'sk-oldest', probeStatus: 'quota' },
+        { id: 2, apiKey: 'sk-newer', probeStatus: 'auth' },
+      ]);
+
+      await expect(
+        service.resolveForJob(7, 'gpt', null),
+      ).resolves.toMatchObject({ apiKey: 'sk-oldest' });
+    });
+
     it('falls back when the named credential is gone', async () => {
       repository.findOneBy.mockResolvedValue(null);
-      repository.findOne.mockResolvedValue({
-        apiKey: 'sk-first',
-        baseUrl: null,
-        model: null,
-      });
+      repository.find.mockResolvedValue([{ id: 1, apiKey: 'sk-first' }]);
 
       await expect(service.resolveForJob(7, 'qwen', 99)).resolves.toMatchObject(
         {
@@ -279,7 +308,7 @@ describe('ProviderCredentialsService', () => {
     });
 
     it('is null when the account has no key for the provider (the worker then uses its own environment)', async () => {
-      repository.findOne.mockResolvedValue(null);
+      repository.find.mockResolvedValue([]);
 
       await expect(
         service.resolveForJob(7, 'deepseek', null),
