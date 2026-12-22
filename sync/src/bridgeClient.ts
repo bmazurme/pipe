@@ -56,6 +56,17 @@ async function refreshAccessToken(apiUrl: string): Promise<string> {
   return body.accessToken;
 }
 
+export interface WorkerJobSummary {
+  id: number;
+  status: string;
+  model: string | null;
+  taskKey: string | null;
+  errorMessage: string | null;
+  workerName: string | null;
+  createdAt: string | null;
+  finishedAt: string | null;
+}
+
 export class BridgeClient {
   private accessToken: string | undefined;
 
@@ -238,6 +249,29 @@ export class BridgeClient {
     const jobs = (await response.json()) as Array<{ id: number; status: string; sourceFileId?: number | null }>;
 
     return jobs.map((j) => ({ id: j.id, status: j.status, sourceFileId: j.sourceFileId ?? null }));
+  }
+
+  // The newest worker jobs of the account (`GET /worker/jobs?limit=`), without their logs.
+  async listJobs(limit: number): Promise<WorkerJobSummary[]> {
+    const response = await this.request(`${this.apiUrl}/api/v1/worker/jobs?limit=${limit}`, {}, API_TIMEOUT_MS);
+
+    if (!response.ok) {
+      throw new Error(`Listing worker jobs failed (${response.status}): ${await response.text()}`);
+    }
+
+    const jobs = (await response.json()) as Array<Record<string, unknown>>;
+    const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+
+    return jobs.map((j) => ({
+      id: j.id as number,
+      status: String(j.status),
+      model: str(j.model),
+      taskKey: str(j.taskKey),
+      errorMessage: str(j.errorMessage),
+      workerName: str(j.workerName),
+      createdAt: str(j.createdAt),
+      finishedAt: str(j.finishedAt),
+    }));
   }
 
   // Stops a worker job: a queued one is cancelled at once, a running one is asked to stop (`force` sent only when true).
