@@ -5,6 +5,15 @@ import { join, relative } from 'node:path';
 // model is shown): a build/test run can leave 10^5+ files in node_modules.
 export const EXCLUDED_RESULT_DIRS: ReadonlySet<string> = new Set(['.claude', 'node_modules']);
 
+// Credential-looking basenames: gitignored everywhere in the repo, never a legitimate result.
+// `.env.example`-style templates and public keys (`*.pub`) are not credentials.
+export function isCredentialFileName(name: string): boolean {
+  if (name === '.sync-credentials.json' || name === 'credentials.json' || name === '.env') return true;
+  if (name.startsWith('.env.')) return name !== '.env.example';
+  if (name.endsWith('.pem')) return true;
+  return name === 'id_rsa' || name === 'id_ed25519';
+}
+
 // A small extracted parcel, not a whole git project — a plain synchronous
 // recursive listing is all worker needs (no glob/include-exclude config,
 // unlike @pipe/protocol's own async, fast-glob-based walkProjectFiles).

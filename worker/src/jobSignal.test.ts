@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import { signalGroupCommand, signalJobTree, type SignalSpawn } from './jobSignal.js';
@@ -98,6 +99,18 @@ describe('signalJobTree', () => {
     await closed;
     await new Promise((resolve) => setTimeout(resolve, 100));
 
-    assert.throws(() => process.kill(grandchildPid, 0), /ESRCH/, 'the grandchild is gone too');
+    // A killed grandchild nobody reaps (no init in a container) stays a zombie: signal 0 still succeeds, so treat state Z as dead.
+    let alive = true;
+    try {
+      process.kill(grandchildPid, 0);
+      try {
+        alive = !/^\d+ \(.*\) Z /.test(readFileSync(`/proc/${grandchildPid}/stat`, 'utf8'));
+      } catch {
+        alive = true;
+      }
+    } catch {
+      alive = false;
+    }
+    assert.equal(alive, false, 'the grandchild is gone too');
   });
 });
