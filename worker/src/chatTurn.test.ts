@@ -10,16 +10,16 @@ import { processChatTurn } from './chatTurn.js';
 import type { WorkerConfig } from './config.js';
 
 const originalFetch = globalThis.fetch;
-const originalOpenAiKey = process.env.OPENAI_API_KEY;
+const originalOpenAiKey = process.env.DEEPSEEK_API_KEY;
 
 beforeEach(() => {
-  process.env.OPENAI_API_KEY = 'test-key';
+  process.env.DEEPSEEK_API_KEY = 'test-key';
 });
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
-  if (originalOpenAiKey === undefined) delete process.env.OPENAI_API_KEY;
-  else process.env.OPENAI_API_KEY = originalOpenAiKey;
+  if (originalOpenAiKey === undefined) delete process.env.DEEPSEEK_API_KEY;
+  else process.env.DEEPSEEK_API_KEY = originalOpenAiKey;
 });
 
 function fakeConfig(workDir: string): WorkerConfig {
@@ -54,7 +54,7 @@ describe('processChatTurn reply length', () => {
     return { client, completed, failed };
   }
 
-  const turn: ClaimedChatTurn = { messageId: 9, chatId: 1, model: 'gpt', history: [{ role: 'user', content: 'write a lot' }] };
+  const turn: ClaimedChatTurn = { messageId: 9, chatId: 1, model: 'deepseek', history: [{ role: 'user', content: 'write a lot' }] };
 
   it('completes a reply longer than MAX_REPLY_LENGTH in truncated form instead of failing it', async () => {
     const workDir = mkdtempSync(path.join(tmpdir(), 'pipe-worker-chat-'));
@@ -143,7 +143,7 @@ describe('processChatTurn reasoning', () => {
         complete: async (messageId: number, content: string, reasoning?: string | null) => void completed.push([messageId, content, reasoning]),
         fail: async () => undefined,
       } as unknown as ChatBridgeClient;
-      const turn: ClaimedChatTurn = { messageId: 13, chatId: 1, model: 'gpt', history: [{ role: 'user', content: 'hi' }] };
+      const turn: ClaimedChatTurn = { messageId: 13, chatId: 1, model: 'deepseek', history: [{ role: 'user', content: 'hi' }] };
 
       await processChatTurn(client, turn, fakeConfig(workDir));
 
@@ -262,7 +262,7 @@ describe('processChatTurn pinned to the fusion capability', () => {
 
     await processChatTurn(
       client,
-      { messageId: 6, chatId: 1, model: 'gpt', requiredCapability: 'fusion', history: [{ role: 'user', content: 'hi' }] },
+      { messageId: 6, chatId: 1, model: 'deepseek', requiredCapability: 'fusion', history: [{ role: 'user', content: 'hi' }] },
       fakeConfig(workDir),
     );
 

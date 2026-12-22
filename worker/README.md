@@ -45,7 +45,7 @@
 - Для Sonnet/Opus/Haiku: установленный и залогиненный `claude` CLI
   (`npm install -g @anthropic-ai/claude-code`, затем `claude login`), под
   тем же пользователем ОС, от которого будет запущен worker.
-- Для GPT/DeepSeek/Qwen: API-ключ соответствующего провайдера.
+- Для DeepSeek/Qwen: API-ключ соответствующего провайдера. Для GPT ключ не нужен: он идёт через Codex на подписке ChatGPT (вход `auth.json` загружается на странице Worker; нужен VPN у воркера).
 - Для Codex: `codex` CLI (`npm install -g @openai/codex@0.175.0` — версия из
   `CODEX_CLI_VERSION`, как в `worker/Dockerfile`; вне образа он должен быть в
   `PATH`, иначе задачи и чаты Codex падают). Вход ChatGPT загружается на
@@ -142,7 +142,7 @@ Worker добавляется на странице **Worker → Worker'ы → �
 | `WORKER_NAME` | нет (по умолчанию hostname) | как этот процесс будет подписываться в списке задач bridge |
 | `WORKER_JOB_TIMEOUT_SEC` | нет (по умолчанию `1800`, 30 минут) | максимальное время выполнения задачи через `claude` CLI. По истечении процессу отправляется `SIGTERM`, через 5 секунд — `SIGKILL`, задача помечается как failed с ошибкой `timed out`. Должно быть положительным числом, иначе worker не стартует |
 | `WORKER_CHAT_TIMEOUT_SEC` | нет (по умолчанию `600`, 10 минут) | максимальное время одной реплики чата с Claude (sonnet/opus/haiku через `claude` CLI): по истечении worker останавливает CLI, и ответ завершается ошибкой «Модель не ответила за N мин». На чат с gpt/deepseek/qwen не действует. Должно быть положительным числом, иначе worker не стартует |
-| `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL` | ключ обязателен для GPT (задачи и чат) | по умолчанию `https://api.openai.com/v1`, модель `gpt-4o` |
+| `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL` | **не используются**: GPT работает на подписке ChatGPT через Codex (вход `auth.json` со страницы Worker), а не по API-ключу | — |
 | `DEEPSEEK_API_KEY` / `DEEPSEEK_BASE_URL` / `DEEPSEEK_MODEL` | ключ обязателен для DeepSeek (задачи и чат) | по умолчанию `https://api.deepseek.com/v1`, модель `deepseek-chat` |
 | `QWEN_API_KEY` / `QWEN_BASE_URL` / `QWEN_MODEL` | ключ обязателен для Qwen (задачи и чат) | по умолчанию OpenAI-совместимый эндпоинт DashScope, модель `qwen-plus` |
 | `WORKER_CHAT_TOOLS` | `read` | инструменты чата с gpt/deepseek/qwen (IMPROVEMENTS_HARNESS 5.2, A11): `read` (по умолчанию) — модель может спросить у bridge, **что сейчас сломано** (`system_status`: здоровье, дрейф плат и воркеров, упавшие запуски и задачи за сутки, тревоги из журнала), **объяснить запуск** (`explain_run`: статус, ошибка, стоимость, конец лога) и посмотреть последние запуски (`recent_runs`). Их выполняет сам bridge и только для владельца развёртывания, worker лишь пересылает вызов своим ключом — поэтому они работают и у worker'а, добавленного из UI. У worker'а с личным ключом (`BRIDGE_API_KEY`) остаются и прежние: статус worker, задачи и их лог, посылки в Storage; `write` — ещё и запуск задачи (`create_job`, не больше одной за сообщение; только для такого worker'а). `off` — выключить. Чат с Claude (sonnet/opus через CLI) инструментов не вызывает, но на вопрос «что сломалось?» / «объясни запуск N» bridge кладёт ему перед ответом тот же снимок. Другое значение — worker не стартует |

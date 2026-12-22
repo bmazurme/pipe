@@ -18,7 +18,8 @@ import styles from './WorkerPage.module.css';
 import { modelName } from './fleet';
 import { AUTH_OPTIONS, describeKey, modelForFolder, parseHeaderLines, presetById, PROVIDER_PRESETS, ROUTE_OPTIONS } from './providerPresets';
 
-const PROVIDERS: ProviderModel[] = ['gpt', 'deepseek', 'qwen', 'custom'];
+// GPT is not here: it runs on the ChatGPT plan through a Codex sign-in (CodexCredentialsCard), never on an API key.
+const PROVIDERS: ProviderModel[] = ['deepseek', 'qwen', 'custom'];
 const DEFAULT_PRESET = 'other';
 
 export function ProviderCredentialsCard() {
@@ -26,7 +27,7 @@ export function ProviderCredentialsCard() {
   const [createCredential, { isLoading: isCreating }] = useCreateProviderCredentialMutation();
   const [deleteCredential] = useDeleteProviderCredentialMutation();
 
-  const [provider, setProvider] = useState<ProviderModel>('gpt');
+  const [provider, setProvider] = useState<ProviderModel>('deepseek');
   const [name, setName] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
@@ -153,10 +154,11 @@ export function ProviderCredentialsCard() {
         meta={credentials && credentials.length > 0 ? String(credentials.length) : undefined}
       />
       <Text color="secondary" variant="caption-2">
-        Ключи GPT, DeepSeek и Qwen хранятся в bridge в зашифрованном виде и выдаются worker&apos;у вместе с задачей — в
+        Ключи DeepSeek и Qwen хранятся в bridge в зашифрованном виде и выдаются worker&apos;у вместе с задачей — в
         его переменных среды ничего не нужно, передеплой не требуется. По умолчанию берётся первый добавленный ключ
         провайдера; в форме задачи можно выбрать другой. «Другая модель» — любой OpenAI-совместимый сервер (Yandex AI Studio,
-        Gemini, Ollama…): её ключ в форме задачи выбирается всегда.
+        Gemini, Ollama…): её ключ в форме задачи выбирается всегда. GPT API-ключа не требует: он работает на подписке
+        ChatGPT через вход Codex (карточка «Codex (подписка ChatGPT)» ниже) и тратит её лимиты.
       </Text>
 
       {isLoading && <Skeleton height={40} />}
@@ -220,7 +222,7 @@ export function ProviderCredentialsCard() {
         <div className={styles.fieldRow}>
           <Select
             value={[provider]}
-            onUpdate={([value]) => setProvider((value as ProviderModel) ?? 'gpt')}
+            onUpdate={([value]) => setProvider((value as ProviderModel) ?? 'deepseek')}
             options={PROVIDERS.map((value) => ({
               value,
               content: modelName(value),

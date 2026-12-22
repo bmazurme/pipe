@@ -59,6 +59,12 @@ describe('Codex sign-in leases (e2e)', () => {
     ).rejects.toThrow(/Нет рабочего входа Codex/);
   });
 
+  it('refuses a GPT chat too while the account has no sign-in: GPT runs through Codex, never an API key', async () => {
+    await expect(
+      chats.createChat(userId, { model: ChatModel.Gpt }),
+    ).rejects.toThrow(/Нет рабочего входа Codex/);
+  });
+
   it('leases a sign-in to one run only, frees it on release with the right token, and keeps what the CLI refreshed', async () => {
     const credential = await codex.create(userId, 'e2e', authJson('r1'));
 
@@ -120,6 +126,25 @@ describe('Codex sign-in leases (e2e)', () => {
     expect((await chats.claim(userId, newWorker))?.message.id).toBe(
       turn!.message.id,
     );
+  });
+
+  it('offers a GPT chat turn by the same rule as a Codex one: a new worker, a free sign-in', async () => {
+    const chat = await chats.createChat(userId, { model: ChatModel.Gpt });
+
+    await chats.sendMessage(chat.id, userId, 'привет, gpt');
+
+    expect(await chats.claim(userId, oldWorker)).toBeNull();
+
+    const held = await codex.acquire(userId, 'job gpt', 60_000);
+
+    expect(await chats.claim(userId, newWorker)).toBeNull();
+
+    await codex.release(userId, held!.credentialId, held!.leaseToken, {});
+
+    const turn = await chats.claim(userId, newWorker);
+
+    expect(turn?.chat.id).toBe(chat.id);
+    await chats.returnToPending(turn!.message.id);
   });
 
   it('a sign-in the CLI reported dead is not leased again', async () => {

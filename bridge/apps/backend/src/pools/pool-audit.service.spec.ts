@@ -75,18 +75,23 @@ describe('PoolAuditService.view', () => {
     const { service } = make({
       providers: [
         {
-          provider: 'gpt',
+          provider: 'qwen',
           name: 'dead',
           probeStatus: 'auth',
           probeNote: '401',
         },
         {
-          provider: 'gpt',
+          provider: 'qwen',
           name: 'broke',
           probeStatus: 'quota',
           probeNote: null,
         },
-        { provider: 'gpt', name: 'fine', probeStatus: 'ok', probeNote: null },
+        {
+          provider: 'qwen',
+          name: 'fine',
+          probeStatus: 'ok',
+          probeNote: null,
+        },
         {
           provider: 'deepseek',
           name: 'a',
@@ -98,18 +103,18 @@ describe('PoolAuditService.view', () => {
     });
     const view = await service.view(NOW);
 
-    expect(byId(view, 'keys-gpt')).toMatchObject({
+    expect(byId(view, 'keys-qwen')).toMatchObject({
       status: 'single',
       total: 3,
       usable: 1,
     });
-    expect(byId(view, 'keys-gpt').members.map((member) => member.note)).toEqual(
-      [
-        'провайдер не принимает ключ (401)',
-        'на ключе закончились деньги или лимит',
-        undefined,
-      ],
-    );
+    expect(
+      byId(view, 'keys-qwen').members.map((member) => member.note),
+    ).toEqual([
+      'провайдер не принимает ключ (401)',
+      'на ключе закончились деньги или лимит',
+      undefined,
+    ]);
     expect(byId(view, 'keys-deepseek')).toMatchObject({
       status: 'ok',
       usable: 2,
@@ -151,7 +156,7 @@ describe('PoolAuditService.view', () => {
       status: 'ok',
       usable: 2,
     });
-    expect(byId(view, 'keys-gpt').status).toBe('unused');
+    expect(byId(view, 'keys-qwen').status).toBe('unused');
     expect(byId(view, 'workers')).toMatchObject({
       status: 'single',
       total: 4,
@@ -208,8 +213,8 @@ describe('PoolAuditService.sweep', () => {
   const healthy: Setup = {
     claude: [token('a'), token('b')],
     providers: [
-      { provider: 'gpt', name: 'k' },
-      { provider: 'gpt', name: 'k2' },
+      { provider: 'deepseek', name: 'k' },
+      { provider: 'deepseek', name: 'k2' },
     ],
     workers: [worker('w1'), worker('w2')],
     cloud: [{ reportedAt: minutesAgo(1) }],

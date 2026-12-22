@@ -32,10 +32,20 @@ describe('whyReviewerUnusable', () => {
 
   it('refuses the same model, Codex, and a custom reviewer without a key', () => {
     expect(
-      whyReviewerUnusable({ model: JobModel.Gpt }, { model: JobModel.Gpt }),
+      whyReviewerUnusable(
+        { model: JobModel.Deepseek },
+        { model: JobModel.Deepseek },
+      ),
     ).toMatch(/другая модель/);
     expect(
-      whyReviewerUnusable({ model: JobModel.Gpt }, { model: JobModel.Codex }),
+      whyReviewerUnusable(
+        { model: JobModel.Sonnet },
+        { model: JobModel.Codex },
+      ),
+    ).toMatch(/Codex/);
+    // «gpt» runs through Codex, so its sign-in cannot be shared by two runs either
+    expect(
+      whyReviewerUnusable({ model: JobModel.Sonnet }, { model: JobModel.Gpt }),
     ).toMatch(/Codex/);
     expect(
       whyReviewerUnusable({ model: JobModel.Gpt }, { model: JobModel.Custom }),

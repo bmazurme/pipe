@@ -11,19 +11,19 @@ import type { RemoteJob } from './bridgeClient.js';
 import type { WorkerConfig } from './config.js';
 import { processJob } from './jobRunner.js';
 
-// The check of a result by a second model, through the whole job: gpt does the task, deepseek reviews it (both are fake servers answering `fetch`).
+// The check of a result by a second model, through the whole job: qwen does the task, deepseek reviews it (both are fake servers answering `fetch`).
 
 const originalFetch = globalThis.fetch;
-const saved = { gpt: process.env.OPENAI_API_KEY, deepseek: process.env.DEEPSEEK_API_KEY };
+const saved = { qwen: process.env.QWEN_API_KEY, deepseek: process.env.DEEPSEEK_API_KEY };
 
 beforeEach(() => {
-  process.env.OPENAI_API_KEY = 'gpt-test-key';
+  process.env.QWEN_API_KEY = 'qwen-test-key';
   process.env.DEEPSEEK_API_KEY = 'deepseek-test-key';
 });
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
-  for (const [name, value] of [['OPENAI_API_KEY', saved.gpt], ['DEEPSEEK_API_KEY', saved.deepseek]] as const) {
+  for (const [name, value] of [['QWEN_API_KEY', saved.qwen], ['DEEPSEEK_API_KEY', saved.deepseek]] as const) {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
   }
@@ -66,7 +66,7 @@ function fakeClient() {
   };
 }
 
-// gpt-4o is the author, deepseek-chat the reviewer. The author writes `greet.ts` on each of its runs (so the files on disk change); the reviewer answers from a queue.
+// qwen-plus is the author, deepseek-chat the reviewer. The author writes `greet.ts` on each of its runs (so the files on disk change); the reviewer answers from a queue.
 function servers(workDir: string, verdicts: string[]) {
   const calls: { model: string; prompt: string }[] = [];
   let authorRuns = 0;
@@ -77,7 +77,7 @@ function servers(workDir: string, verdicts: string[]) {
 
     calls.push({ model: body.model, prompt });
 
-    if (body.model === 'gpt-4o') {
+    if (body.model === 'qwen-plus') {
       authorRuns++;
       const jobDir = path.join(workDir, readdirSync(workDir).find((name) => name.startsWith('job-'))!);
 
@@ -95,7 +95,7 @@ function servers(workDir: string, verdicts: string[]) {
   return calls;
 }
 
-const job = (review: RemoteJob['review']): RemoteJob => ({ id: 7, sourceFileId: 1, resultFileId: null, model: 'gpt', status: 'claimed', review });
+const job = (review: RemoteJob['review']): RemoteJob => ({ id: 7, sourceFileId: 1, resultFileId: null, model: 'qwen', status: 'claimed', review });
 
 describe('processJob with a check by a second model', () => {
   it('asks for changes, has the author redo the work with the remarks, and passes the second look', async () => {
@@ -105,7 +105,7 @@ describe('processJob with a check by a second model', () => {
 
     await processJob(fake.client as never, job({ model: 'deepseek', maxRounds: 1 }), config(workDir));
 
-    assert.deepEqual(calls.map((call) => call.model), ['gpt-4o', 'deepseek-chat', 'gpt-4o', 'deepseek-chat']);
+    assert.deepEqual(calls.map((call) => call.model), ['qwen-plus', 'deepseek-chat', 'qwen-plus', 'deepseek-chat']);
     // the reviewer saw the task and what the author changed
     assert.match(calls[1].prompt, /Please add greet\(\)/);
     assert.match(calls[1].prompt, /greet\.ts \(added\)/);
@@ -144,7 +144,7 @@ describe('processJob with a check by a second model', () => {
 
     await processJob(fake.client as never, job({ model: 'deepseek', maxRounds: 1 }), config(workDir));
 
-    assert.equal(calls.filter((call) => call.model === 'gpt-4o').length, 2);
+    assert.equal(calls.filter((call) => call.model === 'qwen-plus').length, 2);
     assert.deepEqual(fake.reviews.map(({ state, rounds }) => ({ state, rounds })), [{ state: 'unresolved', rounds: 1 }]);
     assert.match(fake.reviews[0].summary, /- second/);
     assert.equal(fake.uploads.length, 1);
@@ -161,7 +161,7 @@ describe('processJob with a check by a second model', () => {
     delete process.env.DEEPSEEK_API_KEY;
     await processJob(fake.client as never, job({ model: 'deepseek', maxRounds: 2 }), config(workDir));
 
-    assert.deepEqual(calls.map((call) => call.model), ['gpt-4o'], 'the reviewer was never called');
+    assert.deepEqual(calls.map((call) => call.model), ['qwen-plus'], 'the reviewer was never called');
     assert.deepEqual(fake.reviews.map((review) => review.state), ['unavailable']);
     assert.match(fake.reviews[0].summary, /nobody checked/);
     assert.match(fake.reviews[0].summary, /No API key for the "deepseek" model/);
@@ -191,7 +191,7 @@ describe('processJob with a check by a second model', () => {
 
     await processJob(fake.client as never, job(null), config(workDir));
 
-    assert.deepEqual(calls.map((call) => call.model), ['gpt-4o']);
+    assert.deepEqual(calls.map((call) => call.model), ['qwen-plus']);
     assert.deepEqual(fake.reviews, []);
     assert.equal(fake.uploads.length, 1);
 

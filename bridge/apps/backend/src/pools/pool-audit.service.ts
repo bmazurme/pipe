@@ -149,7 +149,7 @@ export class PoolAuditService {
         claude && codex && providers
           ? this.providerMembers(claude, codex, providers)
           : null,
-      fix: 'Worker → «Ключи и подключения»: добавьте второго провайдера — API-ключ GPT/DeepSeek/Qwen («API-ключи моделей») или вход Codex («Codex (подписка ChatGPT)»).',
+      fix: 'Worker → «Ключи и подключения»: добавьте второго провайдера — API-ключ DeepSeek/Qwen («API-ключи моделей») или вход Codex («Codex (подписка ChatGPT)»).',
     });
 
     pools.push({
@@ -181,7 +181,7 @@ export class PoolAuditService {
       fix: 'Worker → «Ключи и подключения» → «Codex (подписка ChatGPT)»: загрузите auth.json ещё одного аккаунта (codex login на другом аккаунте). Один вход нельзя делить между запусками одновременно.',
     });
 
-    for (const provider of ['gpt', 'deepseek', 'qwen', 'custom']) {
+    for (const provider of ['deepseek', 'qwen', 'custom']) {
       pools.push({
         id: `keys-${provider}`,
         title: `Ключи ${PROVIDER_TITLES[provider]}`,
@@ -266,7 +266,7 @@ export class PoolAuditService {
       codex.map((row) => ({ usable: row.authFailedAt === null })),
     );
 
-    for (const provider of ['gpt', 'deepseek', 'qwen', 'custom']) {
+    for (const provider of ['deepseek', 'qwen', 'custom']) {
       add(
         PROVIDER_TITLES[provider],
         providers

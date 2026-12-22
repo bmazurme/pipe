@@ -16,19 +16,15 @@ describe('resolveProvider', () => {
   });
 
   it('throws a clear error when the required API key is missing', () => {
-    assert.throws(() => resolveProvider('gpt', {}), /OPENAI_API_KEY/);
     assert.throws(() => resolveProvider('deepseek', {}), /DEEPSEEK_API_KEY/);
     assert.throws(() => resolveProvider('qwen', {}), /QWEN_API_KEY/);
   });
 
-  it('resolves gpt to OpenAI defaults when only the API key is set', () => {
-    const config = resolveProvider('gpt', { OPENAI_API_KEY: 'sk-x' });
-    assert.deepEqual(config, {
-      tool: 'openai-compatible',
-      baseUrl: 'https://api.openai.com/v1',
-      apiKey: 'sk-x',
-      model: 'gpt-4o',
-    });
+  it('runs gpt through Codex on the ChatGPT plan: never an API key, from the environment or from bridge', () => {
+    assert.deepEqual(resolveProvider('gpt', {}), { tool: 'codex' });
+    assert.deepEqual(resolveProvider('gpt', { OPENAI_API_KEY: 'sk-x' }), { tool: 'codex' });
+    assert.deepEqual(resolveProvider('gpt', {}, { apiKey: 'sk-stored' }), { tool: 'codex' });
+    assert.deepEqual(resolveProvider('codex', {}), { tool: 'codex' });
   });
 
   it('resolves deepseek to its own defaults', () => {
@@ -52,18 +48,17 @@ describe('resolveProvider', () => {
   });
 
   it('honors base-url and model overrides', () => {
-    const config = resolveProvider('gpt', {
-      OPENAI_API_KEY: 'sk-x',
-      OPENAI_BASE_URL: 'https://proxy.example.com/v1',
-      OPENAI_MODEL: 'gpt-4o-mini',
+    const config = resolveProvider('deepseek', {
+      DEEPSEEK_API_KEY: 'sk-x',
+      DEEPSEEK_BASE_URL: 'https://proxy.example.com/v1',
+      DEEPSEEK_MODEL: 'deepseek-reasoner',
     });
     assert.equal(config.tool === 'openai-compatible' && config.baseUrl, 'https://proxy.example.com/v1');
-    assert.equal(config.tool === 'openai-compatible' && config.model, 'gpt-4o-mini');
+    assert.equal(config.tool === 'openai-compatible' && config.model, 'deepseek-reasoner');
   });
 
   it('treats empty/whitespace base URL and model as unset for every provider', () => {
     const cases = [
-      ['gpt', 'OPENAI', 'https://api.openai.com/v1', 'gpt-4o'],
       ['deepseek', 'DEEPSEEK', 'https://api.deepseek.com/v1', 'deepseek-chat'],
       ['qwen', 'QWEN', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-plus'],
     ] as const;
@@ -80,34 +75,34 @@ describe('resolveProvider', () => {
   });
 
   it('treats an empty or whitespace-only API key as unset', () => {
-    assert.throws(() => resolveProvider('gpt', { OPENAI_API_KEY: '' }), /No API key for the "gpt" model/);
-    assert.throws(() => resolveProvider('gpt', { OPENAI_API_KEY: '   ' }), /No API key for the "gpt" model/);
+    assert.throws(() => resolveProvider('deepseek', { DEEPSEEK_API_KEY: '' }), /No API key for the "deepseek" model/);
+    assert.throws(() => resolveProvider('deepseek', { DEEPSEEK_API_KEY: '   ' }), /No API key for the "deepseek" model/);
   });
 
   it('trims explicit values', () => {
-    const config = resolveProvider('gpt', {
-      OPENAI_API_KEY: '  sk-x\n',
-      OPENAI_BASE_URL: ' https://proxy.example.com/v1 ',
-      OPENAI_MODEL: ' gpt-4o-mini ',
+    const config = resolveProvider('deepseek', {
+      DEEPSEEK_API_KEY: '  sk-x\n',
+      DEEPSEEK_BASE_URL: ' https://proxy.example.com/v1 ',
+      DEEPSEEK_MODEL: ' deepseek-reasoner ',
     });
     assert.deepEqual(config, {
       tool: 'openai-compatible',
       baseUrl: 'https://proxy.example.com/v1',
       apiKey: 'sk-x',
-      model: 'gpt-4o-mini',
+      model: 'deepseek-reasoner',
     });
   });
 });
 
 describe('resolveProvider with a key stored in bridge', () => {
   it('uses the key bridge handed over — nothing needs to be set in the environment', () => {
-    const config = resolveProvider('gpt', {}, { apiKey: 'sk-stored' });
+    const config = resolveProvider('deepseek', {}, { apiKey: 'sk-stored' });
 
     assert.deepEqual(config, {
       tool: 'openai-compatible',
-      baseUrl: 'https://api.openai.com/v1',
+      baseUrl: 'https://api.deepseek.com/v1',
       apiKey: 'sk-stored',
-      model: 'gpt-4o',
+      model: 'deepseek-chat',
     });
   });
 
@@ -130,17 +125,17 @@ describe('resolveProvider with a key stored in bridge', () => {
   });
 
   it('falls back to the environment when bridge sent none (a worker not moved to stored keys yet)', () => {
-    const config = resolveProvider('gpt', { OPENAI_API_KEY: 'env-key' }, null);
+    const config = resolveProvider('deepseek', { DEEPSEEK_API_KEY: 'env-key' }, null);
 
     assert.equal(config.tool === 'openai-compatible' && config.apiKey, 'env-key');
   });
 
   it('a blank stored key does not count', () => {
-    assert.throws(() => resolveProvider('gpt', {}, { apiKey: '   ' }), /No API key for the "gpt" model/);
+    assert.throws(() => resolveProvider('deepseek', {}, { apiKey: '   ' }), /No API key for the "deepseek" model/);
   });
 
   it('says where to add a key when there is none anywhere', () => {
-    assert.throws(() => resolveProvider('gpt', {}), /Worker → Keys/);
+    assert.throws(() => resolveProvider('deepseek', {}), /Worker → Keys/);
   });
 
   it('Claude models never need a provider key', () => {

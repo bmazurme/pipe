@@ -124,12 +124,15 @@ describe('NewJobForm review model', () => {
     const user = userEvent.setup();
     renderForm();
 
-    await pick(user, 'Модель', 'GPT');
+    await pick(user, 'Модель', 'DeepSeek');
     await user.click(await screen.findByText('Без проверки'));
 
-    const gpt = (await screen.findAllByRole('option', { name: 'GPT' })).at(-1);
-    expect(gpt).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.queryAllByRole('option').some((option) => option.textContent?.includes('Codex') && option.closest('[aria-label="Модель для проверки"]'))).toBe(false);
+    const deepseek = (await screen.findAllByRole('option', { name: 'DeepSeek' })).at(-1);
+    expect(deepseek).toHaveAttribute('aria-disabled', 'true');
+    // Codex and GPT (which runs through it) cannot check: their sign-in is leased to one run
+    for (const name of ['Codex', 'GPT']) {
+      expect(screen.queryAllByRole('option').some((option) => option.textContent?.includes(name) && option.closest('[aria-label="Модель для проверки"]'))).toBe(false);
+    }
   });
 
   it('drops a reviewer that becomes the model of the work', async () => {

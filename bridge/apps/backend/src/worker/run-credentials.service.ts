@@ -6,6 +6,7 @@ import {
   type CodexLease,
   TURN_LEASE_MS,
 } from './codex-credentials.service';
+import { runsOnCodex } from './codex-models';
 import { ClaimedProviderDto } from './dto/provider-credential-response.dto';
 import { CLAUDE_JOB_MODELS, JobModel } from './entities/job.entity';
 import { ProviderCredentialsService } from './provider-credentials.service';
@@ -61,7 +62,7 @@ export class RunCredentialsService {
         picks.providerCredentialId ?? null,
       ),
       codex:
-        model === JobModel.Codex && this.codexCredentials
+        runsOnCodex(model) && this.codexCredentials
           ? await this.codexCredentials.acquire(
               userId,
               codexLease?.holder ?? 'run',

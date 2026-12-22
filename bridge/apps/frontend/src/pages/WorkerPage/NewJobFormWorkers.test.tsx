@@ -42,7 +42,7 @@ const fleetWorker = (over: Record<string, unknown> = {}) => ({
 
 const providerKey = (over: Record<string, unknown> = {}) => ({
   id: 5,
-  provider: 'gpt',
+  provider: 'deepseek',
   name: 'work',
   keyHint: '…1234',
   baseUrl: null,
@@ -201,14 +201,14 @@ describe('NewJobForm — who will run it', () => {
   });
 });
 
-describe('NewJobForm — API keys of gpt / deepseek / qwen', () => {
+describe('NewJobForm — API keys of deepseek / qwen', () => {
   it('without a stored key for the model, warns and points to where to add one', async () => {
     providerKeys = [];
     workers = [fleetWorker()];
     const user = userEvent.setup();
 
     renderForm();
-    await pick(user, 'Модель', 'GPT');
+    await pick(user, 'Модель', 'DeepSeek');
 
     expect(await screen.findByText(/нет сохранённого API-ключа/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Добавить ключ' }).getAttribute('href')).toBe('/?tab=keys');
@@ -237,7 +237,7 @@ describe('NewJobForm — API keys of gpt / deepseek / qwen', () => {
 
     renderForm();
     await pick(user, 'Посылка', 'task.subscription.zip');
-    await pick(user, 'Модель', 'GPT');
+    await pick(user, 'Модель', 'DeepSeek');
     await user.click(await screen.findByText('Ключ по умолчанию (первый)'));
 
     expect(await screen.findByText('second …9999')).toBeTruthy();
@@ -248,7 +248,7 @@ describe('NewJobForm — API keys of gpt / deepseek / qwen', () => {
 
     await waitFor(() => expect(sent.some((call) => call.path === 'worker/jobs')).toBe(true));
     expect(sent.find((call) => call.path === 'worker/jobs')?.body).toMatchObject({
-      model: 'gpt',
+      model: 'deepseek',
       providerCredentialId: 6,
     });
   });
@@ -260,7 +260,7 @@ describe('NewJobForm — API keys of gpt / deepseek / qwen', () => {
 
     renderForm();
     await pick(user, 'Посылка', 'task.subscription.zip');
-    await pick(user, 'Модель', 'GPT');
+    await pick(user, 'Модель', 'DeepSeek');
     await user.click(screen.getByRole('button', { name: /Запустить/ }));
 
     await waitFor(() => expect(sent.some((call) => call.path === 'worker/jobs')).toBe(true));

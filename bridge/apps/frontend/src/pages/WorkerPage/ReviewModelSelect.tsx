@@ -17,13 +17,14 @@ interface ReviewModelSelectProps {
 
 /**
  * "Модель для проверки": a second model reads the result of the run and, if it finds something, sends the work back to
- * the first one with its remarks. Nothing chosen = the run behaves as it always did. Codex cannot check (it has no
+ * the first one with its remarks. Nothing chosen = the run behaves as it always did. Codex and GPT (which runs through it) cannot check (it has no
  * read-only mode), and the model that did the work cannot check itself.
  */
 export function ReviewModelSelect({ value, onChange, executorModel, width = 'max', disabled }: ReviewModelSelectProps) {
   const { options } = useModelOptions();
   const offered = options
-    .filter((option) => option.value !== 'codex')
+    // GPT runs through Codex, so it cannot check either.
+    .filter((option) => option.value !== 'codex' && option.value !== 'gpt')
     .map((option) => ({ ...option, disabled: option.value === executorModel }));
 
   return (
