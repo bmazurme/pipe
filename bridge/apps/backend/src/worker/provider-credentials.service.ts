@@ -11,6 +11,7 @@ import {
   PROBE_BATCH,
   PROBE_CLAIM_MS,
   PROBE_EVERY_MS,
+  probeUsable,
 } from './provider-key-probe';
 import type { CreateProviderCredentialDto } from './dto/create-provider-credential.dto';
 import { ClaimedProviderDto } from './dto/provider-credential-response.dto';
@@ -146,7 +147,23 @@ export class ProviderCredentialsService {
     return counts;
   }
 
-  // The one place the raw key leaves this service: the credential the job named, else the account's first one for the
+  // The account's keys for a provider, oldest first, and the first one the daily probe has not marked as refused or out of money
+  // (provider-key-probe.ts, probeUsable): a key that ran dry used to stay the default for good, so every run failed with 429 while a
+  // second, working key sat unused. When every key is marked dead the oldest is still handed over — the probe can be a day stale and a
+  // top-up is picked up by the next probe, so refusing to try would only make the outage longer.
+  private async firstUsableKey(
+    userId: number,
+    provider: ProviderModel,
+  ): Promise<ProviderCredential | null> {
+    const keys = await this.repository.find({
+      where: { userId, provider },
+      order: { id: 'ASC' },
+    });
+
+    return keys.find((key) => probeUsable(key.probeStatus)) ?? keys[0] ?? null;
+  }
+
+  // The one place the raw key leaves this service: the credential the job named, else the account's first usable one for the
   // provider. Null when there is none (the worker then falls back to its own environment, as before). A custom key has no
   // "first": which server to talk to is the job's choice, so without one there is nothing to hand over.
   async resolveForJob(
@@ -168,12 +185,7 @@ export class ProviderCredentialsService {
         : null;
     const chosen =
       credential ??
-      (model === 'custom'
-        ? null
-        : await this.repository.findOne({
-            where: { userId, provider: model },
-            order: { id: 'ASC' },
-          }));
+      (model === 'custom' ? null : await this.firstUsableKey(userId, model));
 
     if (!chosen) return null;
 
