@@ -216,3 +216,30 @@ describe('BridgeClient.createJob — timeoutSec', () => {
     ]);
   });
 });
+
+describe('BridgeClient.listJobs', () => {
+  it('requests the limit and maps jobs without logs', async () => {
+    let requestedUrl: string | undefined;
+    globalThis.fetch = (async (url: string) => {
+      requestedUrl = url;
+      return Response.json([
+        { id: 3, status: 'failed', model: 'opus', taskKey: '7:3', errorMessage: 'boom', workerName: 'w1', createdAt: 'a', finishedAt: 'b', logs: 'secret', extra: 1 },
+        { id: 2, status: 'queued' },
+      ]);
+    }) as typeof fetch;
+
+    const jobs = await new BridgeClient('https://bridge.example.com').listJobs(5);
+
+    assert.equal(requestedUrl, 'https://bridge.example.com/api/v1/worker/jobs?limit=5');
+    assert.deepEqual(jobs[0], { id: 3, status: 'failed', model: 'opus', taskKey: '7:3', errorMessage: 'boom', workerName: 'w1', createdAt: 'a', finishedAt: 'b' });
+    assert.deepEqual(jobs[1], { id: 2, status: 'queued', model: null, taskKey: null, errorMessage: null, workerName: null, createdAt: null, finishedAt: null });
+  });
+
+  it('throws with the status and body on a non-2xx reply', async () => {
+    globalThis.fetch = (async () => new Response('nope', { status: 500 })) as typeof fetch;
+    await assert.rejects(
+      new BridgeClient('https://bridge.example.com').listJobs(20),
+      /Listing worker jobs failed \(500\): nope/,
+    );
+  });
+});
