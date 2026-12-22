@@ -43,12 +43,24 @@ export function collectResult(
   dir: string,
   redact?: (text: string) => string,
   log?: (message: string) => void,
-): { files: PackedFile[]; assets: PackedAsset[] } {
+): { files: PackedFile[]; assets: PackedAsset[]; skipped: string[] } {
   const files: PackedFile[] = [];
   const assets: PackedAsset[] = [];
+  const skipped: string[] = [];
   for (const relPath of listFilesRecursively(dir, dir, EXCLUDED_RESULT_DIRS)) {
     if (isExcludedResultPath(relPath)) continue;
-    const bytes = readFileSync(path.join(dir, relPath));
+    let bytes: Buffer;
+    try {
+      bytes = readFileSync(path.join(dir, relPath));
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'EACCES' || code === 'EPERM' || code === 'ENOENT') {
+        skipped.push(relPath);
+        log?.(`Skipped unreadable file ${relPath} (${code})\n`);
+        continue;
+      }
+      throw error;
+    }
     const text = decodeUtf8Strict(bytes);
     if (text === undefined) assets.push({ relPath, base64: bytes.toString('base64') });
     else {
@@ -57,7 +69,7 @@ export function collectResult(
       files.push({ relPath, content: masked });
     }
   }
-  return { files, assets };
+  return { files, assets, skipped };
 }
 
 // Paths the run added or modified relative to the parcel it was given (sorted). Content only decides "modified"; it is never returned.
