@@ -243,3 +243,23 @@ describe('BridgeClient.listJobs', () => {
     );
   });
 });
+
+describe('BridgeClient.createJob — notBefore', () => {
+  it('sends notBefore as an ISO string only when given', async () => {
+    const bodies: unknown[] = [];
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return Response.json({ id: 5, status: 'queued' }, { status: 201 });
+    }) as typeof fetch;
+    const client = new BridgeClient('https://bridge.example.com');
+    const notBefore = new Date('2026-12-24T02:00:00.000Z');
+
+    await client.createJob(9, 'opus', { notBefore });
+    await client.createJob(9, 'opus');
+
+    assert.deepEqual(bodies, [
+      { sourceFileId: 9, model: 'opus', notBefore: '2026-12-24T02:00:00.000Z' },
+      { sourceFileId: 9, model: 'opus' },
+    ]);
+  });
+});

@@ -42,7 +42,7 @@ export interface PushedIssueParcel {
   storedSize: number;
   encrypted: boolean;
   // Set when `run` was requested: the worker job queued for this parcel.
-  job?: { id: number; status: string; model: string; withHistory?: boolean; contextId?: number; timeoutSec?: number };
+  job?: { id: number; status: string; model: string; withHistory?: boolean; contextId?: number; timeoutSec?: number; startAt?: Date };
 }
 
 export const RUN_MODELS = ['sonnet', 'opus', 'haiku', 'gpt', 'deepseek', 'qwen'] as const;
@@ -51,10 +51,57 @@ export const RUN_MODELS = ['sonnet', 'opus', 'haiku', 'gpt', 'deepseek', 'qwen']
 export const TIMEOUT_MIN_MINUTES = 5;
 export const TIMEOUT_MAX_MINUTES = 240;
 
-// Fails before anything is uploaded: --with-history, --wait or --timeout without --run, a bad --wait or --timeout, unknown model, --dry-run, or an encrypting project (worker holds no private key).
+// bridge takes notBefore only in the future and at most 7 days ahead (create-job.dto.ts).
+export const START_AT_MAX_AHEAD_MS = 7 * 24 * 60 * 60 * 1000;
+
+const START_AT_FORMS = 'HH:MM (next occurrence, local time), +<n>h or +<n>m (up to 7 days ahead)';
+
+// --at: when the queued job may start. `HH:MM` is the next occurrence of that local time (today if still ahead, else tomorrow);
+// `+<n>h` / `+<n>m` is that far from `now`. Anything else, a moment not in the future, or more than 7 days ahead is refused.
+export function parseStartAt(value: string, now: Date): Date {
+  const clock = /^([01][0-9]|2[0-3]):([0-5][0-9])$/.exec(value);
+  let startAt: Date;
+  if (clock) {
+    startAt = new Date(now.getTime());
+    startAt.setHours(Number(clock[1]), Number(clock[2]), 0, 0);
+    if (startAt.getTime() <= now.getTime()) startAt.setDate(startAt.getDate() + 1);
+  } else {
+    const relative = /^\+([0-9]+)([hm])$/.exec(value);
+    if (!relative) {
+      throw new Error(`--at expects ${START_AT_FORMS}, got "${value}".`);
+    }
+    const unitMs = relative[2] === 'h' ? 60 * 60 * 1000 : 60 * 1000;
+    startAt = new Date(now.getTime() + Number(relative[1]) * unitMs);
+  }
+  if (startAt.getTime() <= now.getTime() || startAt.getTime() > now.getTime() + START_AT_MAX_AHEAD_MS) {
+    throw new Error(`--at must be in the future and at most 7 days ahead (${START_AT_FORMS}), got "${value}".`);
+  }
+  return startAt;
+}
+
+// Local wall-clock time for a message: HH:MM, with the date added when it is not today.
+export function formatStartAt(startAt: Date, now: Date): string {
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  const hm = `${pad(startAt.getHours())}:${pad(startAt.getMinutes())}`;
+  const sameDay =
+    startAt.getFullYear() === now.getFullYear() &&
+    startAt.getMonth() === now.getMonth() &&
+    startAt.getDate() === now.getDate();
+  return sameDay ? hm : `${pad(startAt.getDate())}.${pad(startAt.getMonth() + 1)} ${hm}`;
+}
+
+// Fails before anything is uploaded: --with-history, --wait, --at or --timeout without --run, a bad --wait, --at or --timeout, unknown model, --dry-run, or an encrypting project (worker holds no private key).
 export function assertRunOptions(
   project: ProjectConfig,
-  options: { run?: string; dryRun?: boolean; withHistory?: boolean; wait?: string; context?: string; timeout?: string },
+  options: {
+    run?: string;
+    dryRun?: boolean;
+    withHistory?: boolean;
+    wait?: string;
+    context?: string;
+    timeout?: string;
+    at?: string;
+  },
 ): void {
   if (options.context !== undefined) {
     if (options.run === undefined) {
@@ -91,6 +138,15 @@ export function assertRunOptions(
       throw new Error(`--wait expects a positive number of seconds, got "${options.wait}".`);
     }
   }
+  if (options.at !== undefined) {
+    if (options.run === undefined) {
+      throw new Error('--at only applies to a queued job: add --run <model>.');
+    }
+    if (options.wait !== undefined) {
+      throw new Error('--at cannot be combined with --wait: following a job that starts hours later would just sit polling.');
+    }
+    parseStartAt(options.at, new Date());
+  }
   if (options.run === undefined) return;
   if (!(RUN_MODELS as readonly string[]).includes(options.run)) {
     throw new Error(`--run: unknown model "${options.run}" — expected one of ${RUN_MODELS.join('|')}.`);
@@ -118,7 +174,7 @@ export async function buildAndUploadIssueParcel(
   issue: GitlabIssue,
   branch: string,
   gitlabToken: string,
-  options: { strict?: boolean; dryRun?: boolean; note?: string; run?: string; withHistory?: boolean; wait?: string; context?: string; timeout?: string } = {},
+  options: { strict?: boolean; dryRun?: boolean; note?: string; run?: string; withHistory?: boolean; wait?: string; context?: string; timeout?: string; at?: string } = {},
 ): Promise<PushedIssueParcel | null> {
   assertRunOptions(project, options);
   const dictionary = loadOptionalDictionary(project.dictionary);
@@ -239,17 +295,20 @@ export async function buildAndUploadIssueParcel(
   });
 
   const timeoutSec = options.timeout !== undefined ? Number(options.timeout) * 60 : undefined;
+  const startAt = options.at !== undefined ? parseStartAt(options.at, new Date()) : undefined;
   const job = options.run
     ? {
         ...(await client.createJob(stored.id, options.run, {
           ...(options.withHistory ? { includeHistory: true } : {}),
           ...(options.context !== undefined ? { contextId: Number(options.context) } : {}),
           ...(timeoutSec !== undefined ? { timeoutSec } : {}),
+          ...(startAt !== undefined ? { notBefore: startAt } : {}),
         })),
         model: options.run,
         ...(options.context !== undefined ? { contextId: Number(options.context) } : {}),
         ...(options.withHistory ? { withHistory: true } : {}),
         ...(timeoutSec !== undefined ? { timeoutSec } : {}),
+        ...(startAt !== undefined ? { startAt } : {}),
       }
     : undefined;
 
@@ -276,6 +335,7 @@ export async function pushIssueCommand(
     wait?: string;
     context?: string;
     timeout?: string;
+    at?: string;
   } = {},
 ): Promise<void> {
   const config = loadConfig();
@@ -306,7 +366,7 @@ export async function pushIssueCommand(
   );
   if (result.job) {
     log.info(
-      `Queued worker job #${result.job.id} (${result.job.model}${result.job.withHistory ? ', with history' : ''}${result.job.contextId !== undefined ? `, context #${result.job.contextId}` : ''}${result.job.timeoutSec !== undefined ? `, time limit ${result.job.timeoutSec / 60} min` : ''}) — pull the result with: ` +
+      `Queued worker job #${result.job.id} (${result.job.model}${result.job.withHistory ? ', with history' : ''}${result.job.contextId !== undefined ? `, context #${result.job.contextId}` : ''}${result.job.timeoutSec !== undefined ? `, time limit ${result.job.timeoutSec / 60} min` : ''}${result.job.startAt !== undefined ? `, starts after ${formatStartAt(result.job.startAt, new Date())}` : ''}) — pull the result with: ` +
         `sync-cli pull-issue ${name} ${projectId} ${iid}; stop it with: sync-cli cancel-job ${result.job.id}`,
     );
 
