@@ -26,6 +26,7 @@ import styles from './WorkerPage.module.css';
 import { MODEL_OPTIONS, WORKER_STATUS_POLL_INTERVAL_MS } from './constants';
 import { fiveHourResetAt } from './claudeLimits';
 import { describeAvailability, modelName, pinnableWorkers, WORKER_STATE_LABEL } from './fleet';
+import { FallbackModelsSelect } from './FallbackModelsSelect';
 import { ReviewModelSelect } from './ReviewModelSelect';
 
 const LAST_MODEL_KEY = 'worker.lastModel';
@@ -150,6 +151,7 @@ export function NewJobForm({ onCreated, onOpenWorkers }: NewJobFormProps) {
   const [timeoutSec, setTimeoutSec] = useState<number | undefined>(undefined);
   // null = no check (the default, nothing is sent): "custom:<key id>" for a model of the owner's own server, else a model's name.
   const [reviewChoice, setReviewChoice] = useState<string | null>(null);
+  const [fallbackModels, setFallbackModels] = useState<string[]>([]);
   const [reviewRounds, setReviewRounds] = useState(1);
   const [includeHistory, setIncludeHistory] = useState(false);
   const [notifyOnFinish, setNotifyOnFinish] = useState(false);
@@ -214,6 +216,11 @@ export function NewJobForm({ onCreated, onOpenWorkers }: NewJobFormProps) {
   useEffect(() => {
     if (reviewChoice !== null && reviewChoice === executorModel) setReviewChoice(null);
   }, [reviewChoice, executorModel]);
+
+  // The same for the spare models: the one the work now runs on is dropped from the list.
+  useEffect(() => {
+    if (executorModel !== null && fallbackModels.includes(executorModel)) setFallbackModels((chosen) => chosen.filter((m) => m !== executorModel));
+  }, [fallbackModels, executorModel]);
 
   const resetAt = isClaudeModel
     ? fiveHourResetAt(claudeCredentialsData?.find((credential) => credential.id === claudeCredentialId)?.limits, Date.now())
@@ -294,6 +301,7 @@ export function NewJobForm({ onCreated, onOpenWorkers }: NewJobFormProps) {
         ...(timeoutSec ? { timeoutSec } : {}),
         ...(resultPublicKey ? { resultPublicKey } : {}),
         ...reviewPayload(reviewChoice, reviewRounds),
+        ...(fallbackModels.length > 0 ? { fallbackModels: fallbackModels as WorkerJobModel[] } : {}),
       }).unwrap();
       rememberModel(model);
       setSourceFileId(undefined);
@@ -302,6 +310,7 @@ export function NewJobForm({ onCreated, onOpenWorkers }: NewJobFormProps) {
       setStartWhen(START_NOW);
       setTimeoutSec(undefined);
       setReviewChoice(null);
+      setFallbackModels([]);
       setDecryptKey('');
       onCreated(job.id);
     } catch (err) {
@@ -443,6 +452,7 @@ export function NewJobForm({ onCreated, onOpenWorkers }: NewJobFormProps) {
                 width="max"
               />
             )}
+            <FallbackModelsSelect value={fallbackModels} onChange={setFallbackModels} executorModel={executorModel} />
             <Button
               view="action"
               onClick={() => void handleCreate()}

@@ -250,5 +250,11 @@ describe('JobList load more', () => {
     expect(screen.getByText(/авто-повтор после #5/)).toBeInTheDocument();
     expect(screen.getAllByText(/авто-повтор/)).toHaveLength(1);
   });
-});
 
+  it('says a spare model took a job over, and from which one', () => {
+    renderList({ jobs: [{ ...job, id: 9, status: 'queued', fallbackOfId: 5 } as unknown as WorkerJob, { ...job, id: 8, fallbackOfId: null } as unknown as WorkerJob] });
+
+    expect(screen.getByText(/запасная модель после #5/)).toBeInTheDocument();
+    expect(screen.getAllByText(/запасная модель/)).toHaveLength(1);
+  });
+});

@@ -10116,6 +10116,27 @@
             "type": "number",
             "nullable": true
           },
+          "fallbackModels": {
+            "nullable": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "sonnet",
+                "opus",
+                "haiku",
+                "gpt",
+                "deepseek",
+                "qwen",
+                "custom",
+                "codex"
+              ]
+            }
+          },
+          "fallbackOfId": {
+            "type": "number",
+            "nullable": true
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -10157,6 +10178,8 @@
           "cancelRequestedAt",
           "notBefore",
           "autoRetryOfId",
+          "fallbackModels",
+          "fallbackOfId",
           "createdAt",
           "updatedAt"
         ]
@@ -10230,6 +10253,23 @@
             "type": "number",
             "minimum": 0,
             "maximum": 3
+          },
+          "fallbackModels": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "string",
+              "enum": [
+                "sonnet",
+                "opus",
+                "haiku",
+                "gpt",
+                "deepseek",
+                "qwen",
+                "custom",
+                "codex"
+              ]
+            }
           },
           "notifyOnFinish": {
             "type": "boolean"

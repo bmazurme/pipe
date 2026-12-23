@@ -415,6 +415,60 @@ describe('WorkerService', () => {
       expect(repository.save).not.toHaveBeenCalled();
     });
 
+    describe('the chain of spare models', () => {
+      beforeEach(() => {
+        storageService.findOwned!.mockResolvedValue({
+          id: 1,
+          originalName: '402-6.subscription.zip',
+        });
+        repository.save!.mockImplementation((job) =>
+          Promise.resolve({ id: 9, ...job }),
+        );
+      });
+
+      it('keeps the chain on the job, and null when there is none', async () => {
+        await service.create(7, {
+          sourceFileId: 1,
+          model: JobModel.Opus,
+          fallbackModels: [JobModel.Deepseek, JobModel.Qwen],
+        });
+        await service.create(7, { sourceFileId: 1, model: JobModel.Opus });
+
+        expect(repository.save).toHaveBeenNthCalledWith(
+          1,
+          expect.objectContaining({
+            fallbackModels: [JobModel.Deepseek, JobModel.Qwen],
+          }),
+        );
+        expect(repository.save).toHaveBeenNthCalledWith(
+          2,
+          expect.objectContaining({ fallbackModels: null }),
+        );
+      });
+
+      it.each([
+        [JobModel.Opus, [JobModel.Opus]],
+        [JobModel.Opus, [JobModel.Custom]],
+        [JobModel.Opus, [JobModel.Qwen, JobModel.Qwen]],
+        [
+          JobModel.Opus,
+          [JobModel.Sonnet, JobModel.Haiku, JobModel.Deepseek, JobModel.Qwen],
+        ],
+      ])(
+        'rejects an unusable chain (%s, %j) before saving',
+        async (model, chain) => {
+          await expect(
+            service.create(7, {
+              sourceFileId: 1,
+              model,
+              fallbackModels: chain,
+            }),
+          ).rejects.toThrow(BadRequestException);
+          expect(repository.save).not.toHaveBeenCalled();
+        },
+      );
+    });
+
     it('keeps the public key the result is to be encrypted with', async () => {
       storageService.findOwned!.mockResolvedValue({
         id: 1,
@@ -461,6 +515,7 @@ describe('WorkerService', () => {
         requiredCapability: null,
         notBefore: null,
         deferrable: false,
+        fallbackModels: null,
         timeoutSec: null,
         notifyOnFinish: false,
         reviewModel: null,
@@ -3105,6 +3160,149 @@ describe('WorkerService', () => {
       });
 
       expect(retried.targetWorkerId).toBeNull();
+    });
+  });
+  describe('fallbackAfterProviderFailure (chain of spare models)', () => {
+    const limited = (over = {}) =>
+      ({
+        id: 5,
+        userId: 7,
+        sourceFileId: 11,
+        model: JobModel.Opus,
+        claudeCredentialId: 3,
+        providerCredentialId: null,
+        status: JobStatus.Failed,
+        errorMessage: 'Claude AI usage limit reached|1700000000',
+        fallbackModels: [JobModel.Deepseek, JobModel.Qwen],
+        ...over,
+      }) as Job;
+
+    beforeEach(() => {
+      repository.count = jest.fn().mockResolvedValue(0);
+      repository.findOne!.mockResolvedValue(limited());
+      storageService.findOwned!.mockResolvedValue({
+        id: 11,
+        originalName: 'x.subscription.zip',
+      });
+      repository.save!.mockImplementation((job) =>
+        Promise.resolve({ id: 6, ...job }),
+      );
+    });
+
+    it('starts the task over on the next model, without the old credential, carrying the rest of the chain', async () => {
+      const retried = await service.fallbackAfterProviderFailure(limited());
+
+      expect(retried).toMatchObject({
+        id: 6,
+        sourceFileId: 11,
+        model: JobModel.Deepseek,
+        claudeCredentialId: null,
+        status: JobStatus.Queued,
+        fallbackModels: [JobModel.Qwen],
+        fallbackOfId: 5,
+      });
+      expect(repository.update).toHaveBeenCalledWith(6, {
+        fallbackModels: [JobModel.Qwen],
+        fallbackOfId: 5,
+      });
+      expect(appLogs.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'job.model_fallback',
+          meta: expect.objectContaining({
+            model: JobModel.Opus,
+            newModel: JobModel.Deepseek,
+            remaining: [JobModel.Qwen],
+          }),
+        }),
+      );
+    });
+
+    it('stores no chain on the last link', async () => {
+      const retried = await service.fallbackAfterProviderFailure(
+        limited({ fallbackModels: [JobModel.Qwen] }),
+      );
+
+      expect(retried).toMatchObject({ model: JobModel.Qwen });
+      expect(repository.update).toHaveBeenCalledWith(6, {
+        fallbackModels: null,
+        fallbackOfId: 5,
+      });
+    });
+
+    it('does nothing for a job without a chain', async () => {
+      expect(
+        await service.fallbackAfterProviderFailure(
+          limited({ fallbackModels: null }),
+        ),
+      ).toBeNull();
+      expect(
+        await service.fallbackAfterProviderFailure(
+          limited({ fallbackModels: [] }),
+        ),
+      ).toBeNull();
+    });
+
+    it('does nothing when the task itself failed', async () => {
+      expect(
+        await service.fallbackAfterProviderFailure(
+          limited({ errorMessage: 'Tests failed: 3 of 10' }),
+        ),
+      ).toBeNull();
+      expect(repository.save).not.toHaveBeenCalled();
+    });
+
+    it('does nothing when the parcel was already consumed', async () => {
+      expect(
+        await service.fallbackAfterProviderFailure(
+          limited({ sourceFileId: null }),
+        ),
+      ).toBeNull();
+    });
+
+    it('is reached from updateStatus when the job reports a provider failure', async () => {
+      repository.findOne!.mockResolvedValue(
+        limited({ status: JobStatus.Running, errorMessage: null }),
+      );
+
+      await service.updateStatus(5, 7, {
+        status: JobStatus.Failed,
+        errorMessage: 'deepseek API error (402): Insufficient Balance',
+      });
+
+      expect(appLogs.record).toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'job.model_fallback' }),
+      );
+    });
+
+    it("is not used for a lost worker — that is the automatic retry's case", async () => {
+      repository.findOne!.mockResolvedValue(
+        limited({ status: JobStatus.Running, errorMessage: null }),
+      );
+
+      await service.updateStatus(5, 7, {
+        status: JobStatus.Failed,
+        errorMessage: 'Worker stopped',
+        failureKind: 'shutdown',
+      });
+
+      expect(appLogs.record).not.toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'job.model_fallback' }),
+      );
+      expect(appLogs.record).toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'job.auto_retried' }),
+      );
+    });
+
+    it('moves on to the next model when one cannot be queued', async () => {
+      storageService.findOwned!.mockResolvedValueOnce(null);
+      storageService.findOwned!.mockResolvedValue({
+        id: 11,
+        originalName: 'x.subscription.zip',
+      });
+
+      const retried = await service.fallbackAfterProviderFailure(limited());
+
+      expect(retried).toMatchObject({ model: JobModel.Qwen });
     });
   });
 });

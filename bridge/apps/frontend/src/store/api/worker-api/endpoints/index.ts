@@ -283,6 +283,8 @@ const workerApiEndpoints = workerApi.injectEndpoints({
         reviewProviderCredentialId?: number;
         /** How many times the work may be redone after remarks (0–3); absent = once. */
         reviewMaxRounds?: number;
+        /** Spare models, tried in order when the provider of the run refuses or runs out (up to 3, no `custom`); absent = none. */
+        fallbackModels?: WorkerJobModel[];
       }
     >({
       query: (body) => ({ url: 'worker/jobs', method: 'POST', body }),

@@ -47,6 +47,10 @@ import {
 } from './limit-planner';
 import { CreateJobDto } from './dto/create-job.dto';
 import { reviewRoundsOf, whyReviewerUnusable } from './review-model';
+import {
+  isProviderUnavailable,
+  whyFallbackChainInvalid,
+} from './model-fallback';
 import { UpdateJobStatusDto } from './dto/update-job-status.dto';
 import {
   CLAUDE_JOB_MODELS,
@@ -222,6 +226,87 @@ export class WorkerService implements OnModuleInit {
 
       return null;
     }
+  }
+
+  // The chain of spare models (Job.fallbackModels): a job that failed because its provider refused or ran out (isProviderUnavailable — a limit, no
+  // credit, a rejected key, or a provider that stayed down after the automatic retry) is started over on the next model of the chain as a NEW job
+  // that carries the rest of it, so the chain is as long as its list and cannot circle. A model that cannot run (a Codex model with no usable
+  // sign-in) is skipped. Never throws; returns the new job, if any.
+  async fallbackAfterProviderFailure(job: Job): Promise<Job | null> {
+    const chain = job.fallbackModels ?? [];
+
+    if (
+      job.status !== JobStatus.Failed ||
+      job.sourceFileId === null ||
+      chain.length === 0 ||
+      !isProviderUnavailable(job)
+    ) {
+      return null;
+    }
+
+    for (let index = 0; index < chain.length; index++) {
+      const next = chain[index];
+      const rest = chain.slice(index + 1);
+
+      let retried: Job;
+
+      try {
+        if (
+          runsOnCodex(next) &&
+          this.codexCredentials &&
+          !(await this.codexCredentials.hasUsable(job.userId))
+        ) {
+          continue;
+        }
+
+        retried = await this.retry(job.id, job.userId, undefined, {
+          model: next,
+          dropCredentials: true,
+        });
+      } catch (error) {
+        this.logger.warn(
+          `Fallback of job ${job.id} to ${next} skipped: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        continue;
+      }
+
+      // The new job exists: from here on nothing may start a second one, so a failure of the bookkeeping is only logged.
+      try {
+        await this.jobRepository.update(retried.id, {
+          fallbackModels: rest.length > 0 ? rest : null,
+          fallbackOfId: job.id,
+        });
+        retried.fallbackModels = rest.length > 0 ? rest : null;
+        retried.fallbackOfId = job.id;
+        await this.appendLog(
+          retried.id,
+          job.userId,
+          `[bridge] Задание #${job.id} (${job.model}) не выполнено из-за провайдера — задачу взяла запасная модель ${next}${rest.length > 0 ? ` (дальше по цепочке: ${rest.join(', ')})` : ''}.\n`,
+        );
+      } catch (error) {
+        this.logger.warn(
+          `Fallback of job ${job.id} to ${next}: could not mark job ${retried.id}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+
+      void this.appLogs?.record({
+        level: 'warn',
+        source: 'job',
+        event: 'job.model_fallback',
+        message: `Job ${job.id} (${job.model}) failed on its provider and was started over on ${next} as job ${retried.id}`,
+        meta: {
+          jobId: job.id,
+          retryJobId: retried.id,
+          model: job.model,
+          newModel: next,
+          remaining: rest,
+        },
+      });
+
+      return retried;
+    }
+
+    return null;
   }
 
   // The worker that failed a job, when ANOTHER worker could take the retry right now (switched on, polled lately, allowed to run the model) — then
@@ -430,6 +515,15 @@ export class WorkerService implements OnModuleInit {
       );
     }
 
+    // The spare models that take the task over when the main one's provider refuses or runs out (model-fallback.ts).
+    if (dto.fallbackModels !== undefined && dto.fallbackModels.length > 0) {
+      const why = whyFallbackChainInvalid(dto.model, dto.fallbackModels);
+
+      if (why !== null) {
+        throw new BadRequestException(why);
+      }
+    }
+
     // Nothing is attached unless the owner chose a context; a chosen one is copied onto
     // the job (see Job.contextText) rather than referenced.
     const context =
@@ -469,6 +563,10 @@ export class WorkerService implements OnModuleInit {
       requiredCapability: dto.requiredCapability ?? null,
       timeoutSec: dto.timeoutSec ?? null,
       notifyOnFinish: dto.notifyOnFinish === true,
+      fallbackModels:
+        dto.fallbackModels !== undefined && dto.fallbackModels.length > 0
+          ? dto.fallbackModels
+          : null,
       reviewModel: dto.reviewModel ?? null,
       reviewProviderCredentialId: dto.reviewProviderCredentialId ?? null,
       reviewMaxRounds:
@@ -633,6 +731,8 @@ export class WorkerService implements OnModuleInit {
       contextId?: number;
       withoutContext?: boolean;
       timeoutSec?: number;
+      // Carry no stored credential over (a model that took over from one whose key just ran out does not start with that key).
+      dropCredentials?: boolean;
     } = {},
   ): Promise<Job> {
     const job = await this.findOwned(id, userId);
@@ -667,10 +767,14 @@ export class WorkerService implements OnModuleInit {
     // A stored credential only fits the family (Claude / one provider) it was made for.
     const claudeCredentialId =
       overrides.claudeCredentialId ??
-      (!isProviderModel(model) ? job.claudeCredentialId : null);
+      (!isProviderModel(model) && overrides.dropCredentials !== true
+        ? job.claudeCredentialId
+        : null);
     const providerCredentialId =
       overrides.providerCredentialId ??
-      (model === job.model ? job.providerCredentialId : null);
+      (model === job.model && overrides.dropCredentials !== true
+        ? job.providerCredentialId
+        : null);
     const key =
       model === JobModel.Custom && providerCredentialId !== null
         ? await this.providerCredentialsService.findForCheck(
@@ -1502,6 +1606,7 @@ export class WorkerService implements OnModuleInit {
       logJobOutcome(this.appLogs, saved);
       const requeued =
         (await this.retryAfterInfraFailure(saved)) ??
+        (await this.fallbackAfterProviderFailure(saved)) ??
         (await this.requeueAfterLimit(saved));
 
       if (!requeued) {

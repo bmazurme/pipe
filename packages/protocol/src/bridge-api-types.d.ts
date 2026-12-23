@@ -4570,6 +4570,8 @@ export interface components {
             /** Format: date-time */
             notBefore: string | null;
             autoRetryOfId: number | null;
+            fallbackModels: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex")[] | null;
+            fallbackOfId: number | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -4593,6 +4595,7 @@ export interface components {
             reviewModel?: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             reviewProviderCredentialId?: number;
             reviewMaxRounds?: number;
+            fallbackModels?: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex")[];
             notifyOnFinish?: boolean;
             resultPublicKey?: string;
         };
