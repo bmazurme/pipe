@@ -58,6 +58,9 @@ export class JobResponseDto {
   notBefore: Date | null;
   // The failed job this one automatically started over (R4), or null.
   autoRetryOfId: number | null;
+  // The spare models still to try if this job's provider refuses or runs out (null = none), and the failed job a spare model took over from.
+  fallbackModels: JobModel[] | null;
+  fallbackOfId: number | null;
   createdAt: Date;
   updatedAt: Date;
 
@@ -95,6 +98,8 @@ export class JobResponseDto {
       cancelRequestedAt: job.cancelRequestedAt,
       notBefore: job.notBefore ?? null,
       autoRetryOfId: job.autoRetryOfId ?? null,
+      fallbackModels: job.fallbackModels ?? null,
+      fallbackOfId: job.fallbackOfId ?? null,
       createdAt: job.createdAt,
       updatedAt: job.updatedAt,
     };

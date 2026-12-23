@@ -1,5 +1,7 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsDate,
   IsEnum,
@@ -86,6 +88,14 @@ export class CreateJobDto {
   @Min(0)
   @Max(3)
   reviewMaxRounds?: number;
+
+  // Spare models, in order: when the job fails because its provider refused or ran out (a limit, no credit, a rejected key), the next one takes
+  // the task over as a new job carrying the rest of the chain. Up to 3, named models only (not «custom»), none repeated. Absent = no fallback.
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(3)
+  @IsEnum(JobModel, { each: true })
+  fallbackModels?: JobModel[];
 
   // Send a Telegram message when the job ends. Off by default.
   @IsOptional()

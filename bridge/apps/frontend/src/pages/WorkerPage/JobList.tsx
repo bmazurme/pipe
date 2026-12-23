@@ -198,7 +198,9 @@ export function JobList({ jobs, isLoading, isError = false, onOpenJob, workers, 
             const delayed = job.status === 'queued' && job.notBefore && new Date(job.notBefore).getTime() > Date.now() ? delayedLine(job.notBefore) : null;
             // R4: a job bridge started over by itself (the worker was lost, the network failed, the provider had a bad moment).
             const autoRetry = job.autoRetryOfId != null ? `авто-повтор после #${job.autoRetryOfId}` : null;
-            const who = [whoLine(job, workers), autoRetry, delayed].filter(Boolean).join(' · ') || null;
+            // A job a spare model took over from one whose provider refused or ran out.
+            const fallback = job.fallbackOfId != null ? `запасная модель после #${job.fallbackOfId}` : null;
+            const who = [whoLine(job, workers), autoRetry, fallback, delayed].filter(Boolean).join(' · ') || null;
 
             return (
               <li key={job.id} className={styles.jobItem}>

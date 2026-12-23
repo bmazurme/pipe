@@ -221,6 +221,15 @@ export class Job extends BaseEntity {
   @Column({ type: 'int', unsigned: true, nullable: true })
   avoidWorkerId: number | null;
 
+  // The chain of spare models, in order: when this job fails because its provider refused or ran out (a limit, no credit, a rejected key),
+  // the next one takes the task over as a new job carrying the rest of the chain. Null/empty = no fallback.
+  @Column({ type: 'varchar', length: 16, array: true, nullable: true })
+  fallbackModels: JobModel[] | null;
+
+  // The failed job this one took over from through the chain above; null for every other job.
+  @Column({ type: 'int', unsigned: true, nullable: true })
+  fallbackOfId: number | null;
+
   // Self-reported hostname of whichever worker process claimed this job —
   // purely informational, helps distinguish jobs if more than one worker
   // instance is running against the same account.
