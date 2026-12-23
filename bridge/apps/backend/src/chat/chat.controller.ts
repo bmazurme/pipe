@@ -79,9 +79,12 @@ export class ChatController {
     if (
       dto.title === undefined &&
       dto.model === undefined &&
-      dto.providerCredentialId === undefined
+      dto.providerCredentialId === undefined &&
+      dto.fallbackModels === undefined
     ) {
-      throw new BadRequestException('Нужно указать название или модель');
+      throw new BadRequestException(
+        'Нужно указать название, модель или запасные модели',
+      );
     }
 
     let chat: Chat | undefined;
@@ -91,6 +94,13 @@ export class ChatController {
         currentUser.id,
         dto.model,
         dto.providerCredentialId,
+      );
+    }
+    if (dto.fallbackModels !== undefined) {
+      chat = await this.chatService.setFallbackModels(
+        id,
+        currentUser.id,
+        dto.fallbackModels,
       );
     }
     if (dto.title !== undefined) {

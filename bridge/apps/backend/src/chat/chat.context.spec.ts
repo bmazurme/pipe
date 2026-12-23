@@ -52,6 +52,7 @@ describe('ChatService context snapshot', () => {
       userId: 7,
       model: ChatModel.Sonnet,
       providerCredentialId: null,
+      fallbackModels: null,
       title: null,
       purpose: null,
       requiredCapability: null,

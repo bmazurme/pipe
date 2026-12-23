@@ -4411,6 +4411,7 @@ export interface components {
             /** @enum {string} */
             model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             providerCredentialId: number | null;
+            fallbackModels: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex")[] | null;
             title: string | null;
             contextName: string | null;
             /** Format: date-time */
@@ -4422,6 +4423,7 @@ export interface components {
             /** @enum {string} */
             model: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
             providerCredentialId?: number;
+            fallbackModels?: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex")[];
             contextId?: number;
             /** @enum {string} */
             requiredCapability?: "fusion";
@@ -4430,6 +4432,7 @@ export interface components {
             title?: string;
             /** @enum {string} */
             model?: "sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex";
+            fallbackModels?: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "custom" | "codex")[];
             providerCredentialId?: number;
         };
         AttachRunResultDto: {
@@ -4453,6 +4456,7 @@ export interface components {
             errorMessage: string | null;
             progress: string | null;
             reasoning: string | null;
+            modelOverride: string | null;
             attachments: components["schemas"]["ChatAttachmentResponseDto"][];
             /** Format: date-time */
             createdAt: string;

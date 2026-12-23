@@ -1,4 +1,6 @@
 import {
+  ArrayMaxSize,
+  IsArray,
   IsEnum,
   IsInt,
   IsNotEmpty,
@@ -20,6 +22,13 @@ export class UpdateChatDto {
   @IsOptional()
   @IsEnum(ChatModel)
   model?: ChatModel;
+
+  // The chain of spare models (see CreateChatDto); an empty list switches the fallback off.
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(3)
+  @IsEnum(ChatModel, { each: true })
+  fallbackModels?: ChatModel[];
 
   // With model 'custom': which stored key; on a custom chat alone it switches the server.
   @IsOptional()

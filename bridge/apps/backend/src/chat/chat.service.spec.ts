@@ -91,6 +91,7 @@ describe('ChatService', () => {
         userId: 7,
         model: ChatModel.Gpt,
         providerCredentialId: null,
+        fallbackModels: null,
         title: null,
         purpose: null,
         requiredCapability: null,

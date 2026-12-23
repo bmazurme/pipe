@@ -17,6 +17,8 @@ export class ChatMessageResponseDto {
   progress: string | null;
   // The model's reasoning behind this reply (Claude only), or null.
   reasoning: string | null;
+  // The spare model that answers (or answered) this reply because the chat's own model's provider failed, or null.
+  modelOverride: string | null;
   attachments: ChatAttachmentResponseDto[];
   createdAt: Date;
   updatedAt: Date;
@@ -37,6 +39,7 @@ export class ChatMessageResponseDto {
           ? (message.progress ?? null)
           : null,
       reasoning: message.reasoning,
+      modelOverride: message.modelOverride ?? null,
       attachments: attachments.map(ChatAttachmentResponseDto.fromEntity),
       createdAt: message.createdAt,
       updatedAt: message.updatedAt,

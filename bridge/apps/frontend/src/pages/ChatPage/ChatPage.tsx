@@ -80,6 +80,9 @@ const MODEL_OPTIONS: { value: ChatModelId; content: string }[] = [
   { value: 'custom', content: 'Другая модель' },
 ];
 
+// How many spare models one chat may name (bridge's own limit).
+const MAX_FALLBACK_MODELS = 3;
+
 function modelLabel(model: ChatModelId): string {
   return MODEL_OPTIONS.find((option) => option.value === model)?.content ?? model;
 }
@@ -151,11 +154,14 @@ function toChatMessage(message: ChatMessageMeta, imageUrls: Record<number, strin
 
   // A reply still being produced shows its progress — the text so far, or how long it has been waited for — instead of an
   // empty bubble next to a loader.
-  const content = message.status === 'failed'
+  const body = message.status === 'failed'
     ? `⚠️ ${message.errorMessage ?? 'Не удалось получить ответ'}`
     : message.status === 'pending' || message.status === 'running'
       ? pendingBubbleText(message, now)
       : extractChatAction(message.content).text;
+  // A reply a spare model gave because the chat's own model's provider failed says so.
+  const answeredBy = message.status === 'complete' && message.modelOverride ? `\n\n_Ответила запасная модель: ${modelLabel(message.modelOverride as ChatModelId)}_` : '';
+  const content = body + answeredBy;
 
   // A finished Claude reply can carry its reasoning — shown as a collapsed block above the
   // answer, native to AIKit (ThinkingMessageContent), open/closed by its own toggle button.
@@ -197,6 +203,8 @@ export function ChatPage() {
   const [newChatModel, setNewChatModel] = useState<ChatModelId>('sonnet');
   // A new chat pinned to Fusion 360 (a live conversation through its MCP tools) — only a Claude model can carry it (bridge refuses any other).
   const [newChatFusion, setNewChatFusion] = useState(false);
+  // The spare models of a new chat, in the order they were picked.
+  const [newChatFallback, setNewChatFallback] = useState<ChatModelId[]>([]);
   // Like the model, fixed once the chat exists; never remembered between chats.
   const [newChatContextId, setNewChatContextId] = useState<number | undefined>(undefined);
   const { data: contextsData } = useListContextsQuery();
@@ -308,6 +316,10 @@ export function ChatPage() {
   const activeKeyId = chatsData?.find((chat) => chat.id === activeChatId)?.providerCredentialId ?? newChatKeyId ?? customKeys[0]?.id;
   const activeContextName = chatsData?.find((chat) => chat.id === activeChatId)?.contextName ?? null;
   const canAttach = isClaudeModel(activeModel);
+  const activeFallback = chatsData?.find((chat) => chat.id === activeChatId)?.fallbackModels;
+
+  // A stable list: the composer's callbacks depend on it.
+  const newChatFallbackModels = useMemo(() => newChatFallback.filter((model) => model !== newChatModel), [newChatFallback, newChatModel]);
 
   const composer = useChatComposer({
     activeChatId,
@@ -316,6 +328,7 @@ export function ChatPage() {
     newChatContextId,
     newChatProviderCredentialId: newChatKeyId ?? customKeys[0]?.id,
     newChatRequiredCapability: newChatFusion ? 'fusion' : undefined,
+    newChatFallbackModels,
     hasPendingReply,
     lastReplyStatus: lastReply?.status,
     messagesLoaded: Boolean(messagesData),
@@ -406,6 +419,19 @@ export function ChatPage() {
     }
   };
 
+  // The chain of spare models is changed on its own (it may change while a reply is pending: it matters from the next failure on).
+  const handleChangeFallback = async (fallbackModels: ChatModelId[]) => {
+    if (activeChatId === null) return;
+    composer.setChatError(null);
+
+    try {
+      await updateChatModel({ id: activeChatId, fallbackModels }).unwrap();
+    } catch (error) {
+      const message = (error as { data?: { message?: unknown } })?.data?.message;
+      composer.setChatError(typeof message === 'string' ? message : 'Не удалось изменить запасные модели');
+    }
+  };
+
   const attachButton = (
     <AttachButton
       disabled={!canAttach || composer.isUploading || composer.pendingFiles.length >= MAX_ATTACHMENTS_PER_MESSAGE}
@@ -432,6 +458,29 @@ export function ChatPage() {
         options={MODEL_OPTIONS}
         disabled={Boolean(activeChat) && (hasPendingReply || isChangingModel)}
         width={150}
+      />
+      <span className={styles.modelPickerLabel}>Запасные:</span>
+      <Select
+        size="s"
+        multiple
+        aria-label="Запасные модели"
+        placeholder="Без запасных"
+        value={activeChat ? (activeFallback ?? []) : newChatFallback}
+        onUpdate={(value) => {
+          const chain = (value as ChatModelId[]).slice(0, MAX_FALLBACK_MODELS);
+
+          if (activeChat) void handleChangeFallback(chain);
+          else setNewChatFallback(chain);
+        }}
+        options={MODEL_OPTIONS.filter((option) => option.value !== 'custom').map((option) => ({
+          ...option,
+          disabled:
+            option.value === activeModel ||
+            (!activeChat && newChatFusion && !isClaudeModel(option.value)) ||
+            ((activeChat ? (activeFallback ?? []) : newChatFallback).length >= MAX_FALLBACK_MODELS &&
+              !(activeChat ? (activeFallback ?? []) : newChatFallback).includes(option.value)),
+        }))}
+        width={170}
       />
       {!activeChat && isClaudeModel(newChatModel) && (
         <Checkbox

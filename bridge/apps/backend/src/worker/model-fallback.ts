@@ -1,4 +1,4 @@
-import { Job, JobModel } from './entities/job.entity';
+import { Job } from './entities/job.entity';
 import { isTransientFailure } from './infra-failure';
 
 // How many spare models one job may name.
@@ -18,17 +18,17 @@ export function isProviderUnavailable(job: Pick<Job, 'errorMessage'>): boolean {
   return PROVIDER_REFUSED.test(message) || isTransientFailure(job);
 }
 
-// Why a chain of spare models cannot be used with this main model — null when it can. Only named models: «custom» needs a key of its own
+// Why a chain of spare models cannot be used with this main model (a job's or a chat's: model names are plain strings) — null when it can. Only named models: «custom» needs a key of its own
 // that a chain has no place for, and the same model twice (or the main one again) would only repeat the failure.
 export function whyFallbackChainInvalid(
-  model: JobModel,
-  chain: readonly JobModel[],
+  model: string,
+  chain: readonly string[],
 ): string | null {
   if (chain.length > MAX_FALLBACK_MODELS) {
     return `At most ${MAX_FALLBACK_MODELS} spare models`;
   }
 
-  if (chain.includes(JobModel.Custom)) {
+  if (chain.includes('custom')) {
     return 'A custom server cannot be a spare model — it needs a key of its own';
   }
 

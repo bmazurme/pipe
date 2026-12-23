@@ -9507,6 +9507,23 @@
             "type": "number",
             "nullable": true
           },
+          "fallbackModels": {
+            "nullable": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "sonnet",
+                "opus",
+                "haiku",
+                "gpt",
+                "deepseek",
+                "qwen",
+                "custom",
+                "codex"
+              ]
+            }
+          },
           "title": {
             "type": "string",
             "nullable": true
@@ -9528,6 +9545,7 @@
           "id",
           "model",
           "providerCredentialId",
+          "fallbackModels",
           "title",
           "contextName",
           "createdAt",
@@ -9552,6 +9570,23 @@
           },
           "providerCredentialId": {
             "type": "number"
+          },
+          "fallbackModels": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "string",
+              "enum": [
+                "sonnet",
+                "opus",
+                "haiku",
+                "gpt",
+                "deepseek",
+                "qwen",
+                "custom",
+                "codex"
+              ]
+            }
           },
           "contextId": {
             "type": "number"
@@ -9586,6 +9621,23 @@
               "custom",
               "codex"
             ]
+          },
+          "fallbackModels": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "string",
+              "enum": [
+                "sonnet",
+                "opus",
+                "haiku",
+                "gpt",
+                "deepseek",
+                "qwen",
+                "custom",
+                "codex"
+              ]
+            }
           },
           "providerCredentialId": {
             "type": "number"
@@ -9672,6 +9724,10 @@
             "type": "string",
             "nullable": true
           },
+          "modelOverride": {
+            "type": "string",
+            "nullable": true
+          },
           "attachments": {
             "type": "array",
             "items": {
@@ -9696,6 +9752,7 @@
           "errorMessage",
           "progress",
           "reasoning",
+          "modelOverride",
           "attachments",
           "createdAt",
           "updatedAt"
