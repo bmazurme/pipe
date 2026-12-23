@@ -28,5 +28,17 @@
     "root": "reports",
     "until": "2027-01-31",
     "reason": "unzipper Extract zip slip - not reachable: unzipper comes only through exceljs 4.4.0 (pins ^0.10.11, the latest exceljs), which uses it only in its streaming WorkbookReader (unzip.Parse), and Extract is never called; bridge reads xlsx with workbook.xlsx.load (JSZip), reports client only writes. An `overrides: {unzipper: ^0.12.4}` was tried in both roots and npm 11.12 leaves the locked 0.10.14 in place (workspace roots), so no lockfile bump is possible yet. Drop when exceljs or an override takes it to >= 0.12.4"
+  },
+  {
+    "id": "GHSA-42h4-gpjh-8xhf",
+    "root": "bridge",
+    "until": "2027-01-31",
+    "reason": "domutils removeSubsets() CPU - client-side only, no fix within domutils 3.x (3.2.2 is the newest). Reached only through @diplodoc/transform 4.79 -> cheerio 1.2.0 -> domutils 3.2.2 (with htmlparser2 10 / cheerio-select / css-select), i.e. the frontend's markdown rendering; the backend does not depend on it. A crafted huge or deeply nested document could load the viewer's own tab. domutils 4.1.2 (fixed) was tried via an `overrides: {domutils: ^4.1.2}` and breaks cheerio-select/css-select (`adapter.isTag is not a function`): cheerio-select 2.1.0 (latest) still pins domutils ^3.0.1. Drop when cheerio/cheerio-select move to domutils 4 or @diplodoc/transform 5 (needs Node 24) is adopted; the override attempt is the test to re-run"
+  },
+  {
+    "id": "GHSA-67qx-9g9r-35qr",
+    "root": "bridge",
+    "until": "2027-01-31",
+    "reason": "domutils getFeed() media multiplication - not reachable: getFeed() is the RSS/Atom feed helper and nothing in the cheerio/transform path calls it. Same dependency chain and same drop condition as GHSA-42h4-gpjh-8xhf (domutils 3.2.2 via @diplodoc/transform 4 -> cheerio 1.2.0; domutils 4 override breaks cheerio-select/css-select)"
   }
 ]
