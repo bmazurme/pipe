@@ -111,6 +111,10 @@ program
     '--wait <seconds>',
     'with --run: follow the queued job every <seconds>, pull the result when it succeeds, exit 1 if it fails or is cancelled',
   )
+  .option(
+    '--at <when>',
+    'with --run: do not start the job before this time — HH:MM (next occurrence, local time) or +<n>h / +<n>m, at most 7 days ahead; not with --wait',
+  )
   .action((name, projectId, iid, options) => pushIssueCommand(name, projectId, iid, options));
 
 program

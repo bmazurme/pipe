@@ -167,10 +167,11 @@ export class BridgeClient {
   // `includeHistory` makes bridge mix in the summarised outcomes of earlier worker runs of the same task (the parcel's taskKey);
   // it is sent only when true, so a plain call posts exactly the body it always did.
   // `timeoutSec` (bridge: 300–14400) overrides the worker's own job time limit; absent = the worker's limit applies.
+  // `notBefore` (a future moment, at most 7 days ahead) holds the job until then; absent = as soon as a worker is free.
   async createJob(
     sourceFileId: number,
     model: string,
-    options: { includeHistory?: boolean; contextId?: number; timeoutSec?: number } = {},
+    options: { includeHistory?: boolean; contextId?: number; timeoutSec?: number; notBefore?: Date } = {},
   ): Promise<{ id: number; status: string }> {
     const response = await this.request(
       `${this.apiUrl}/api/v1/worker/jobs`,
@@ -183,6 +184,7 @@ export class BridgeClient {
           ...(options.includeHistory ? { includeHistory: true } : {}),
           ...(options.contextId !== undefined ? { contextId: options.contextId } : {}),
           ...(options.timeoutSec !== undefined ? { timeoutSec: options.timeoutSec } : {}),
+          ...(options.notBefore !== undefined ? { notBefore: options.notBefore.toISOString() } : {}),
         }),
       },
       API_TIMEOUT_MS,

@@ -9,7 +9,7 @@ import { CREDENTIALS_PATH } from '../paths.js';
 import { saveApiKey } from '../credentials.js';
 import type { GitlabIssue } from '../gitlabClient.js';
 import type { ProjectConfig, SyncConfig } from '../types.js';
-import { assertRunOptions, buildAndUploadIssueParcel } from './pushIssue.js';
+import { assertRunOptions, buildAndUploadIssueParcel, formatStartAt, parseStartAt } from './pushIssue.js';
 
 // Backs up/restores the real CREDENTIALS_PATH (a fixed path, not injectable)
 // so a developer's actual saved credentials survive running this suite.
@@ -622,5 +622,138 @@ describe('buildAndUploadIssueParcel — --timeout', () => {
     const project = makeProject('/nonexistent', {});
     assert.doesNotThrow(() => assertRunOptions(project, { run: 'opus', timeout: '5' }));
     assert.doesNotThrow(() => assertRunOptions(project, { run: 'opus', timeout: '240' }));
+  });
+});
+
+describe('parseStartAt', () => {
+  // Local wall-clock times, so the tests hold in any timezone.
+  const now = new Date(2026, 11, 23, 22, 30, 0);
+  const HOUR = 60 * 60 * 1000;
+
+  it('HH:MM later today is today at that local time', () => {
+    assert.deepEqual(parseStartAt('23:15', now), new Date(2026, 11, 23, 23, 15, 0));
+  });
+
+  it('HH:MM already passed (or exactly now) is the next day', () => {
+    assert.deepEqual(parseStartAt('02:00', now), new Date(2026, 11, 24, 2, 0, 0));
+    assert.deepEqual(parseStartAt('22:30', now), new Date(2026, 11, 24, 22, 30, 0));
+  });
+
+  it('+<n>h and +<n>m are that far from now', () => {
+    assert.equal(parseStartAt('+2h', now).getTime(), now.getTime() + 2 * HOUR);
+    assert.equal(parseStartAt('+45m', now).getTime(), now.getTime() + 45 * 60 * 1000);
+  });
+
+  it('accepts exactly 7 days ahead and refuses a moment beyond it', () => {
+    assert.equal(parseStartAt('+168h', now).getTime(), now.getTime() + 168 * HOUR);
+    assert.throws(() => parseStartAt('+169h', now), /at most 7 days ahead/);
+    assert.throws(() => parseStartAt('+200h', now), /at most 7 days ahead/);
+  });
+
+  it('refuses +0m, unparsable and malformed values, naming the accepted forms', () => {
+    for (const bad of ['+0m', '+0h', 'soon', '25:00', '2:0', '+2d', '+1.5h', '', '-1h', ' 02:00']) {
+      assert.throws(() => parseStartAt(bad, now), /--at .*HH:MM .*\+<n>h or \+<n>m/, `accepted ${JSON.stringify(bad)}`);
+    }
+  });
+});
+
+describe('formatStartAt', () => {
+  const now = new Date(2026, 11, 23, 22, 30, 0);
+
+  it('shows only HH:MM for a time today and adds the date otherwise', () => {
+    assert.equal(formatStartAt(new Date(2026, 11, 23, 23, 5), now), '23:05');
+    assert.equal(formatStartAt(new Date(2026, 11, 24, 2, 0), now), '24.12 02:00');
+  });
+});
+
+describe('assertRunOptions — --at', () => {
+  const project = makeProject('/nonexistent', {});
+
+  it('refuses --at without --run and --at with --wait', () => {
+    assert.throws(() => assertRunOptions(project, { at: '02:00' }), /--at only applies to a queued job: add --run <model>\./);
+    assert.throws(
+      () => assertRunOptions(project, { run: 'opus', at: '02:00', wait: '30' }),
+      /--at cannot be combined with --wait/,
+    );
+  });
+
+  it('refuses an unparsable or out-of-range --at, naming the accepted forms', () => {
+    assert.throws(() => assertRunOptions(project, { run: 'opus', at: '+200h' }), /at most 7 days ahead/);
+    assert.throws(() => assertRunOptions(project, { run: 'opus', at: 'tonight' }), /--at expects HH:MM/);
+  });
+
+  it('accepts HH:MM and +<n>h with --run', () => {
+    assert.doesNotThrow(() => assertRunOptions(project, { run: 'opus', at: '02:00' }));
+    assert.doesNotThrow(() => assertRunOptions(project, { run: 'opus', at: '+3h' }));
+  });
+});
+
+describe('buildAndUploadIssueParcel — --at', () => {
+  function setup(): { projectPath: string; bodies: unknown[] } {
+    const projectPath = mkdtempSync(path.join(tmpdir(), 'sync-cli-push-issue-test-at-'));
+    writeFileSync(path.join(projectPath, 'a.ts'), 'export const a = 1;');
+    const bodies: unknown[] = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/api/v1/worker/jobs')) {
+        bodies.push(JSON.parse(String(init?.body)));
+        return Response.json({ id: 42, status: 'queued' }, { status: 201 });
+      }
+      return Response.json({ id: 7, originalName: 'x.zip', mimeType: 'application/zip', size: 1, createdAt: '2026-01-01' });
+    }) as typeof fetch;
+    return { projectPath, bodies };
+  }
+
+  it('--at +3h posts notBefore 3 h from now and reports startAt on the job', async () => {
+    const { projectPath, bodies } = setup();
+    const before = Date.now();
+    const result = await buildAndUploadIssueParcel(
+      makeProject(projectPath, { include: ['**/*.ts'] }),
+      config,
+      issue,
+      'b',
+      't',
+      { run: 'opus', at: '+3h' },
+    );
+    const body = bodies[0] as { notBefore: string };
+    const delta = Date.parse(body.notBefore) - (before + 3 * 60 * 60 * 1000);
+    assert.ok(Math.abs(delta) <= 60_000, `notBefore is ${delta} ms off +3h`);
+    assert.equal(result?.job?.startAt?.toISOString(), body.notBefore);
+    rmSync(projectPath, { recursive: true, force: true });
+  });
+
+  it('--at 02:00 posts the next 02:00 local time', async () => {
+    const { projectPath, bodies } = setup();
+    await buildAndUploadIssueParcel(makeProject(projectPath, { include: ['**/*.ts'] }), config, issue, 'b', 't', {
+      run: 'opus',
+      at: '02:00',
+    });
+    const expected = parseStartAt('02:00', new Date());
+    assert.deepEqual(bodies, [{ sourceFileId: 7, model: 'opus', notBefore: expected.toISOString() }]);
+    rmSync(projectPath, { recursive: true, force: true });
+  });
+
+  it('without --at the job body has no notBefore key', async () => {
+    const { projectPath, bodies } = setup();
+    const result = await buildAndUploadIssueParcel(makeProject(projectPath, { include: ['**/*.ts'] }), config, issue, 'b', 't', {
+      run: 'opus',
+    });
+    assert.ok(!('notBefore' in (bodies[0] as object)));
+    assert.equal(result?.job?.startAt, undefined);
+    rmSync(projectPath, { recursive: true, force: true });
+  });
+
+  it('an invalid --at is refused before anything is uploaded', async () => {
+    const { projectPath, bodies } = setup();
+    const project = makeProject(projectPath, { include: ['**/*.ts'] });
+    await assert.rejects(
+      buildAndUploadIssueParcel(project, config, issue, 'b', 't', { run: 'opus', at: '+0m' }),
+      /--at expects|--at must be in the future/,
+    );
+    await assert.rejects(
+      buildAndUploadIssueParcel(project, config, issue, 'b', 't', { at: '02:00' }),
+      /--at only applies to a queued job/,
+    );
+    assert.equal(bodies.length, 0);
+    rmSync(projectPath, { recursive: true, force: true });
   });
 });
