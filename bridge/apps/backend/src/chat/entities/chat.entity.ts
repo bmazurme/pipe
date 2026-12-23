@@ -51,6 +51,11 @@ export class Chat extends BaseEntity {
   @Column({ type: 'varchar', length: 32, nullable: true })
   purpose: string | null;
 
+  // The chain of spare models, in order: when a turn fails because the chat's model's provider refused or ran out (a limit, no credit, a rejected
+  // key), the same question is asked of the next one — for that turn only; the chat's own model stays. Null/empty = no fallback.
+  @Column({ type: 'varchar', length: 16, array: true, nullable: true })
+  fallbackModels: ChatModel[] | null;
+
   // A worker capability this chat needs (WorkerCapability, e.g. 'fusion'): only a worker that has it may claim a turn (worker-eligibility.ts's
   // claimCapabilityChatSql), the same rule a Worker job's requiredCapability already follows. Null = any worker.
   @Column({ type: 'varchar', length: 32, nullable: true })

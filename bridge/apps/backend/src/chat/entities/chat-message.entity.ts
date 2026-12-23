@@ -56,4 +56,9 @@ export class ChatMessage extends BaseEntity {
   // kept once the turn completes so it can be shown collapsed behind a toggle. Unlike `progress`, never cleared.
   @Column({ type: 'text', nullable: true })
   reasoning: string | null;
+
+  // The spare model this reply is (being) answered by after the chat's own model's provider failed (see Chat.fallbackModels); null = the
+  // chat's model. A retry by the owner starts from the chat's model again.
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  modelOverride: string | null;
 }

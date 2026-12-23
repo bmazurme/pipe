@@ -8,6 +8,8 @@ export interface ChatMeta {
   model: ChatModelId;
   /** The stored key a 'custom' chat runs on; null for every other model. */
   providerCredentialId?: number | null;
+  /** Spare models tried in order when the model's provider refuses or runs out; null = none. */
+  fallbackModels?: ChatModelId[] | null;
   title: string | null;
   // Name of the saved Context attached at creation; the text itself never reaches the browser.
   contextName?: string | null;
@@ -42,6 +44,8 @@ export interface ChatMessageMeta {
   progress?: string | null;
   /** The model's reasoning behind this reply (Claude only), or null. */
   reasoning?: string | null;
+  /** The spare model that answered this reply because the chat's own model's provider failed, or null. */
+  modelOverride?: string | null;
   attachments: ChatAttachmentMeta[];
   createdAt: string;
   updatedAt: string;
@@ -54,7 +58,7 @@ const chatApiEndpoints = chatApi.injectEndpoints({
       query: (args) => (args && args.q ? { url: 'chat/chats', params: { q: args.q } } : 'chat/chats'),
       providesTags: ['Chat'],
     }),
-    createChat: builder.mutation<ChatMeta, { model: ChatModelId; contextId?: number; providerCredentialId?: number; requiredCapability?: string }>({
+    createChat: builder.mutation<ChatMeta, { model: ChatModelId; contextId?: number; providerCredentialId?: number; requiredCapability?: string; fallbackModels?: ChatModelId[] }>({
       query: (body) => ({ url: 'chat/chats', method: 'POST', body }),
       invalidatesTags: ['Chat'],
     }),
@@ -72,7 +76,7 @@ const chatApiEndpoints = chatApi.injectEndpoints({
       invalidatesTags: ['Chat'],
     }),
     // `model` and/or `providerCredentialId`: a key alone moves a custom chat to another server.
-    updateChatModel: builder.mutation<ChatMeta, { id: number; model?: ChatModelId; providerCredentialId?: number }>({
+    updateChatModel: builder.mutation<ChatMeta, { id: number; model?: ChatModelId; providerCredentialId?: number; fallbackModels?: ChatModelId[] }>({
       query: ({ id, ...body }) => ({ url: `chat/chats/${id}`, method: 'PATCH', body }),
       invalidatesTags: ['Chat'],
     }),

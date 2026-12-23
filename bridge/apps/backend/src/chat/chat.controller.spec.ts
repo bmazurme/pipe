@@ -165,6 +165,6 @@ describe('ChatController updateChat', () => {
   it('answers 400 when neither is given', async () => {
     await expect(
       controllerWith({}).updateChat(1, {}, { id: 7 }),
-    ).rejects.toThrow(/название или модель/);
+    ).rejects.toThrow(/название, модель или запасные модели/);
   });
 });

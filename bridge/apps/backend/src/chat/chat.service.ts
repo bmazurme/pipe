@@ -32,6 +32,11 @@ import {
 } from './entities/chat-message.entity';
 import { MAX_ERROR_MESSAGE_LENGTH, MAX_PROGRESS_LENGTH } from './chat.limits';
 import { redactChatText } from '../logs/redact';
+import { AppLogService } from '../logs/app-log.service';
+import {
+  isProviderUnavailable,
+  whyFallbackChainInvalid,
+} from '../worker/model-fallback';
 import { LeaderOnly } from '../leader/leader-only.decorator';
 
 // A turn that has been Running longer than this is assumed lost (worker died or the claim response never arrived).
@@ -39,12 +44,21 @@ export const STALE_TURN_MS = 30 * 60 * 1000;
 export const STALE_TURN_MESSAGE =
   'Воркер не завершил ответ — отправьте сообщение ещё раз';
 
+function isClaudeChatModel(model: string): boolean {
+  return (
+    model === ChatModel.Sonnet ||
+    model === ChatModel.Opus ||
+    model === ChatModel.Haiku
+  );
+}
+
 // Everything ChatResponseDto returns — the encrypted contextText is left out of lists.
 const LIST_COLUMNS = [
   'id',
   'userId',
   'model',
   'providerCredentialId',
+  'fallbackModels',
   'title',
   'contextName',
   'createdAt',
@@ -63,6 +77,7 @@ export class ChatService {
     private readonly providerCredentials: ProviderCredentialsService,
     private readonly chatAttachments: ChatAttachmentsService,
     @Optional() private readonly codexCredentials?: CodexCredentialsService,
+    @Optional() private readonly appLogs?: AppLogService,
   ) {}
 
   private readonly logger = new Logger(ChatService.name);
@@ -90,6 +105,25 @@ export class ChatService {
     }
 
     return providerCredentialId;
+  }
+
+  // The chain of spare models for a chat on `model` (model-fallback.ts rules); a chat that needs a worker capability (a shell with MCP tools) can
+  // only be answered by Claude, so its spare models are Claude too.
+  private assertFallbackChain(
+    model: ChatModel,
+    chain: readonly ChatModel[],
+    requiredCapability: string | null,
+  ): void {
+    const why = whyFallbackChainInvalid(model, chain);
+
+    if (why !== null) {
+      throw new BadRequestException(why);
+    }
+    if (requiredCapability && !chain.every(isClaudeChatModel)) {
+      throw new BadRequestException(
+        'У этого чата только модели Claude: запасные тоже должны быть Claude (Sonnet, Opus или Haiku)',
+      );
+    }
   }
 
   async createChat(
@@ -149,10 +183,19 @@ export class ChatService {
       }
     }
 
+    const fallbackModels = dto.fallbackModels ?? [];
+
+    this.assertFallbackChain(
+      dto.model,
+      fallbackModels,
+      dto.requiredCapability ?? null,
+    );
+
     return this.chatRepository.save({
       userId,
       model: dto.model,
       providerCredentialId,
+      fallbackModels: fallbackModels.length > 0 ? fallbackModels : null,
       title: null,
       purpose,
       requiredCapability: dto.requiredCapability ?? null,
@@ -298,6 +341,26 @@ export class ChatService {
         (model === chat.model ? chat.providerCredentialId : undefined),
     );
     chat.model = model;
+    // The new main model is no spare for itself.
+    if (chat.fallbackModels?.includes(model)) {
+      const rest = chat.fallbackModels.filter((spare) => spare !== model);
+
+      chat.fallbackModels = rest.length > 0 ? rest : null;
+    }
+    return this.chatRepository.save(chat);
+  }
+
+  // The chain of spare models of a chat (empty list = none); used from the next failed turn on.
+  async setFallbackModels(
+    id: number,
+    userId: number,
+    chain: ChatModel[],
+  ): Promise<Chat> {
+    const chat = await this.findOwnedChat(id, userId);
+
+    this.assertFallbackChain(chat.model, chain, chat.requiredCapability);
+    chat.fallbackModels = chain.length > 0 ? chain : null;
+
     return this.chatRepository.save(chat);
   }
 
@@ -463,6 +526,13 @@ export class ChatService {
       id: message.chatId,
     });
 
+    // A spare model answers this turn (its provider failed the chat's own model): the worker is told that one — in this copy only, the chat
+    // keeps its model — and it has no stored key of its own (a custom server is never a spare).
+    if (message.modelOverride) {
+      chat.model = message.modelOverride as ChatModel;
+      chat.providerCredentialId = null;
+    }
+
     const priorMessages = await this.messageRepository.find({
       where: { chatId: message.chatId },
       order: { createdAt: 'ASC' },
@@ -596,7 +666,89 @@ export class ChatService {
         : redactChatText(errorMessage).slice(-MAX_ERROR_MESSAGE_LENGTH);
     message.progress = null;
 
-    return this.messageRepository.save(message);
+    const failed = await this.messageRepository.save(message);
+
+    return (await this.fallbackAfterProviderFailure(failed)) ?? failed;
+  }
+
+  // The chain of spare models (Chat.fallbackModels): a turn that failed because its model's provider refused or ran out (isProviderUnavailable)
+  // goes back to Pending with the next spare model of the chain as `modelOverride`, and the normal claim takes it with the same history and
+  // attachments. The chain is walked forward only, so a turn cannot circle; a spare that cannot answer (no usable Codex sign-in; a non-Claude
+  // model when the chat has attachments) is skipped. A chat's internal purpose (the router) never falls back. Never throws.
+  private async fallbackAfterProviderFailure(
+    message: ChatMessage,
+  ): Promise<ChatMessage | null> {
+    try {
+      if (
+        message.status !== ChatMessageStatus.Failed ||
+        !isProviderUnavailable(message)
+      ) {
+        return null;
+      }
+
+      const chat = await this.chatRepository.findOne({
+        where: { id: message.chatId },
+      });
+      const chain = chat?.fallbackModels ?? [];
+
+      if (!chat || chat.purpose !== null || chain.length === 0) return null;
+
+      // Where this turn is on the chain: not yet on it (the chat's own model failed), or on a spare (a spare that is no longer in the chain
+      // ends it).
+      const at =
+        message.modelOverride === null
+          ? -1
+          : chain.indexOf(message.modelOverride as ChatModel);
+
+      if (message.modelOverride !== null && at === -1) return null;
+
+      const onlyClaude =
+        chat.requiredCapability !== null ||
+        (await this.chatAttachments.findByChat(chat.id)).length > 0;
+
+      for (const next of chain.slice(at + 1)) {
+        if (onlyClaude && !isClaudeChatModel(next)) continue;
+        if (
+          runsOnCodex(next) &&
+          this.codexCredentials &&
+          !(await this.codexCredentials.hasUsable(chat.userId))
+        ) {
+          continue;
+        }
+
+        const failedOn = message.modelOverride ?? chat.model;
+
+        message.status = ChatMessageStatus.Pending;
+        message.errorMessage = null;
+        message.progress = null;
+        message.modelOverride = next;
+
+        const saved = await this.messageRepository.save(message);
+
+        void this.appLogs?.record({
+          level: 'warn',
+          source: 'system',
+          event: 'chat.model_fallback',
+          message: `Chat ${chat.id} turn ${message.id} failed on ${failedOn}'s provider and goes to ${next}`,
+          meta: {
+            chatId: chat.id,
+            messageId: message.id,
+            model: failedOn,
+            newModel: next,
+          },
+        });
+
+        return saved;
+      }
+
+      return null;
+    } catch (error) {
+      this.logger.warn(
+        `Chat fallback of turn ${message.id} skipped: ${error instanceof Error ? error.message : String(error)}`,
+      );
+
+      return null;
+    }
   }
 
   // Re-runs the newest reply of a chat if it failed: the same message goes back to Pending, so the normal claim
@@ -624,6 +776,8 @@ export class ChatService {
     message.status = ChatMessageStatus.Pending;
     message.errorMessage = null;
     message.progress = null;
+    // The owner's own retry starts from the chat's model again.
+    message.modelOverride = null;
     const saved = await this.messageRepository.save(message);
 
     await this.chatRepository.update(message.chatId, {

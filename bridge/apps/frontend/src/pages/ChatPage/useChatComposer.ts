@@ -28,6 +28,8 @@ interface UseChatComposerParams {
   newChatProviderCredentialId?: number;
   /** A worker capability the new chat is pinned to (today only 'fusion': a live Fusion 360 conversation). */
   newChatRequiredCapability?: string;
+  /** Spare models of the new chat, tried in order when the model's provider refuses or runs out. */
+  newChatFallbackModels?: ChatModelId[];
   hasPendingReply: boolean;
   lastReplyStatus: string | undefined;
   messagesLoaded: boolean;
@@ -41,6 +43,7 @@ export function useChatComposer({
   newChatContextId,
   newChatProviderCredentialId,
   newChatRequiredCapability,
+  newChatFallbackModels,
   hasPendingReply,
   lastReplyStatus,
   messagesLoaded,
@@ -68,11 +71,12 @@ export function useChatComposer({
       contextId: newChatContextId,
       ...(newChatModel === 'custom' && newChatProviderCredentialId !== undefined ? { providerCredentialId: newChatProviderCredentialId } : {}),
       ...(newChatRequiredCapability ? { requiredCapability: newChatRequiredCapability } : {}),
+      ...(newChatFallbackModels && newChatFallbackModels.length > 0 ? { fallbackModels: newChatFallbackModels } : {}),
     }).unwrap();
     setActiveChatId(chat.id);
 
     return chat.id;
-  }, [activeChatId, createChat, newChatModel, newChatContextId, newChatProviderCredentialId, newChatRequiredCapability, setActiveChatId]);
+  }, [activeChatId, createChat, newChatModel, newChatContextId, newChatProviderCredentialId, newChatRequiredCapability, newChatFallbackModels, setActiveChatId]);
 
   const attachFiles = async (files: File[]) => {
     setChatError(null);
