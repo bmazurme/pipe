@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
+import { syncStatePaths } from '@pipe/protocol/state';
 import type { ActionKind } from './args.js';
 import { DEFAULT_BRIDGE_LIVE_CONFIG_PATHS, fetchLiveStatus, retryWorkerJob, type LiveJobInfo } from './bridgeLive.js';
 
@@ -13,7 +14,7 @@ const SYNC_ROOT = path.resolve(__dirname, '..', '..', 'sync');
 // credentials — this is the one place harness also needs sync.config.json's
 // `projects` array, to resolve a task's local project alias (see
 // resolveProjectName's own comment).
-export const DEFAULT_SYNC_CONFIG_PATH = path.join(SYNC_ROOT, 'sync.config.json');
+export const DEFAULT_SYNC_CONFIG_PATH = syncStatePaths(SYNC_ROOT).config;
 export const DEFAULT_SYNC_CLI_PATH = path.join(SYNC_ROOT, 'dist', 'cli.js');
 // reports has no service-discovery mechanism harness can read (no shared
 // config file the way sync's bridge API key is) — this is just its own
