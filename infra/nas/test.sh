@@ -261,5 +261,38 @@ else
   echo "skip the report tests: jq is not installed"
 fi
 
+# --- push-plans.sh: the encrypted copy of the plans that are not in git (fake ssh runs the "NAS" commands in $T/nas; fake age keeps the plaintext tar)
+echo "# push-plans"
+P="$T/plans"; rm -rf "$P"; mkdir -p "$P/repo" "$P/mem" "$P/nas" "$P/bin"
+( cd "$P/repo" && git init -q . && git config user.email t@t && git config user.name t \
+  && echo tracked > tracked.md && git add tracked.md && git commit -qm init \
+  && echo plan > PLAN.md && mkdir -p docs && echo layers > docs/LAYERS.md && echo secret=1 > .env && echo n > notes.txt )
+echo note > "$P/mem/one.md"
+cat > "$P/bin/ssh" <<'SH'
+#!/usr/bin/env bash
+# the last argument is the remote command; run it with the NAS directory mapped into the scratch tree
+cmd="${@: -1}"; cmd="${cmd//\/mnt\/HD\/HD_a2\/Nas_Prog\/pipe-plans/$NAS_FAKE}"
+exec bash -c "$cmd"
+SH
+cat > "$P/bin/age" <<'SH'
+#!/usr/bin/env bash
+out=""; while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2;; -r) shift 2;; *) shift;; esac; done
+cat > "$out"
+SH
+chmod +x "$P/bin/ssh" "$P/bin/age"
+export NAS_FAKE="$P/nas"
+pp() { PATH="$P/bin:$PATH" REPO="$P/repo" MEMORY_DIR="$P/mem" NAS_KEY=/dev/null "$HERE/push-plans.sh" "$@" > "$T/out" 2>&1; }
+
+pp --dry-run; code=$?
+[ "$code" -eq 0 ] && grep -q 'PLAN.md' "$T/out" && grep -q 'docs/LAYERS.md' "$T/out" && ! grep -q 'tracked.md' "$T/out" && ! grep -q '\.env' "$T/out" && ! grep -q 'notes.txt' "$T/out" && [ -z "$(ls "$P/nas")" ]; check "push-plans: dry run lists untracked *.md only, writes nothing" $?
+AGE_RECIPIENT=AGE-SECRET-KEY-1ABC pp; [ "$?" -ne 0 ] && grep -q 'public key' "$T/out" && [ -z "$(ls "$P/nas")" ]; check "push-plans: a private key is refused" $?
+pp; [ "$?" -ne 0 ] && grep -q 'AGE_RECIPIENT is required' "$T/out"; check "push-plans: no recipient is refused" $?
+AGE_RECIPIENT=age1testtesttest pp; code=$?
+f="$(ls "$P/nas"/plans-*.tar.gz.age 2>/dev/null | head -1)"
+[ "$code" -eq 0 ] && [ -n "$f" ] && ! ls "$P/nas" | grep -q part; check "push-plans: one checked copy lands on the NAS, no half-written file" $?
+tar tzf "$f" | grep -q 'PLAN.md' && tar tzf "$f" | grep -q 'docs/LAYERS.md' && tar tzf "$f" | grep -q '_memory/one.md' && ! tar tzf "$f" | grep -qE 'tracked.md|\.env|notes.txt'; check "push-plans: the archive holds the plans and the memory notes, not tracked or secret files" $?
+for i in 1 2 3; do sleep 1; AGE_RECIPIENT=age1testtesttest KEEP=2 pp; done
+[ "$(ls "$P/nas"/plans-*.tar.gz.age | wc -l | tr -d ' ')" = 2 ]; check "push-plans: only the newest KEEP copies stay" $?
+
 echo; echo "passed $PASS, failed $FAILED"
 [ "$FAILED" -eq 0 ]
