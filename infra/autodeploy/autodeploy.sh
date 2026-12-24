@@ -59,6 +59,8 @@ SERVICES_FILE_GLOB=(bridge-pi.yml worker-pi.yml worker-managed-pi.yml Caddyfile)
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
 # notify "message" "what the owner does" — the second argument is the «ЧТО СДЕЛАТЬ» block of the message (the owner's rule of 2026-12-11: always, also «ничего»); the log keeps the message alone
 notify() { log "$1"; if [ -n "${NOTIFY_CMD:-}" ]; then $NOTIFY_CMD "$1"$'\n\n'"ЧТО СДЕЛАТЬ: ${2:-ничего.}" || true; fi; }
+# inform: a message that is NOT a problem (a release went out, one is waiting for its soak) — always logged, sent to NOTIFY_CMD only with NOTIFY_LEVEL=all. The default is «alarms» (the owner's rule of 2026-12-24): Telegram is for what needs a look, not for every release.
+inform() { if [ "${NOTIFY_LEVEL:-alarms}" = all ]; then notify "$@"; else log "$1"; fi; }
 
 mkdir -p "$STATE_DIR"
 
@@ -270,7 +272,7 @@ if [ "$SOAK_MINUTES" -gt 0 ]; then
   now_epoch="$(date +%s)"
   if [ "${soak_ready:-0}" -gt "$now_epoch" ]; then
     if [ "${soak_told:-0}" = 0 ]; then
-      notify "⏳ Pi: версия ${sha:0:8} ждёт выдержки ещё ~$(( (soak_ready - now_epoch + 59) / 60 )) мин — в ней рискованные PR бота: ${soak_prs}." "ничего — версия развернётся сама после выдержки. Если версия не нужна — откатите (откат станет следующим релизом и заменит этот); если ждать не нужно — развернуть сразу: sudo /usr/local/lib/pipe-autodeploy/autodeploy.sh now"
+      inform "⏳ Pi: версия ${sha:0:8} ждёт выдержки ещё ~$(( (soak_ready - now_epoch + 59) / 60 )) мин — в ней рискованные PR бота: ${soak_prs}." "ничего — версия развернётся сама после выдержки. Если версия не нужна — откатите (откат станет следующим релизом и заменит этот); если ждать не нужно — развернуть сразу: sudo /usr/local/lib/pipe-autodeploy/autodeploy.sh now"
       echo "$release_id $soak_ready 1 $soak_prs" > "$soak_file"
     fi
     exit 0
@@ -335,7 +337,7 @@ if [ "$deploy_failed" = 0 ] && wait_healthy; then
   if running_matches_release $digests; then
     echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/deployed.txt"
     rm -f "$STATE_DIR/failed.txt"
-    notify "✅ Pi: развёрнута версия ${sha:0:8} (релиз $release_id${sig_note})" "ничего."
+    inform "✅ Pi: развёрнута версия ${sha:0:8} (релиз $release_id${sig_note})" "ничего."
     report_deploy deployed "$sha"
     exit 0
   fi

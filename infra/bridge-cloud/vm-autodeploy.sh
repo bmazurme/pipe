@@ -48,6 +48,8 @@ API_URLS="${API_URLS:-https://api.bridge.ntlstl.dev http://127.0.0.1:3300}"
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
 # alert "message" "what the owner does" — the second argument is the «ЧТО СДЕЛАТЬ» block (the owner's rule of 2026-12-11: always, also «ничего»); the log keeps the message alone
 alert() { log "$1"; echo "[$(date -u +%FT%TZ)] $1" >> "$STATE_DIR/alerts.log"; if [ -n "${NOTIFY_CMD:-}" ]; then $NOTIFY_CMD "$1"$'\n\n'"ЧТО СДЕЛАТЬ: ${2:-ничего.}" || true; fi; }
+# inform: a message that is NOT a problem (a release went out, one is waiting for its soak) — always logged and kept in alerts.log, sent to NOTIFY_CMD only with NOTIFY_LEVEL=all. The default is «alarms» (the owner's rule of 2026-12-24): Telegram is for what needs a look, not for every release.
+inform() { if [ "${NOTIFY_LEVEL:-alarms}" = all ]; then alert "$@"; else log "$1"; echo "[$(date -u +%FT%TZ)] $1" >> "$STATE_DIR/alerts.log"; fi; }
 mkdir -p "$STATE_DIR"
 
 # Tells bridge how a release went: report_deploy <deployed|rolled_back|failed> <full sha> [detail]. Never fails the deploy: no key = silent, bridge not reachable by any of API_URLS = kept for the next pass.
@@ -266,7 +268,7 @@ if [ "$SOAK_MINUTES" -gt 0 ]; then
   fi
   read -r _ soak_ready soak_told soak_prs < "$soak_file"
   if [ "${soak_ready:-0}" -gt "$(date +%s)" ]; then
-    [ "${soak_told:-0}" != 0 ] || { alert "VM: release ${sha:0:8} waits for its soak (~$(( (soak_ready - $(date +%s) + 59) / 60 )) min): ${soak_prs}" "ничего — версия развернётся сама после выдержки; если она не нужна, откатите (откат станет следующим релизом)."; echo "$release_id $soak_ready 1 $soak_prs" > "$soak_file"; }
+    [ "${soak_told:-0}" != 0 ] || { inform "VM: release ${sha:0:8} waits for its soak (~$(( (soak_ready - $(date +%s) + 59) / 60 )) min): ${soak_prs}" "ничего — версия развернётся сама после выдержки; если она не нужна, откатите (откат станет следующим релизом)."; echo "$release_id $soak_ready 1 $soak_prs" > "$soak_file"; }
     exit 0
   fi
 fi
@@ -304,7 +306,7 @@ if [ "$deploy_failed" = 0 ] && wait_healthy; then
   echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/deployed.txt"; rm -f "$STATE_DIR/failed.txt"
   write_version "${sha:0:8}" "$release_id"; current
   report_deploy deployed "$sha"
-  if fenced_by_term; then alert "VM: release ${sha:0:8} deployed (still fenced, healthy)" "ничего."; else alert "VM: release ${sha:0:8} deployed (leader, healthy)" "ничего."; fi
+  if fenced_by_term; then inform "VM: release ${sha:0:8} deployed (still fenced, healthy)" "ничего."; else inform "VM: release ${sha:0:8} deployed (leader, healthy)" "ничего."; fi
   signing_check
   exit 0
 fi
