@@ -314,15 +314,19 @@ export class BoardsService {
 
     if (reports.length === 0) return views;
 
-    // One query for every board's decisions; newest first, so the first row seen per host and kind is the one that counts.
-    const rows = await this.updates.find({
-      where: {
-        userId,
-        host: In(reports.map((r) => r.host)),
-        status: In(['pending', 'applied', 'failed']),
-      },
-      order: { id: 'DESC' },
-    });
+    // One query for every board's decisions, at most four rows per host: the newest pending and the newest applied|failed one
+    // for each kind (DISTINCT ON), not the whole history. Newest first, so the first row seen per host and kind is the one that counts.
+    const rows = await this.updates
+      .createQueryBuilder('u')
+      .distinctOn(['u.host', 'u.kind', "(u.status = 'pending')"])
+      .where('u.userId = :userId', { userId })
+      .andWhere('u.host IN (:...hosts)', { hosts: reports.map((r) => r.host) })
+      .andWhere("u.status IN ('pending', 'applied', 'failed')")
+      .orderBy('u.host', 'ASC')
+      .addOrderBy('u.kind', 'ASC')
+      .addOrderBy("(u.status = 'pending')", 'ASC')
+      .addOrderBy('u.id', 'DESC')
+      .getMany();
     const pendingByHost = new Map<string, ScriptUpdate>();
     const lastByHost = new Map<string, ScriptUpdate>();
     const workerPendingByHost = new Map<string, ScriptUpdate>();

@@ -91,7 +91,20 @@ function setup(report: Partial<BoardReport> | null = null) {
       return row;
     }),
     update: jest.fn(async () => undefined),
+    // list() reads through a query builder; its result is whatever updates.find is told to return.
+    qb: {} as Record<string, jest.Mock>,
+    createQueryBuilder: jest.fn(() => updates.qb),
   };
+  for (const m of [
+    'distinctOn',
+    'where',
+    'andWhere',
+    'orderBy',
+    'addOrderBy',
+  ]) {
+    updates.qb[m] = jest.fn(() => updates.qb);
+  }
+  updates.qb.getMany = jest.fn(() => updates.find());
   const notifier = {
     send: jest.fn(async () => true),
     sendWithButtons: jest.fn(async () => true),
@@ -777,6 +790,19 @@ describe('BoardsService: the board’s side', () => {
         null,
       ]);
       expect(updates.update).not.toHaveBeenCalled();
+    });
+
+    it('asks for the newest pending and newest decided row per host and kind only', async () => {
+      const { service, updates } = setup(fresh());
+
+      await service.list(7);
+
+      expect(updates.qb.distinctOn).toHaveBeenCalledWith([
+        'u.host',
+        'u.kind',
+        "(u.status = 'pending')",
+      ]);
+      expect(updates.qb.getMany).toHaveBeenCalledTimes(1);
     });
 
     it('reports an expired pending row as none and marks it expired', async () => {
