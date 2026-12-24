@@ -42,10 +42,30 @@ export interface PushedIssueParcel {
   storedSize: number;
   encrypted: boolean;
   // Set when `run` was requested: the worker job queued for this parcel.
-  job?: { id: number; status: string; model: string; withHistory?: boolean; contextId?: number; timeoutSec?: number; startAt?: Date };
+  job?: { id: number; status: string; model: string; withHistory?: boolean; contextId?: number; timeoutSec?: number; startAt?: Date; fallbackModels?: string[] };
 }
 
 export const RUN_MODELS = ['sonnet', 'opus', 'haiku', 'gpt', 'deepseek', 'qwen'] as const;
+
+// --fallback: comma-separated spare models; bridge re-queues on the next one when the provider refuses or runs out.
+export const MAX_FALLBACK_MODELS = 3;
+export function parseFallback(raw: string, run: string): string[] {
+  const models = raw.split(',').map((m) => m.trim());
+  if (models.some((m) => m === '')) {
+    throw new Error(`--fallback expects comma-separated model names, got "${raw}".`);
+  }
+  for (const m of models) {
+    if (!(RUN_MODELS as readonly string[]).includes(m)) {
+      throw new Error(`--fallback: unknown model "${m}" — expected one of ${RUN_MODELS.join('|')}.`);
+    }
+    if (m === run) throw new Error(`--fallback: "${m}" is already the main model (--run).`);
+  }
+  if (new Set(models).size !== models.length) throw new Error(`--fallback: a model is listed twice in "${raw}".`);
+  if (models.length > MAX_FALLBACK_MODELS) {
+    throw new Error(`--fallback: at most ${MAX_FALLBACK_MODELS} spare models, got ${models.length}.`);
+  }
+  return models;
+}
 
 // --timeout is in minutes; bridge takes seconds and accepts 300–14400, i.e. 5–240 minutes.
 export const TIMEOUT_MIN_MINUTES = 5;
@@ -101,8 +121,15 @@ export function assertRunOptions(
     context?: string;
     timeout?: string;
     at?: string;
+    fallback?: string;
   },
 ): void {
+  if (options.fallback !== undefined) {
+    if (options.run === undefined) {
+      throw new Error('--fallback only applies to a queued job: add --run <model>.');
+    }
+    parseFallback(options.fallback, options.run);
+  }
   if (options.context !== undefined) {
     if (options.run === undefined) {
       throw new Error('--context only applies to a queued job: add --run <model>.');
@@ -174,7 +201,7 @@ export async function buildAndUploadIssueParcel(
   issue: GitlabIssue,
   branch: string,
   gitlabToken: string,
-  options: { strict?: boolean; dryRun?: boolean; note?: string; run?: string; withHistory?: boolean; wait?: string; context?: string; timeout?: string; at?: string } = {},
+  options: { strict?: boolean; dryRun?: boolean; note?: string; run?: string; withHistory?: boolean; wait?: string; context?: string; timeout?: string; at?: string; fallback?: string } = {},
 ): Promise<PushedIssueParcel | null> {
   assertRunOptions(project, options);
   const dictionary = loadOptionalDictionary(project.dictionary);
@@ -296,6 +323,7 @@ export async function buildAndUploadIssueParcel(
 
   const timeoutSec = options.timeout !== undefined ? Number(options.timeout) * 60 : undefined;
   const startAt = options.at !== undefined ? parseStartAt(options.at, new Date()) : undefined;
+  const fallbackModels = options.fallback !== undefined && options.run ? parseFallback(options.fallback, options.run) : undefined;
   const job = options.run
     ? {
         ...(await client.createJob(stored.id, options.run, {
@@ -303,12 +331,14 @@ export async function buildAndUploadIssueParcel(
           ...(options.context !== undefined ? { contextId: Number(options.context) } : {}),
           ...(timeoutSec !== undefined ? { timeoutSec } : {}),
           ...(startAt !== undefined ? { notBefore: startAt } : {}),
+          ...(fallbackModels ? { fallbackModels } : {}),
         })),
         model: options.run,
         ...(options.context !== undefined ? { contextId: Number(options.context) } : {}),
         ...(options.withHistory ? { withHistory: true } : {}),
         ...(timeoutSec !== undefined ? { timeoutSec } : {}),
         ...(startAt !== undefined ? { startAt } : {}),
+        ...(fallbackModels ? { fallbackModels } : {}),
       }
     : undefined;
 
@@ -336,6 +366,7 @@ export async function pushIssueCommand(
     context?: string;
     timeout?: string;
     at?: string;
+    fallback?: string;
   } = {},
 ): Promise<void> {
   const config = loadConfig();
@@ -366,7 +397,7 @@ export async function pushIssueCommand(
   );
   if (result.job) {
     log.info(
-      `Queued worker job #${result.job.id} (${result.job.model}${result.job.withHistory ? ', with history' : ''}${result.job.contextId !== undefined ? `, context #${result.job.contextId}` : ''}${result.job.timeoutSec !== undefined ? `, time limit ${result.job.timeoutSec / 60} min` : ''}${result.job.startAt !== undefined ? `, starts after ${formatStartAt(result.job.startAt, new Date())}` : ''}) — pull the result with: ` +
+      `Queued worker job #${result.job.id} (${result.job.model}${result.job.fallbackModels?.length ? ` → ${result.job.fallbackModels.join(' → ')}` : ''}${result.job.withHistory ? ', with history' : ''}${result.job.contextId !== undefined ? `, context #${result.job.contextId}` : ''}${result.job.timeoutSec !== undefined ? `, time limit ${result.job.timeoutSec / 60} min` : ''}${result.job.startAt !== undefined ? `, starts after ${formatStartAt(result.job.startAt, new Date())}` : ''}) — pull the result with: ` +
         `sync-cli pull-issue ${name} ${projectId} ${iid}; stop it with: sync-cli cancel-job ${result.job.id}`,
     );
 

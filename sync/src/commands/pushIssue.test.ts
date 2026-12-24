@@ -757,3 +757,48 @@ describe('buildAndUploadIssueParcel — --at', () => {
     rmSync(projectPath, { recursive: true, force: true });
   });
 });
+
+describe('buildAndUploadIssueParcel — --fallback', () => {
+  it('sends fallbackModels in the POST body and reports the chain; absent without the flag', async () => {
+    const projectPath = mkdtempSync(path.join(tmpdir(), 'sync-cli-push-issue-test-fb-'));
+    writeFileSync(path.join(projectPath, 'a.ts'), 'export const a = 1;');
+    const bodies: unknown[] = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/api/v1/worker/jobs')) {
+        bodies.push(JSON.parse(String(init?.body)));
+        return Response.json({ id: 42, status: 'queued' }, { status: 201 });
+      }
+      return Response.json({ id: 7, originalName: 'x.zip', mimeType: 'application/zip', size: 1, createdAt: '2026-01-01' });
+    }) as typeof fetch;
+    const project = makeProject(projectPath, { include: ['**/*.ts'] });
+    const withFb = await buildAndUploadIssueParcel(project, config, issue, 'b', 't', { run: 'sonnet', fallback: 'gpt,deepseek' });
+    await buildAndUploadIssueParcel(project, config, issue, 'b', 't', { run: 'sonnet' });
+    assert.deepEqual(bodies[0], { sourceFileId: 7, model: 'sonnet', fallbackModels: ['gpt', 'deepseek'] });
+    assert.deepEqual(bodies[1], { sourceFileId: 7, model: 'sonnet' });
+    assert.deepEqual(withFb?.job?.fallbackModels, ['gpt', 'deepseek']);
+    rmSync(projectPath, { recursive: true, force: true });
+  });
+
+  it('rejects bad --fallback values before anything is uploaded', async () => {
+    const projectPath = mkdtempSync(path.join(tmpdir(), 'sync-cli-push-issue-test-fb2-'));
+    writeFileSync(path.join(projectPath, 'a.ts'), 'export const a = 1;');
+    let fetched = false;
+    globalThis.fetch = (async () => {
+      fetched = true;
+      return Response.json({});
+    }) as typeof fetch;
+    const project = makeProject(projectPath, { include: ['**/*.ts'] });
+    const cases: [object, RegExp][] = [
+      [{ fallback: 'gpt' }, /--fallback only applies.*--run/],
+      [{ run: 'sonnet', fallback: 'nope' }, /unknown model "nope"/],
+      [{ run: 'sonnet', fallback: 'gpt,gpt' }, /twice/],
+      [{ run: 'sonnet', fallback: 'sonnet' }, /main model/],
+      [{ run: 'sonnet', fallback: 'opus,haiku,gpt,qwen' }, /at most 3/],
+    ];
+    for (const [opts, re] of cases) {
+      await assert.rejects(buildAndUploadIssueParcel(project, config, issue, 'b', 't', opts), re);
+    }
+    assert.equal(fetched, false);
+    rmSync(projectPath, { recursive: true, force: true });
+  });
+});
