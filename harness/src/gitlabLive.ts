@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { syncStatePaths } from '@pipe/protocol/state';
 
-import { getIssue, listAssignedOpenIssues, listMergeRequestsForBranch } from '@pipe/protocol';
+import { getIssue, listAssignedOpenIssues, listMergeRequestsForBranch } from '@pipe/protocol/gitlabClient';
 
 import type { TaskEntry } from './collect.js';
 
