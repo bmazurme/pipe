@@ -299,7 +299,7 @@ export async function processJob(
     // The main model's run, as many times as the check asks for: the same files, the same limits, only the prompt differs.
     const execute = (taskPrompt: string): Promise<RunResult> =>
       provider.tool === 'claude'
-        ? runClaude(dir, taskPrompt, provider.claudeModel, log, config.proxyUrl, job.claudeToken, timeoutSec * 1000, undefined, cancel.signal, undefined, [], deadline)
+        ? runClaude(dir, taskPrompt, provider.claudeModel, log, config.proxyUrl, job.claudeToken, timeoutSec * 1000, undefined, cancel.signal, undefined, [], deadline, (config.idleTimeoutSec ?? 0) * 1000)
         : provider.tool === 'codex'
           ? runCodex({
               cwd: dir,
