@@ -132,6 +132,8 @@ export async function runClaude(
   extraArgs: string[] = [],
   // Lets the caller move the time limit while the CLI runs (the owner's "+30 мин").
   deadline?: RunDeadline,
+  // Kill the run as stalled when it prints nothing for this long (0/absent: no idle limit).
+  idleTimeoutMs?: number,
 ): Promise<RunResult> {
   // Already asked to stop before there was anything to stop.
   if (signal?.aborted) throw new CancelledError();
@@ -175,6 +177,7 @@ export async function runClaude(
       env,
       stdin: prompt,
       timeoutMs,
+      idleTimeoutMs,
       killGraceMs,
       signal,
       deadline,

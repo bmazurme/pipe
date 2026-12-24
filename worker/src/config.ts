@@ -24,6 +24,8 @@ export interface WorkerConfig {
   proxyUrl?: string;
   // Max wall-clock seconds a claude CLI job may run before it's killed.
   jobTimeoutSec: number;
+  // Seconds a claude CLI job may print nothing before it is killed as stalled; 0 disables (default 900).
+  idleTimeoutSec?: number;
   // Max wall-clock seconds a claude CLI chat turn may run before it's killed; absent: CHAT_TURN_TIMEOUT_SEC.
   chatTimeoutSec?: number;
   // Seconds a running job may keep going after SIGTERM/SIGINT before it is stopped; 0 (default) = stop at once.
@@ -67,6 +69,17 @@ function parseJobTimeoutSec(raw: string | undefined): number {
   const value = Number(raw);
   if (!Number.isFinite(value) || value <= 0) {
     throw new Error(`WORKER_JOB_TIMEOUT_SEC must be a positive number of seconds, got "${raw}"`);
+  }
+  return value;
+}
+
+const DEFAULT_IDLE_TIMEOUT_SEC = 15 * 60;
+
+function parseIdleTimeoutSec(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === '') return DEFAULT_IDLE_TIMEOUT_SEC;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error(`WORKER_IDLE_TIMEOUT_SEC must be a non-negative number of seconds (0 disables), got "${raw}"`);
   }
   return value;
 }
@@ -115,6 +128,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
     workerName: env.WORKER_NAME ?? hostname(),
     proxyUrl: env.WORKER_PROXY_URL,
     jobTimeoutSec: parseJobTimeoutSec(env.WORKER_JOB_TIMEOUT_SEC),
+    idleTimeoutSec: parseIdleTimeoutSec(env.WORKER_IDLE_TIMEOUT_SEC),
     chatTimeoutSec: parseChatTimeoutSec(env.WORKER_CHAT_TIMEOUT_SEC),
     shutdownGraceSec: parseShutdownGraceSec(env.WORKER_SHUTDOWN_GRACE_SEC),
     chatTools: parseChatToolsMode(env.WORKER_CHAT_TOOLS),
