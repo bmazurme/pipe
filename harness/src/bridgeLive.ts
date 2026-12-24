@@ -1,9 +1,10 @@
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { syncStatePaths } from '@pipe/protocol/state';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SYNC_ROOT = path.resolve(__dirname, '..', '..', 'sync');
+const SYNC_PATHS = syncStatePaths(path.resolve(__dirname, '..', '..', 'sync'));
 
 // Deliberately reuses sync's own credential/config files rather than
 // inventing a third set (IMPROVEMENTS_HARNESS.md 1.1 names this explicitly:
@@ -22,8 +23,8 @@ export interface BridgeLiveConfigPaths {
 // tests point this at fixture files instead of this machine's real
 // sync/.sync-credentials.json.
 export const DEFAULT_BRIDGE_LIVE_CONFIG_PATHS: BridgeLiveConfigPaths = {
-  syncCredentials: path.join(SYNC_ROOT, '.sync-credentials.json'),
-  syncConfig: path.join(SYNC_ROOT, 'sync.config.json'),
+  syncCredentials: SYNC_PATHS.credentials,
+  syncConfig: SYNC_PATHS.config,
 };
 
 const API_TIMEOUT_MS = 20_000;

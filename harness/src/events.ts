@@ -2,7 +2,7 @@ import { readFileSync, appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { writeJsonFileSync } from '@pipe/protocol';
+import { writeJsonFileSync } from '@pipe/protocol/atomicWrite';
 
 import type { TaskEntry } from './collect.js';
 

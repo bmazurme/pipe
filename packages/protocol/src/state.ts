@@ -1,4 +1,32 @@
+import path from 'node:path';
 import { z } from 'zod';
+
+export interface SyncStatePaths {
+  config: string;
+  credentials: string;
+  state: string;
+  agentState: string;
+  gitlabWorkerState: string;
+  agentWorkDir: string;
+}
+
+/**
+ * Where sync keeps its config, credentials and state files. `SYNC_HOME`
+ * (resolved to an absolute path) relocates them; otherwise they sit in
+ * `syncRoot`, the sync package directory. The one place this layout lives,
+ * shared by sync itself and by harness.
+ */
+export function syncStatePaths(syncRoot: string, env: NodeJS.ProcessEnv = process.env): SyncStatePaths {
+  const dir = env.SYNC_HOME ? path.resolve(env.SYNC_HOME) : syncRoot;
+  return {
+    config: path.join(dir, 'sync.config.json'),
+    credentials: path.join(dir, '.sync-credentials.json'),
+    state: path.join(dir, '.sync-state.json'),
+    agentState: path.join(dir, '.sync-agent-state.json'),
+    gitlabWorkerState: path.join(dir, '.gitlab-worker-state.json'),
+    agentWorkDir: path.join(dir, '.agent-work'),
+  };
+}
 
 // Shared schemas for the local task-state files sync, reports, and harness
 // all read and write (IMPROVEMENTS_HARNESS.md 6.1) — sync's own

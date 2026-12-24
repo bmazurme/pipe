@@ -1,11 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 
 import {
   agentRunnerStateSchema,
   gitlabWorkerStateSchema,
   parseState,
   subscriptionStateSchema,
+  syncStatePaths,
   syncStateSchema,
 } from './state.js';
 
@@ -112,5 +114,31 @@ describe('parseState', () => {
   it("returns an error, not a throw, for data that isn't even an object", () => {
     const result = parseState(syncStateSchema, 'not an object');
     assert.ok('error' in result);
+  });
+});
+
+describe('syncStatePaths', () => {
+  it('puts every file in the sync root without SYNC_HOME', () => {
+    const p = syncStatePaths('/repo/sync', {});
+    assert.deepEqual(p, {
+      config: '/repo/sync/sync.config.json',
+      credentials: '/repo/sync/.sync-credentials.json',
+      state: '/repo/sync/.sync-state.json',
+      agentState: '/repo/sync/.sync-agent-state.json',
+      gitlabWorkerState: '/repo/sync/.gitlab-worker-state.json',
+      agentWorkDir: '/repo/sync/.agent-work',
+    });
+  });
+
+  it('relocates everything to SYNC_HOME', () => {
+    const p = syncStatePaths('/repo/sync', { SYNC_HOME: '/data/sync' });
+    assert.equal(p.state, '/data/sync/.sync-state.json');
+    assert.equal(p.credentials, '/data/sync/.sync-credentials.json');
+    assert.equal(p.agentWorkDir, '/data/sync/.agent-work');
+  });
+
+  it('resolves a relative SYNC_HOME against the cwd', () => {
+    const p = syncStatePaths('/repo/sync', { SYNC_HOME: 'rel/dir' });
+    assert.equal(p.config, path.resolve('rel/dir', 'sync.config.json'));
   });
 });

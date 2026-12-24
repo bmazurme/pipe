@@ -13,10 +13,13 @@ import {
   type GitlabWorkerStateEntry,
   type SubscriptionStateEntry,
   type SyncState,
+  syncStatePaths,
 } from '@pipe/protocol/state';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
+
+const SYNC_PATHS = syncStatePaths(path.join(REPO_ROOT, 'sync'));
 
 export interface StatusPaths {
   syncState: string;
@@ -26,9 +29,9 @@ export interface StatusPaths {
 }
 
 export const DEFAULT_PATHS: StatusPaths = {
-  syncState: path.join(REPO_ROOT, 'sync', '.sync-state.json'),
-  syncAgentState: path.join(REPO_ROOT, 'sync', '.sync-agent-state.json'),
-  gitlabWorkerState: path.join(REPO_ROOT, 'sync', '.gitlab-worker-state.json'),
+  syncState: SYNC_PATHS.state,
+  syncAgentState: SYNC_PATHS.agentState,
+  gitlabWorkerState: SYNC_PATHS.gitlabWorkerState,
   reportsState: path.join(
     REPO_ROOT,
     'reports',
