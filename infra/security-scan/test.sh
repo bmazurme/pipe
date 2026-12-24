@@ -73,6 +73,48 @@ has "curl" && bad "no Telegram when nothing changed" || ok "no Telegram when not
 # --- usage
 bash "$HERE/upsert-issue.sh" 2> /dev/null && bad "no arguments should fail" || ok "no arguments is an error"
 
+# --- sla.py: a finding must have a way out or a date
+command -v python3 > /dev/null || { echo "python3 is needed"; exit 1; }
+sla() { python3 "$HERE/sla.py" "$T/issues.json" --today 2026-12-24 "$@"; }
+issue() { # number title labels(comma) createdAt [comments-json]
+  python3 - "$@" <<'PY'
+import json, sys
+n, title, labels, created = sys.argv[1:5]
+comments = json.loads(sys.argv[5]) if len(sys.argv) > 5 else []
+print(json.dumps({"number": int(n), "title": title, "createdAt": created + "T00:00:00Z", "comments": comments,
+                  "labels": [{"name": l} for l in labels.split(",") if l]}))
+PY
+}
+owner() { printf '[{"authorAssociation":"OWNER","createdAt":"2026-12-20T00:00:00Z","body":"%s"}]' "$1"; }
+slaset() { printf '[%s]' "$(IFS=,; echo "$*")" > "$T/issues.json"; }
+
+slaset "$(issue 1 'secret in history' security,scan:secrets 2026-12-04)"
+out="$(sla)"
+echo "$out" | grep -q '^- #1 secret in history' && echo "$out" | grep -q 'ЧТО СДЕЛАТЬ' && echo "$out" | grep -q 'РЕШЕНИЕ' && ok "sla: an old finding with no loop and no decision is reported, with what to do" || bad "sla: an old finding is reported"
+
+slaset "$(issue 2 'new' security,scan:images 2026-12-22)"
+[ -z "$(sla)" ] && ok "sla: a finding inside the grace period is fine" || bad "sla: grace period"
+
+slaset "$(issue 3 'audit' security,scan:audit,loop 2026-12-18)"
+[ -z "$(sla)" ] && ok "sla: a finding the loop has is fine for two weeks" || bad "sla: loop within two weeks"
+slaset "$(issue 3 'audit' security,scan:audit,loop 2026-12-01)"
+sla | grep -q 'не справился' && ok "sla: …and reported when the loop has not coped for longer" || bad "sla: loop gave up"
+
+slaset "$(issue 4 'port' exposure 2026-12-03 "$(owner 'РЕШЕНИЕ: порт нужен, внесём в baseline ДО 2027-01-15')")"
+[ -z "$(sla)" ] && ok "sla: an owner decision with a date in the future is fine" || bad "sla: decision in the future"
+slaset "$(issue 4 'port' exposure 2026-12-03 "$(owner 'decision: keep until 2026-12-20')")"
+sla | grep -q 'срок вашего решения прошёл' && ok "sla: a decision whose date passed is reported" || bad "sla: decision overdue"
+slaset "$(issue 4 'port' exposure 2026-12-03 '[{"authorAssociation":"CONTRIBUTOR","createdAt":"2026-12-20T00:00:00Z","body":"РЕШЕНИЕ: ничего ДО 2027-01-15"}]')"
+sla | grep -q '^- #4' && ok "sla: a «decision» of someone who is not the owner does not count" || bad "sla: stranger's decision"
+slaset "$(issue 4 'port' exposure 2026-12-03 "$(owner 'РЕШЕНИЕ: подумаем')")"
+sla | grep -q '^- #4' && ok "sla: a decision with no date does not count" || bad "sla: decision without date"
+
+slaset "$(issue 5 'permanent thing' security,permanent 2026-11-01)" "$(issue 6 'the report itself' security,scan:sla 2026-11-01)" "$(issue 7 'incidents' incidents 2026-11-01)" "$(issue 8 'chore' '' 2026-11-01)"
+[ -z "$(sla)" ] && ok "sla: permanent, the report itself and issues that are not findings are left alone" || bad "sla: skipped issues"
+
+slaset "$(issue 9 'second' security 2026-12-01)" "$(issue 10 'first' exposure 2026-12-01)"
+[ "$(sla | grep -c '^- #')" = 2 ] && [ "$(sla | grep '^- #' | head -1 | cut -c1-5)" = '- #9 ' ] && ok "sla: every unresolved finding is listed, by number" || bad "sla: listing"
+
 echo
 echo "$PASS passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]
