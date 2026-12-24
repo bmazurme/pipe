@@ -17,7 +17,13 @@ export function bridgeOrigin(bridgeUrl: string | undefined = getSettings().bridg
     throw new Error(NOT_CONFIGURED);
   }
 
-  return new URL(bridgeUrl).origin;
+  const parsed = new URL(bridgeUrl);
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(NOT_CONFIGURED);
+  }
+
+  return parsed.origin;
 }
 
 // `path` is appended to bridge's origin; a URL instance is used as given (for callers that keep a full route in Settings).
@@ -28,7 +34,24 @@ export async function bridgeFetch(path: string | URL, options: BridgeFetchOption
     throw new Error(NOT_CONFIGURED);
   }
 
-  const url = typeof path === 'string' ? `${bridgeOrigin(bridgeUrl)}${path}` : path;
+  let url: string | URL = path;
+
+  if (typeof path === 'string') {
+    const origin = bridgeOrigin(bridgeUrl);
+
+    // A path must stay on bridge's origin: reject anything that could change the host (`//host`).
+    if (!path.startsWith('/') || path.startsWith('//')) {
+      throw new Error('Некорректный путь запроса к bridge');
+    }
+
+    const resolved = new URL(path, origin);
+
+    if (resolved.origin !== origin) {
+      throw new Error('Некорректный путь запроса к bridge');
+    }
+
+    url = resolved.href;
+  }
   const headers: Record<string, string> = { 'X-Api-Key': apiKey };
 
   if (json !== undefined) {
