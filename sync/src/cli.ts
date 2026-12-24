@@ -112,6 +112,10 @@ program
     'with --run: follow the queued job every <seconds>, pull the result when it succeeds, exit 1 if it fails or is cancelled',
   )
   .option(
+    '--fallback <models>',
+    'with --run: comma-separated spare models, tried in order when the provider refuses or runs out (up to 3)',
+  )
+  .option(
     '--at <when>',
     'with --run: do not start the job before this time — HH:MM (next occurrence, local time) or +<n>h / +<n>m, at most 7 days ahead; not with --wait',
   )
