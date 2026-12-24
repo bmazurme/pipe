@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { syncStatePaths } from '@pipe/protocol/state';
 
 // Everything sync-cli reads/writes lives next to the CLI itself (this repo),
 // not in whatever directory the user happens to run it from.
@@ -7,14 +8,14 @@ const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 
 // SYNC_HOME relocates the state files (config, credentials, state, agent work dir);
 // tests point it at a temp dir. Dictionaries stay relative to the CLI itself.
-const STATE_DIR = process.env.SYNC_HOME ? path.resolve(process.env.SYNC_HOME) : ROOT_DIR;
+const STATE_PATHS = syncStatePaths(ROOT_DIR);
 
-export const CONFIG_PATH = path.join(STATE_DIR, 'sync.config.json');
-export const CREDENTIALS_PATH = path.join(STATE_DIR, '.sync-credentials.json');
-export const STATE_PATH = path.join(STATE_DIR, '.sync-state.json');
-export const AGENT_STATE_PATH = path.join(STATE_DIR, '.sync-agent-state.json');
-export const GITLAB_WORKER_STATE_PATH = path.join(STATE_DIR, '.gitlab-worker-state.json');
-export const AGENT_WORK_DIR = path.join(STATE_DIR, '.agent-work');
+export const CONFIG_PATH = STATE_PATHS.config;
+export const CREDENTIALS_PATH = STATE_PATHS.credentials;
+export const STATE_PATH = STATE_PATHS.state;
+export const AGENT_STATE_PATH = STATE_PATHS.agentState;
+export const GITLAB_WORKER_STATE_PATH = STATE_PATHS.gitlabWorkerState;
+export const AGENT_WORK_DIR = STATE_PATHS.agentWorkDir;
 export const DICTIONARIES_DIR = path.join(ROOT_DIR, 'dictionaries');
 
 export function resolveFromRoot(ref: string): string {
