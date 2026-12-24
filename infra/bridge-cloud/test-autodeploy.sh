@@ -81,8 +81,10 @@ set -- $(digests)
 grep -q "$SHA8" "$T/state/deployed.txt" && grep -q "^$SHA8 " "$T/state/version" && [ -f "$T/state/last-current" ]; check "success: deployed.txt, the version file and «last-current» are written" $?
 grep -q 'deployed (still fenced, healthy)' "$T/state/alerts.log"; check "success is logged for the owner (alerts.log)" $?
 printf '#!/usr/bin/env bash\nprintf "%%s\\n--\\n" "$1" >> "%s/sent"\n' "$T" > "$T/notify"; chmod +x "$T/notify"
-reset; NOTIFY_CMD="$T/notify" AD; grep -q 'deployed (still fenced, healthy)' "$T/sent" && grep -q 'ЧТО СДЕЛАТЬ: ничего' "$T/sent"; check "the message that reaches Telegram says what to do (the owner's rule of 2026-12-11); the log keeps the message alone" $?
+reset; NOTIFY_LEVEL=all NOTIFY_CMD="$T/notify" AD; grep -q 'deployed (still fenced, healthy)' "$T/sent" && grep -q 'ЧТО СДЕЛАТЬ: ничего' "$T/sent"; check "the message that reaches Telegram says what to do (the owner's rule of 2026-12-11); the log keeps the message alone" $?
 ! grep -q 'ЧТО СДЕЛАТЬ' "$T/state/alerts.log"; check "…and alerts.log stays one line per message" $?
+rm -f "$T/sent"; reset; NOTIFY_CMD="$T/notify" AD; [ ! -e "$T/sent" ] && grep -q 'deployed (still fenced, healthy)' "$T/state/alerts.log"; check "default level (alarms): a good release is in alerts.log, and Telegram hears nothing" $?
+rm -f "$T/sent"; reset; FAKE_UPDATE_FAIL=1 NOTIFY_CMD="$T/notify" AD; grep -q 'did not' "$T/sent" && grep -q 'ЧТО СДЕЛАТЬ' "$T/sent"; check "default level (alarms): a release that did not hold still reaches Telegram, with what to do" $?
 ! grep -q 'loop/deploys' "$LOG"; check "no BRIDGE_API_KEY: nothing is reported to bridge (silent, the deploy is unaffected)" $?
 ! grep -qE 'pipe-worker-vm|worker-vm.sh' "$LOG"; check "the worker container is not touched (replacing it would kill a running job)" $?
 

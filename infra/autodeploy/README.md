@@ -82,7 +82,7 @@ ssh pi@192.168.50.11 'sudo journalctl -u pipe-autodeploy -n 30 --no-pager'     #
 ssh -t pi@192.168.50.11 'sudo systemctl disable --now pipe-autodeploy.timer'   # stop following main; stacks stay as they are
 ```
 
-A failed deploy leaves the unit `failed` (`systemctl --failed`). Messages (deployed / rolled back) go to Telegram through `NOTIFY_CMD`
+A failed deploy leaves the unit `failed` (`systemctl --failed`). Messages go to Telegram through `NOTIFY_CMD`, but by default only the ones that need a look (rolled back, not verified, bad stack files; `NOTIFY_LEVEL=alarms`) — a good release and «waiting for the soak» are only in the journal; `NOTIFY_LEVEL=all` in `/etc/pipe-autodeploy.env` sends those too
 (`/etc/pipe-autodeploy.env`; `infra/notify` sets it up).
 
 Pausing for a manual deployment: disable the timer, deploy by hand (`./deploy.sh ghcr <sha>`), enable it again — the script then sees

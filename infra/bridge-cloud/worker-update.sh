@@ -41,6 +41,8 @@ SIGN_ISSUER="${SIGN_ISSUER:-https://token.actions.githubusercontent.com}"
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
 # alert "message" "what the owner does" — the second argument is the «ЧТО СДЕЛАТЬ» block (the owner's rule of 2026-12-11: always, also «ничего»); the log keeps the message alone
 alert() { log "$1"; echo "[$(date -u +%FT%TZ)] $1" >> "$STATE_DIR/alerts.log"; if [ -n "${NOTIFY_CMD:-}" ]; then $NOTIFY_CMD "$1"$'\n\n'"ЧТО СДЕЛАТЬ: ${2:-ничего.}" || true; fi; }
+# inform: a message that is NOT a problem (a release went out, one is waiting for its soak) — always logged and kept in alerts.log, sent to NOTIFY_CMD only with NOTIFY_LEVEL=all. The default is «alarms» (the owner's rule of 2026-12-24): Telegram is for what needs a look, not for every release.
+inform() { if [ "${NOTIFY_LEVEL:-alarms}" = all ]; then alert "$@"; else log "$1"; echo "[$(date -u +%FT%TZ)] $1" >> "$STATE_DIR/alerts.log"; fi; }
 mkdir -p "$STATE_DIR"
 
 pinned_ref() { sed -n 's/^WORKER_IMAGE_PINNED=//p' "$ENV_FILE" 2>/dev/null | head -1 || true; }
@@ -134,7 +136,7 @@ fi
 log "updating the worker: $cur_digest -> $new_digest"
 if start_image "ghcr.io/$OWNER/$IMAGE_NAME@$new_digest" && proven; then
   rm -f "$STATE_DIR/failed.txt"
-  alert "VM worker: updated to ${new_digest:0:19} (up, ready, selftest green)" "ничего."
+  inform "VM worker: updated to ${new_digest:0:19} (up, ready, selftest green)" "ничего."
   exit 0
 fi
 echo "$new_digest $(date -u +%FT%TZ)" > "$STATE_DIR/failed.txt"

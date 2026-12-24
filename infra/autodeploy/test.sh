@@ -10,7 +10,7 @@ trap 'rm -rf "$T"' EXIT
 PASS=0; FAILED=0
 FIX="$T/fix"; BIN="$T/bin"; BRIDGE="$T/bridge-pi"; STATE="$T/state"
 mkdir -p "$FIX/files" "$BIN" "$BRIDGE" "$STATE"
-export PATH="$BIN:$PATH" FIX BRIDGE_DIR="$BRIDGE" STATE_DIR="$STATE" MAX_WAIT_SECONDS=1 SOAK_MINUTES=30 VERIFY_SIGNATURES=off API_URL=http://api.test NOTIFY_CMD="$T/notify"
+export PATH="$BIN:$PATH" FIX BRIDGE_DIR="$BRIDGE" STATE_DIR="$STATE" MAX_WAIT_SECONDS=1 SOAK_MINUTES=30 VERIFY_SIGNATURES=off API_URL=http://api.test NOTIFY_CMD="$T/notify" NOTIFY_LEVEL=all
 
 printf '#!/usr/bin/env bash\nexit 0\n' > "$BIN/sleep"
 cat > "$T/notify" <<'SH'
@@ -139,9 +139,16 @@ grep -q '✅ Pi: развёрнута версия bbbbbbbb' "$FIX/notified"; ch
 grep -q 'ЧТО СДЕЛАТЬ: ничего' "$FIX/notified"; check "new release: …and the message says what to do (nothing)" $?
 [ ! -s "$FIX/rollbacks" ]; check "new release: nothing rolled back" $?
 
+echo "# quiet by default: a good release is logged, a bad one still reaches the owner"
+fresh_swarm; set_published eeeeeeee5555 b5 f5 w5; files v5; echo old > "$BRIDGE/bridge-pi.yml"; rm -f "$FIX/notified"
+NOTIFY_LEVEL=alarms run; code=$?
+[ "$code" -eq 0 ] && cut -d' ' -f1,2 "$STATE/deployed.txt" | grep -q "^$(rid) eeeeeeee$"; check "default level: the release is deployed" $?
+[ ! -e "$FIX/notified" ]; check "default level: …and Telegram hears nothing about a good release" $?
+grep -q '✅ Pi: развёрнута версия eeeeeeee' "$T/out"; check "default level: …it is in the log" $?
+
 echo "# unhealthy: roll back what this deploy touched"
 fresh_swarm; set_published cccccccc3333 b3 f3 w3; files v3; echo "previous" > "$BRIDGE/bridge-pi.yml"; echo "previous" > "$BRIDGE/worker-pi.yml"; echo "previous" > "$BRIDGE/Caddyfile"
-rm -f "$STATE/failed.txt"; FIX_DEPLOY_MODE=bad run; code=$?
+rm -f "$STATE/failed.txt"; FIX_DEPLOY_MODE=bad NOTIFY_LEVEL=alarms run; code=$?
 [ "$code" -eq 1 ]; check "unhealthy: exit 1 (the unit shows as failed)" $?
 sort "$FIX/rollbacks" | tr '\n' ' ' | grep -q '^bridge_backend bridge_frontend bridgew_worker $'; check "unhealthy: exactly the services the deploy touched are rolled back" $?
 [ "$(cat "$BRIDGE/bridge-pi.yml")" = previous ] && [ "$(cat "$BRIDGE/Caddyfile")" = previous ]; check "unhealthy: the previous stack files are back" $?
