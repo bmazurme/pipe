@@ -17,6 +17,14 @@ paths = [
   '''(^|/)[^/]*\.e2e-spec\.ts$''',
 ]
 
+# The shell tests of infra/ feed made-up values to the scripts under test (a password `pgpw-SECRET-123`, a key that decodes to `foobarbazqux12345678901234567890`, a
+# shell flag `hung=0` that the entropy rule takes for a key — the three findings of issue #1429, all judged by hand). Same narrow reach as above: only the
+# rule that fires on such shapes, only in the test scripts.
+[[allowlists]]
+description = "made-up values in the shell tests of infra/"
+targetRules = ["generic-api-key"]
+paths = ['''^infra/.*/test[^/]*\.sh$''']
+
 # Throwaway keys of the CI's and the e2e scripts' own ephemeral database: they protect nothing that outlives the job.
 [[allowlists]]
 description = "CI-only encryption key for the throwaway test database"

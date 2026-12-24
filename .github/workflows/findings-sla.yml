@@ -1,0 +1,45 @@
+name: Findings without an owner
+
+# A finding of the security scanners (issues labelled `security` or `exposure`) must not hang without a way out or a date. Once a week this lists the
+# open ones that have neither the label `loop` (the self-improvement loop takes it) nor a decision of the owner with a date, and keeps ONE tracking issue
+# for the list (label `scan:sla`, via infra/security-scan/upsert-issue.sh): opened with «ЧТО СДЕЛАТЬ», rewritten when the list changes, closed when it is
+# empty. The owner answers an item with a comment «РЕШЕНИЕ: <что делаем> ДО ГГГГ-ММ-ДД»; the rules are in infra/security-scan/sla.py.
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: findings-sla
+  cancel-in-progress: false
+
+jobs:
+  sla:
+    name: findings without an owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: List open findings
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh issue list --state open --limit 200 --json number,title,labels,createdAt,comments > issues.json
+
+      - name: Which have no owner or no date
+        run: python3 infra/security-scan/sla.py issues.json > body.md
+
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: bash infra/security-scan/upsert-issue.sh sla "Находки безопасности без владельца или срока" body.md
