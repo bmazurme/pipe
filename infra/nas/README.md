@@ -26,6 +26,15 @@ infra/nas/install.sh ping-vm && infra/nas/install.sh once-vm   # after the line 
 infra/nas/install.sh start                                     # recreate the container with VM_SOURCE (default pipebackup@89.169.132.49)
 ```
 
+## The plans that are not in git — pushed from the workstation
+
+The owner keeps the plans and decision documents (`DEVELOPMENT-PLAN.md`, `VECTOR-PLAN.md`, `DECISIONS.md`, …) out of the public repository, and the assistant's
+memory notes live outside it too — so each exists on one workstation disk. `infra/nas/push-plans.sh` packs every untracked `*.md` of the working tree plus
+the memory directory, encrypts the archive to the backups' age **public** key (`AGE_RECIPIENT`; the NAS holds ciphertext only), copies it to
+`Nas_Prog/pipe-plans/` (mode 700), checks size and md5 against the local file (the NAS has no sha256sum), and keeps the newest 14. It is the one push in
+this directory — the workstation has no sshd to pull from. `--dry-run` lists what would go. Restore: `age -d -i <your key> plans-<time>.tar.gz.age | tar xz`.
+Run it after a plan changes (it is cheap: ~200 KB); nothing runs it by itself yet.
+
 ## Install (from your workstation; needs the NAS root key, `~/.ssh/nas_ed25519`)
 
 ```bash
