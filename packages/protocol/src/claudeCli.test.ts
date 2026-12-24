@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { readFileSync } from 'node:fs';
 
 import {
   buildAllowedEnv,
@@ -17,7 +18,15 @@ const alive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
 
-    return true;
+    // A killed process nobody reaped (no init reaper in a container) is a zombie: dead, but still signalable.
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+      const state = stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3);
+
+      return state !== 'Z';
+    } catch {
+      return true;
+    }
   } catch {
     return false;
   }
@@ -265,5 +274,33 @@ describe('spawnWithDeadline', () => {
     await assert.rejects(run, (error: unknown) => error instanceof SpawnDeadlineError && error.kind === 'timeout');
     // TERM, then KILL after the grace, then KILL once more when the child is gone
     assert.deepEqual(signals.slice(0, 2), ['SIGTERM', 'SIGKILL']);
+  });
+});
+
+describe('spawnWithDeadline idleTimeoutMs', () => {
+  const nodeBin = process.execPath;
+
+  it('kills a child that printed once and went silent, with kind idle', async () => {
+    const started = Date.now();
+    const run = spawnWithDeadline(nodeBin, ['-e', 'process.stdout.write("hi");setInterval(()=>{},1000)'], { idleTimeoutMs: 300, killGraceMs: 200, label: 'claude' });
+
+    await assert.rejects(run, (error: unknown) => {
+      return error instanceof SpawnDeadlineError && error.kind === 'idle' && /claude printed nothing for 0s and was killed \(stalled\)/.test(error.message) && error.stdout === 'hi';
+    });
+    assert.ok(Date.now() - started < 3000);
+  });
+
+  it('does not kill a child that keeps printing past idleTimeoutMs', async () => {
+    const script = 'let n=0;const t=setInterval(()=>{process.stdout.write("x");if(++n>=8){clearInterval(t)}},100)';
+    const result = await spawnWithDeadline(nodeBin, ['-e', script], { idleTimeoutMs: 400, killGraceMs: 200 });
+
+    assert.equal(result.stdout, 'xxxxxxxx');
+    assert.equal(result.code, 0);
+  });
+
+  it('timeoutMs still wins when it comes first', async () => {
+    const run = spawnWithDeadline(nodeBin, ['-e', 'setInterval(()=>{},1000)'], { timeoutMs: 200, idleTimeoutMs: 5000, killGraceMs: 200 });
+
+    await assert.rejects(run, (error: unknown) => error instanceof SpawnDeadlineError && error.kind === 'timeout');
   });
 });

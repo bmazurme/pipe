@@ -110,3 +110,18 @@ describe('WORKER_CHAT_TIMEOUT_SEC', () => {
     });
   }
 });
+
+describe('WORKER_IDLE_TIMEOUT_SEC', () => {
+  const base = { BRIDGE_API_URL: 'http://x', BRIDGE_API_KEY: 'k' };
+
+  it('defaults to 900, honors an override, and 0 disables', () => {
+    assert.equal(loadConfig(base).idleTimeoutSec, 900);
+    assert.equal(loadConfig({ ...base, WORKER_IDLE_TIMEOUT_SEC: '60' }).idleTimeoutSec, 60);
+    assert.equal(loadConfig({ ...base, WORKER_IDLE_TIMEOUT_SEC: '0' }).idleTimeoutSec, 0);
+  });
+
+  it('rejects a negative or non-numeric value', () => {
+    assert.throws(() => loadConfig({ ...base, WORKER_IDLE_TIMEOUT_SEC: '-1' }), /WORKER_IDLE_TIMEOUT_SEC/);
+    assert.throws(() => loadConfig({ ...base, WORKER_IDLE_TIMEOUT_SEC: 'abc' }), /WORKER_IDLE_TIMEOUT_SEC/);
+  });
+});

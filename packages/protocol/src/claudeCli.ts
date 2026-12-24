@@ -57,14 +57,20 @@ export function killProcessTree(child: Pick<ChildProcess, 'pid' | 'kill'>, signa
 
 // A run that was stopped on purpose: past its deadline, or by the caller's AbortSignal. Carries what the child had printed by then.
 export class SpawnDeadlineError extends Error {
-  readonly kind: 'timeout' | 'aborted';
+  readonly kind: 'timeout' | 'aborted' | 'idle';
   readonly stdout: string;
   readonly stderr: string;
   readonly code: number | null;
   readonly limitMs: number;
 
-  constructor(kind: 'timeout' | 'aborted', label: string, limitMs: number, stdout = '', stderr = '', code: number | null = null) {
-    super(kind === 'timeout' ? `${label} timed out after ${Math.round(limitMs / 1000)}s and was killed` : `${label} was stopped`);
+  constructor(kind: 'timeout' | 'aborted' | 'idle', label: string, limitMs: number, stdout = '', stderr = '', code: number | null = null) {
+    super(
+      kind === 'timeout'
+        ? `${label} timed out after ${Math.round(limitMs / 1000)}s and was killed`
+        : kind === 'idle'
+          ? `${label} printed nothing for ${Math.round(limitMs / 1000)}s and was killed (stalled)`
+          : `${label} was stopped`,
+    );
     this.name = 'SpawnDeadlineError';
     this.kind = kind;
     this.limitMs = limitMs;
@@ -88,6 +94,8 @@ export interface SpawnWithDeadlineOptions {
   stdin?: string;
   // No limit when absent or not positive.
   timeoutMs?: number;
+  // Kill the child (kind 'idle') when it prints nothing on stdout/stderr for this long. No limit when absent or not positive.
+  idleTimeoutMs?: number;
   // How long SIGTERM has to work before SIGKILL.
   killGraceMs?: number;
   // Each of stdout and stderr keeps only its last `maxOutputChars` characters (default 1 MiB); 0 keeps nothing, for a caller that works from the callbacks.
@@ -152,7 +160,22 @@ export function spawnWithDeadline(command: string, args: string[], options: Spaw
     let stderr = '';
     const outDecoder = new StringDecoder('utf8');
     const errDecoder = new StringDecoder('utf8');
+    let timedOut = false;
+    let aborted = false;
+    let idleTimer: NodeJS.Timeout | undefined;
+    let stalled = false;
+    const idleMs = options.idleTimeoutMs && options.idleTimeoutMs > 0 ? options.idleTimeoutMs : 0;
+    const armIdle = () => {
+      if (idleMs <= 0 || stalled || timedOut || aborted) return;
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        if (timedOut || aborted) return;
+        stalled = true;
+        startLadder();
+      }, idleMs);
+    };
     const onOut = (chunk: Buffer | string) => {
+      armIdle();
       const text = outDecoder.write(chunk as Buffer);
 
       if (!text) return;
@@ -160,6 +183,7 @@ export function spawnWithDeadline(command: string, args: string[], options: Spaw
       options.onStdout?.(text);
     };
     const onErr = (chunk: Buffer | string) => {
+      armIdle();
       const text = errDecoder.write(chunk as Buffer);
 
       if (!text) return;
@@ -170,13 +194,12 @@ export function spawnWithDeadline(command: string, args: string[], options: Spaw
     child.stdout?.on('data', onOut);
     child.stderr?.on('data', onErr);
 
-    let timedOut = false;
-    let aborted = false;
     let killTimer: NodeJS.Timeout | undefined;
     let timeoutTimer: NodeJS.Timeout | undefined;
     let limitMs = options.timeoutMs && options.timeoutMs > 0 ? options.timeoutMs : 0;
     const startedAt = Date.now();
     const startLadder = () => {
+      clearTimeout(idleTimer);
       killTree('SIGTERM');
       clearTimeout(killTimer);
       killTimer = setTimeout(() => killTree('SIGKILL'), killGraceMs);
@@ -199,11 +222,13 @@ export function spawnWithDeadline(command: string, args: string[], options: Spaw
     };
     const clearTimers = () => {
       clearTimeout(timeoutTimer);
+      clearTimeout(idleTimer);
       clearTimeout(killTimer);
       signal?.removeEventListener('abort', onAbort);
     };
 
     armDeadline();
+    armIdle();
     if (options.deadline) {
       options.deadline.extendTo = (totalMs: number) => {
         if (limitMs <= 0 || timedOut || totalMs <= limitMs) return;
@@ -223,12 +248,14 @@ export function spawnWithDeadline(command: string, args: string[], options: Spaw
     child.on('close', (code) => {
       clearTimers();
       // A grandchild that ignored SIGTERM must not outlive the child.
-      if (timedOut || aborted) killTree('SIGKILL');
+      if (timedOut || aborted || stalled) killTree('SIGKILL');
       stdout += outDecoder.end();
       stderr += errDecoder.end();
 
-      if (aborted || timedOut) {
-        reject(new SpawnDeadlineError(aborted ? 'aborted' : 'timeout', label, limitMs, stdout, stderr, code));
+      if (aborted || timedOut || stalled) {
+        const kind = aborted ? 'aborted' : timedOut ? 'timeout' : 'idle';
+
+        reject(new SpawnDeadlineError(kind, label, kind === 'idle' ? idleMs : limitMs, stdout, stderr, code));
 
         return;
       }
