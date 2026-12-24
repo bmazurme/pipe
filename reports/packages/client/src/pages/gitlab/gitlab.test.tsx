@@ -209,7 +209,7 @@ describe('GitLab page', () => {
       await chooseGroup();
       await userEvent.click(await screen.findByRole('button', { name: 'Изменить milestone 2027-03' }));
       await userEvent.click(screen.getByRole('checkbox', { name: 'Закрыт' }));
-      await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+      await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Сохранить' }));
 
       expect(updateMilestone).toHaveBeenCalledWith(expect.objectContaining({ milestoneId: 55, changes: expect.objectContaining({ state: 'closed' }) }));
     });
