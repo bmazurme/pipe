@@ -1,13 +1,14 @@
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { syncStatePaths } from '@pipe/protocol/state';
 
-import { getIssue, listAssignedOpenIssues, listMergeRequestsForBranch } from '@pipe/protocol';
+import { getIssue, listAssignedOpenIssues, listMergeRequestsForBranch } from '@pipe/protocol/gitlabClient';
 
 import type { TaskEntry } from './collect.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SYNC_ROOT = path.resolve(__dirname, '..', '..', 'sync');
+const SYNC_PATHS = syncStatePaths(path.resolve(__dirname, '..', '..', 'sync'));
 
 // Same reasoning and shape as bridgeLive.ts's own credential loading
 // (IMPROVEMENTS_HARNESS.md 1.1) — reuses sync-cli's own GitLab token/apiUrl
@@ -20,8 +21,8 @@ export interface GitlabLiveConfigPaths {
 }
 
 export const DEFAULT_GITLAB_LIVE_CONFIG_PATHS: GitlabLiveConfigPaths = {
-  syncCredentials: path.join(SYNC_ROOT, '.sync-credentials.json'),
-  syncConfig: path.join(SYNC_ROOT, 'sync.config.json'),
+  syncCredentials: SYNC_PATHS.credentials,
+  syncConfig: SYNC_PATHS.config,
 };
 
 export interface GitlabLiveConfig {
