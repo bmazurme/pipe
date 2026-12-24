@@ -171,7 +171,7 @@ export class BridgeClient {
   async createJob(
     sourceFileId: number,
     model: string,
-    options: { includeHistory?: boolean; contextId?: number; timeoutSec?: number; notBefore?: Date } = {},
+    options: { includeHistory?: boolean; contextId?: number; timeoutSec?: number; notBefore?: Date; fallbackModels?: string[] } = {},
   ): Promise<{ id: number; status: string }> {
     const response = await this.request(
       `${this.apiUrl}/api/v1/worker/jobs`,
@@ -185,6 +185,7 @@ export class BridgeClient {
           ...(options.contextId !== undefined ? { contextId: options.contextId } : {}),
           ...(options.timeoutSec !== undefined ? { timeoutSec: options.timeoutSec } : {}),
           ...(options.notBefore !== undefined ? { notBefore: options.notBefore.toISOString() } : {}),
+          ...(options.fallbackModels?.length ? { fallbackModels: options.fallbackModels } : {}),
         }),
       },
       API_TIMEOUT_MS,
