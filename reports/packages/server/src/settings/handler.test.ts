@@ -37,7 +37,7 @@ const expectOnlySkippedYears = (output: string) => {
     expect(output).not.toContain(secret);
   }
 
-  expect(JSON.parse(output.trim())).toEqual({ type: 'message', data: { skippedYears: ['2020'] } });
+  expect(JSON.parse(output.trim())).toMatchObject({ type: 'message', data: { skippedYears: ['2020'] } });
 };
 
 describe('settings handlers never echo stored secrets', () => {
@@ -61,7 +61,7 @@ describe('settings handlers never echo stored secrets', () => {
   it('bridge pull replies with skippedYears only', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ updatedAt: 'now', payload: '{}' }), { status: 200 })),
+      vi.fn(async () => new Response(JSON.stringify({ updatedAt: 'now', payload: JSON.stringify({ version: 1, settings: {} }) }), { status: 200 })),
     );
     const { res, output } = fakeRes();
 

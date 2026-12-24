@@ -36,7 +36,9 @@ function SettingsTransferSection() {
   const [pullFromBridge, { isLoading: isPulling }] = usePullSettingsFromBridgeMutation();
   const [pendingBundle, setPendingBundle] = useState<SettingsBundleType | null>(null);
   const [isBridgeImportOpen, setIsBridgeImportOpen] = useState(false);
-  const [bridgeForm, setBridgeForm] = useState({ bridgeApiUrl: '', bridgeApiKey: '' });
+  const [bridgeForm, setBridgeForm] = useState({ bridgeApiUrl: '', bridgeApiKey: '', passphrase: '' });
+  const [isBridgePushOpen, setIsBridgePushOpen] = useState(false);
+  const [pushPassphrase, setPushPassphrase] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleExport = async () => {
@@ -85,7 +87,9 @@ function SettingsTransferSection() {
 
   const handlePushToBridge = async () => {
     try {
-      await pushToBridge().unwrap();
+      await pushToBridge({ passphrase: pushPassphrase }).unwrap();
+      setIsBridgePushOpen(false);
+      setPushPassphrase('');
       toaster.add({
         name: 'settings-bridge-push-success',
         theme: 'success',
@@ -104,15 +108,16 @@ function SettingsTransferSection() {
   };
 
   const handleOpenBridgeImport = () => {
-    setBridgeForm({ bridgeApiUrl: settings?.bridgeApiUrl ?? '', bridgeApiKey: '' });
+    setBridgeForm({ bridgeApiUrl: settings?.bridgeApiUrl ?? '', bridgeApiKey: '', passphrase: '' });
     setIsBridgeImportOpen(true);
   };
 
   const handleConfirmBridgeImport = async () => {
     try {
-      const { skippedYears } = await pullFromBridge({
+      const { skippedYears, warning } = await pullFromBridge({
         bridgeApiUrl: bridgeForm.bridgeApiUrl || undefined,
         bridgeApiKey: bridgeForm.bridgeApiKey || undefined,
+        passphrase: bridgeForm.passphrase || undefined,
       }).unwrap();
 
       setIsBridgeImportOpen(false);
@@ -120,10 +125,14 @@ function SettingsTransferSection() {
         name: 'settings-bridge-pull-success',
         theme: 'success',
         title: 'Настройки импортированы из bridge',
-        content: skippedYears.length > 0
-          ? `Отгулы за ${skippedYears.join(', ')} пропущены — на этой машине ещё нет календаря на эти годы`
-          : undefined,
-        autoHiding: skippedYears.length > 0 ? false : 3000,
+        content: [
+          skippedYears.length > 0
+            ? `Отгулы за ${skippedYears.join(', ')} пропущены — на этой машине ещё нет календаря на эти годы`
+            : '',
+          warning ?? '',
+        ].filter(Boolean).join('. ') || undefined,
+        autoHiding: skippedYears.length > 0 || warning ? false : 3000,
+        isClosable: true,
       });
     } catch (error) {
       toaster.add({
@@ -170,7 +179,7 @@ function SettingsTransferSection() {
             Один файл со всем, что настроено вручную: основные настройки, Subscription, коды проектов и отгулы.
           </Text>
           <Text variant="body-1" color="warning">
-            Файл содержит GitLab-токен и ключ bridge в открытом виде — храните его так же осторожно, как пароль.
+            Файл содержит GitLab-токен, ключ bridge, словарь подстановок и приватный ключ шифрования посылок в открытом виде — храните его так же осторожно, как пароль. Копия на bridge шифруется парольной фразой, которую знаете только вы.
           </Text>
 
           <div className={style.toolbar}>
@@ -182,7 +191,7 @@ function SettingsTransferSection() {
               <Icon data={ArrowUpFromLine} size={16} />
               Импорт
             </Button>
-            <Button view="outlined" size="m" onClick={() => void handlePushToBridge()} loading={isPushing}>
+            <Button view="outlined" size="m" onClick={() => setIsBridgePushOpen(true)}>
               <Icon data={ArrowUpFromSquare} size={16} />
               Экспорт в Bridge
             </Button>
@@ -220,6 +229,32 @@ function SettingsTransferSection() {
         />
       </Dialog>
 
+      <Dialog open={isBridgePushOpen} onClose={() => setIsBridgePushOpen(false)}>
+        <DialogHeader caption="Экспортировать настройки в Bridge?" />
+        <DialogBody>
+          <Text variant="body-2" color="warning" as="p">
+            Настройки (включая GitLab-токен, словарь и приватный ключ посылок) шифруются парольной фразой перед отправкой —
+            bridge их не прочитает. Запомните фразу: без неё бэкап не восстановить.
+          </Text>
+          <div className={style.codeForm}>
+            <TextInput
+              label="Парольная фраза"
+              type="password"
+              placeholder="не короче 12 символов"
+              value={pushPassphrase}
+              onUpdate={setPushPassphrase}
+            />
+          </div>
+        </DialogBody>
+        <DialogFooter
+          onClickButtonCancel={() => setIsBridgePushOpen(false)}
+          onClickButtonApply={() => void handlePushToBridge()}
+          textButtonApply="Отправить"
+          textButtonCancel="Отмена"
+          propsButtonApply={{ view: 'action', loading: isPushing, disabled: pushPassphrase.length < 12 }}
+        />
+      </Dialog>
+
       <Dialog open={isBridgeImportOpen} onClose={() => setIsBridgeImportOpen(false)}>
         <DialogHeader caption="Импортировать настройки из Bridge?" />
         <DialogBody>
@@ -239,6 +274,13 @@ function SettingsTransferSection() {
               placeholder="оставьте пустым, чтобы использовать сохранённый ключ"
               value={bridgeForm.bridgeApiKey}
               onUpdate={(bridgeApiKey) => setBridgeForm((prev) => ({ ...prev, bridgeApiKey }))}
+            />
+            <TextInput
+              label="Парольная фраза"
+              type="password"
+              placeholder="та, с которой настройки были отправлены"
+              value={bridgeForm.passphrase}
+              onUpdate={(passphrase) => setBridgeForm((prev) => ({ ...prev, passphrase }))}
             />
           </div>
         </DialogBody>
