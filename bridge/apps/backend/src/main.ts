@@ -1,3 +1,4 @@
+import './common/boot-trace';
 import './pg-timestamp-parser';
 
 import { NestFactory } from '@nestjs/core';
@@ -14,14 +15,20 @@ import { configureBodyParsers } from './config/body-parser.config';
 import { configureCors } from './config/cors.config';
 import { swaggerConfig } from './config/swagger.config';
 import { resolveTrustProxy } from './config/trust-proxy';
+import { bootTrace, startRuntimeMetrics } from './common/runtime-metrics';
 
 async function bootstrap() {
+  bootTrace('modules loaded');
+  // Samples of the process itself (memory, event-loop delay, the container's memory) — every 10 s while it boots,
+  // so a boot that hangs in a migration or in module init is not silent (RUNTIME_METRICS=off silences it).
+  startRuntimeMetrics();
   const logger = new Logger('Bootstrap');
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     // GitHub's webhook signature is an HMAC over the exact bytes it sent —
     // GithubWebhookController can't verify it from the re-serialized JSON body.
     rawBody: true,
   });
+  bootTrace('application created');
   configureBodyParsers(app);
 
   // Production always sits behind a reverse proxy on the same host (see
@@ -60,6 +67,7 @@ async function bootstrap() {
 
   const port = configService.get<number>('PORT') ?? 3000;
   await app.listen(port);
+  bootTrace(`listening on port ${port}`);
   logger.log(`Application is running on port ${port}`);
 }
 bootstrap();
