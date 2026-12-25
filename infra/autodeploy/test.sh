@@ -68,6 +68,15 @@ case "$1 $2" in
     case "$*" in
       *Version.Index*) cat "$FIX/index-$name";;
       *ContainerSpec.Image*) cat "$FIX/image-$name";;
+      *TaskTemplate*) cat "$FIX/image-$name";;                       # the task template differs when the image does
+      *UpdateStatus.StartedAt*) cat "$FIX/started-$name" 2>/dev/null;;
+      # Swarm's own view: "updating" at first; in swarm-late-rollback it then gives up, goes back to the previous image by itself and says rollback_completed
+      *UpdateStatus.State*)
+        if [ "${FIX_DEPLOY_MODE:-}" = swarm-late-rollback ] && [ "$(cat "$FIX/state-$name" 2>/dev/null)" = updating ]; then
+          c=$(cat "$FIX/polls-$name" 2>/dev/null || echo 0); echo $((c + 1)) > "$FIX/polls-$name"
+          if [ "$c" -ge 1 ]; then cp "$FIX/prev-$name" "$FIX/image-$name"; echo rollback_completed > "$FIX/state-$name"; echo $(( $(cat "$FIX/index-$name") + 1 )) > "$FIX/index-$name"; fi
+        fi
+        cat "$FIX/state-$name" 2>/dev/null;;
     esac;;
   "node ls") if [ -f "$FIX/failover" ] || [ -f "$FIX/leadersite" ]; then printf 'n1\nn2\n'; fi;;
   "node inspect") case "$*" in *leader-site*) cat "$FIX/leadersite" 2>/dev/null;; *) cat "$FIX/failover" 2>/dev/null;; esac;;
@@ -89,17 +98,24 @@ cat > "$BRIDGE/deploy.sh" <<'SH'
 #!/usr/bin/env bash
 echo "deploy.sh $*" >> "$FIX/calls"
 [ "${FIX_DEPLOY_MODE:-ok}" != fail ] || exit 1
+bump_update() { echo $(( $(cat "$FIX/started-$1" 2>/dev/null || echo 0) + 1 )) > "$FIX/started-$1"; case "${FIX_DEPLOY_MODE:-ok}" in swarm-late-rollback|stuck) echo updating > "$FIX/state-$1";; *) echo completed > "$FIX/state-$1";; esac; }
 for pair in "bridge_backend 1" "bridge_frontend 2"; do set -- $pair
   echo $(( $(cat "$FIX/index-$1") + 1 )) > "$FIX/index-$1"
-  [ "${FIX_DEPLOY_MODE:-ok}" = swarm-rollback ] || echo "repo:stable@$(cat "$FIX/digest-$(echo $1 | sed 's/bridge_/pipe-bridge-/')")" > "$FIX/image-$1"
+  [ "${FIX_DEPLOY_MODE:-ok}" = swarm-rollback ] || { cp "$FIX/image-$1" "$FIX/prev-$1"; echo "repo:stable@$(cat "$FIX/digest-$(echo $1 | sed 's/bridge_/pipe-bridge-/')")" > "$FIX/image-$1"; bump_update "$1"; }
 done
+# a stack-level change that leaves the task template alone (a label, update_config): the version moves, no tasks are replaced, Swarm writes no UpdateStatus
+[ "${FIX_DEPLOY_MODE:-ok}" != labels ] || echo $(( $(cat "$FIX/index-bridge_caddy") + 1 )) > "$FIX/index-bridge_caddy"
 [ "${FIX_DEPLOY_MODE:-ok}" != bad ] || printf 'bridge_backend 0/1\nbridge_frontend 1/1\nbridge_caddy 1/1\nbridgew_worker 1/1\nbridgew_vpn-client 1/1\n' > "$FIX/replicas"
 SH
 cat > "$BRIDGE/deploy-worker.sh" <<'SH'
 #!/usr/bin/env bash
 echo "deploy-worker.sh $*" >> "$FIX/calls"
 echo $(( $(cat "$FIX/index-bridgew_worker") + 1 )) > "$FIX/index-bridgew_worker"
-[ "${FIX_DEPLOY_MODE:-ok}" = swarm-rollback ] || echo "repo:stable@$(cat "$FIX/digest-pipe-worker")" > "$FIX/image-bridgew_worker"
+[ "${FIX_DEPLOY_MODE:-ok}" = swarm-rollback ] || {
+  cp "$FIX/image-bridgew_worker" "$FIX/prev-bridgew_worker"; echo "repo:stable@$(cat "$FIX/digest-pipe-worker")" > "$FIX/image-bridgew_worker"
+  echo $(( $(cat "$FIX/started-bridgew_worker" 2>/dev/null || echo 0) + 1 )) > "$FIX/started-bridgew_worker"
+  case "${FIX_DEPLOY_MODE:-ok}" in swarm-late-rollback|stuck) echo updating > "$FIX/state-bridgew_worker";; *) echo completed > "$FIX/state-bridgew_worker";; esac
+}
 SH
 chmod +x "$BRIDGE/deploy.sh" "$BRIDGE/deploy-worker.sh"
 
@@ -110,7 +126,7 @@ set_published() { # sha d1 d2 d3
   echo "sha256:$4" > "$FIX/digest-pipe-worker"
 }
 fresh_swarm() {
-  rm -f "$FIX/calls" "$FIX/rollbacks" "$FIX/notified" "$FIX/health_fail"
+  rm -f "$FIX/calls" "$FIX/rollbacks" "$FIX/notified" "$FIX/health_fail" "$FIX"/started-* "$FIX"/state-* "$FIX"/prev-* "$FIX"/polls-*
   for n in bridge_backend bridge_frontend bridge_caddy bridgew_worker bridgew_vpn-client; do echo 5 > "$FIX/index-$n"; echo "repo:stable@sha256:old-$n" > "$FIX/image-$n"; done
   printf 'bridge_backend 1/1\nbridge_frontend 1/1\nbridge_caddy 1/1\nbridgew_worker 1/1\nbridgew_vpn-client 1/1\n' > "$FIX/replicas"
 }
@@ -126,6 +142,7 @@ rid() { printf '%s %s' "$(cat "$FIX/sha")" " $(cat "$FIX/digest-pipe-bridge-back
 echo "# up to date"
 fresh_swarm; set_published aaaaaaaa1111 b1 f1 w1; files v1
 echo "$(rid) aaaaaaaa $(date -u +%FT%TZ)" > "$STATE/deployed.txt"
+echo "repo:stable@sha256:b1" > "$FIX/image-bridge_backend"; echo "repo:stable@sha256:f1" > "$FIX/image-bridge_frontend"; echo "repo:stable@sha256:w1" > "$FIX/image-bridgew_worker"   # and it really runs
 run; check "up to date: exit 0" $?
 [ -z "$(calls)" ] && [ ! -s "$T/out" ]; check "up to date: nothing deployed, nothing said" $?
 
@@ -174,6 +191,43 @@ FIX_DEPLOY_MODE=swarm-rollback run; code=$?
 cut -d' ' -f1 "$STATE/failed.txt" | grep -q "^$(rid)$"; check "swarm rollback: remembered as failed" $?
 grep -q 'сам откатил' "$FIX/notified"; check "swarm rollback: the owner is told Swarm did it" $?
 grep -q 'ЧТО СДЕЛАТЬ' "$FIX/notified"; check "swarm rollback: …and what to do (the owner's rule of 2026-12-11)" $?
+
+echo "# Swarm rolls the update back LATER (2026-12-25: the pass wrote «deployed», Swarm rolled the backend back minutes after)"
+fresh_swarm; set_published a1a1a1a11111 b21 f21 w21; files v21; echo "previous" > "$BRIDGE/bridge-pi.yml"; echo "previous" > "$BRIDGE/worker-pi.yml"; echo "previous" > "$BRIDGE/Caddyfile"
+rm -f "$STATE/failed.txt" "$STATE/deployed.txt"; echo "oldoldid oldold1 $(date -u +%FT%TZ)" > "$STATE/deployed.txt"
+MAX_WAIT_SECONDS=30 FIX_DEPLOY_MODE=swarm-late-rollback NOTIFY_LEVEL=alarms run; code=$?
+[ "$code" -eq 1 ]; check "late Swarm rollback: exit 1" $?
+cut -d' ' -f1 "$STATE/failed.txt" | grep -q "^$(rid)$" && ! cut -d' ' -f1 "$STATE/deployed.txt" | grep -q "^$(rid)$"; check "late Swarm rollback: remembered as failed, NOT recorded as deployed" $?
+[ ! -s "$FIX/rollbacks" ]; check "late Swarm rollback: we do NOT roll back again (that would put the bad release back)" $?
+grep -q 'сам откатил' "$FIX/notified" && grep -q 'ЧТО СДЕЛАТЬ' "$FIX/notified" && grep -q 'docker service ps bridge_backend' "$FIX/notified" && grep -q 'rollback_completed' "$FIX/notified"; check "late Swarm rollback: the owner is told what Swarm did, with the commands to see why" $?
+[ "$(cat "$BRIDGE/bridge-pi.yml")" = previous ] && [ "$(cat "$BRIDGE/Caddyfile")" = previous ]; check "late Swarm rollback: the previous stack files are back" $?
+grep -q 'repo:stable@sha256:old-bridge_backend' "$FIX/image-bridge_backend"; check "late Swarm rollback: the previous image is what runs" $?
+fresh_swarm; run; code=$?
+[ "$code" -eq 0 ] && [ -z "$(calls)" ]; check "late Swarm rollback: the same release is not tried again" $?
+
+echo "# an update that is still going when the time is out"
+fresh_swarm; set_published a2a2a2a22222 b22 f22 w22; files v22; echo "previous" > "$BRIDGE/bridge-pi.yml"; rm -f "$STATE/failed.txt"
+MAX_WAIT_SECONDS=30 FIX_DEPLOY_MODE=stuck run; code=$?
+[ "$code" -eq 1 ] && sort "$FIX/rollbacks" | tr '\n' ' ' | grep -q '^bridge_backend bridge_frontend bridgew_worker $'; check "still updating at the timeout: not deployed, the touched services are rolled back by hand" $?
+cut -d' ' -f1 "$STATE/failed.txt" | grep -q "^$(rid)$"; check "still updating at the timeout: remembered as failed" $?
+
+echo "# a change that leaves the task template alone is not waited for"
+fresh_swarm; set_published a3a3a3a33333 b23 f23 w23; files v23; rm -f "$STATE/failed.txt"
+FIX_DEPLOY_MODE=labels run; code=$?
+[ "$code" -eq 0 ] && cut -d' ' -f1,2 "$STATE/deployed.txt" | grep -q "^$(rid) a3a3a3a3$" && [ ! -s "$FIX/rollbacks" ]; check "a service whose version moved but whose tasks did not change (no UpdateStatus): the release deploys, nothing is waited for or rolled back" $?
+
+echo "# the record lies: «deployed» was written, then Swarm took the release back"
+fresh_swarm; set_published a4a4a4a44444 b24 f24 w24; files v24; rm -f "$STATE/failed.txt"
+run; code=$?
+[ "$code" -eq 0 ] && cut -d' ' -f1 "$STATE/deployed.txt" | grep -q "^$(rid)$"; check "(the release is recorded as deployed first)" $?
+for n in bridge_backend bridge_frontend bridgew_worker; do echo "repo:stable@sha256:old-$n" > "$FIX/image-$n"; done; rm -f "$FIX/calls" "$FIX/notified"
+NOTIFY_LEVEL=alarms run; code=$?
+[ "$code" -eq 1 ] && cut -d' ' -f1 "$STATE/failed.txt" | grep -q "^$(rid)$" && [ ! -f "$STATE/deployed.txt" ]; check "a record that says «deployed» while other images run: corrected (failed, record dropped)" $?
+grep -q 'записана как развёрнутая' "$FIX/notified" && grep -q 'ЧТО СДЕЛАТЬ' "$FIX/notified" && grep -q 'docker service ps bridge_backend' "$FIX/notified"; check "…the owner is told, with what to do" $?
+[ -z "$(calls)" ]; check "…without deploying anything" $?
+run; code=$?
+[ "$code" -eq 0 ] && grep -q 'already failed here' "$T/out" && [ -z "$(calls)" ]; check "…and it is not tried again" $?
+run status; grep -q '^swarm update state: bridge_backend: ' "$T/out"; check "status shows what Swarm says about the last update" $?
 
 echo "# a deploy script that fails"
 fresh_swarm; set_published ffffffff6666 b6 f6 w6; files v6
