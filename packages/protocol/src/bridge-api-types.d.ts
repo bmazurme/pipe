@@ -4794,6 +4794,7 @@ export interface components {
             proxyUrl: string | null;
             proxyHasCredentials: boolean;
             chatEnabled: boolean;
+            jobsEnabled: boolean;
             claudeCredentialId: number | null;
             vpnHost: string | null;
             vpnConnectionId: number | null;
@@ -4821,6 +4822,7 @@ export interface components {
             jobTimeoutSec?: number;
             proxyUrl?: string | null;
             chatEnabled?: boolean;
+            jobsEnabled?: boolean;
             /** @enum {number} */
             limitsRefreshMin?: 0 | 15 | 30 | 60 | 120;
         };
@@ -4863,6 +4865,7 @@ export interface components {
             jobTimeoutSec: number;
             proxyUrl: string | null;
             chatEnabled: boolean;
+            jobsEnabled: boolean;
             vpnLink: string | null;
             vpnLinks: string[];
             vpnStandbyLinks: string[];
@@ -4888,6 +4891,7 @@ export interface components {
             jobTimeoutSec?: number;
             proxyUrl?: string | null;
             chatEnabled?: boolean;
+            jobsEnabled?: boolean;
             /** @enum {number} */
             limitsRefreshMin?: 0 | 15 | 30 | 60 | 120;
         };

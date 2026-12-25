@@ -73,6 +73,11 @@ export class Worker extends BaseEntity {
   @Column({ type: 'boolean', default: true })
   chatEnabled: boolean;
 
+  // Whether it takes jobs (Worker, Improve, Lab, Loop…). Off = «chat only»: a small machine next to the leader (the cloud VM, 512 MB for the
+  // worker) answers chat turns but leaves `npm install` + tests to workers that have the memory for them.
+  @Column({ type: 'boolean', default: true })
+  jobsEnabled: boolean;
+
   // The stored Claude token this worker runs jobs and chat turns with when a job picked none; null = the account's
   // first one. ON DELETE SET NULL in the migration, like jobs.claudeCredentialId.
   @Column({ type: 'int', unsigned: true, nullable: true })

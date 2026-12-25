@@ -15,6 +15,7 @@ describe('WorkersController config limitProbe', () => {
     jobTimeoutSec: 3600,
     proxyUrl: null,
     chatEnabled: false,
+    jobsEnabled: true,
     vpnLink: null,
     vpnLinks: [],
     vpnStandbyLinks: [],

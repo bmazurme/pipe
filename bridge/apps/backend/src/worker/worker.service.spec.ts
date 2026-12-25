@@ -2742,6 +2742,15 @@ describe('WorkerService', () => {
         expect(claimSql()).toBe('');
       });
 
+      it('a «chat only» worker (jobs switched off) is given nothing — even one that does not know the setting and keeps asking', async () => {
+        workerRepository.findOneBy.mockResolvedValue(
+          managed({ jobsEnabled: false }),
+        );
+
+        await expect(service.claim(7, undefined, 5)).resolves.toBeNull();
+        expect(claimSql()).toBe('');
+      });
+
       it('a worker that was deleted in the meantime is given nothing', async () => {
         workerRepository.findOneBy.mockResolvedValue(null);
 

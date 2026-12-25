@@ -136,6 +136,11 @@ export function WorkerCard({ worker, activeJob, onOpenJob, onSettings, onReconne
               Чат выключен
             </Text>
           )}
+          {worker.jobsEnabled === false && (
+            <Text variant="caption-2" color="secondary">
+              Только чат — задачи не берёт
+            </Text>
+          )}
         </div>
       )}
 

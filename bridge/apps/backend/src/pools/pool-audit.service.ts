@@ -283,6 +283,9 @@ export class PoolAuditService {
       return { name: worker.name, usable: false, note: 'ещё не подключён' };
     if (!worker.enabled)
       return { name: worker.name, usable: false, note: 'приостановлен' };
+    // a «chat only» worker answers chat but takes no job: it is not a member of the pool that runs jobs
+    if (worker.jobsEnabled === false)
+      return { name: worker.name, usable: false, note: 'только чат' };
     if (!isWorkerOnline(worker.lastSeenAt, now.getTime()))
       return { name: worker.name, usable: false, note: 'не выходит на связь' };
 

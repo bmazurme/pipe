@@ -52,6 +52,7 @@ export async function runLoop(deps: LoopDeps): Promise<void> {
   let session = deps.initialSession;
   let vpnDownLogged = false;
   let staleSettingsLogged = false;
+  let chatOnlyLogged = false;
   // The last settings that were fetched successfully. A failed fetch leaves `remote` empty, but the safety gates below (paused, VPN) must still
   // be judged on what bridge last said — not waved through because the question could not be asked.
   let lastRemote: RemoteWorkerConfig | null = null;
@@ -136,13 +137,23 @@ export async function runLoop(deps: LoopDeps): Promise<void> {
     }
 
     let job: RemoteJob | null = null;
+    // «Chat only» on the Worker page: no job is asked for (bridge would refuse one anyway). Judged on the last good settings too,
+    // so a failed fetch does not suddenly make a small machine take an `npm install`.
+    const jobsOff = settings?.jobsEnabled === false;
 
-    try {
-      const unavailable = deps.unavailableCapabilities ? await deps.unavailableCapabilities().catch(() => []) : [];
+    if (jobsOff !== chatOnlyLogged) {
+      chatOnlyLogged = jobsOff;
+      log.info({}, jobsOff ? 'chat only (jobs are switched off on the Worker page) — taking chat turns, no jobs' : 'jobs are switched on again — taking jobs');
+    }
 
-      job = await clients.client.claim(config.workerName, unavailable);
-    } catch (error) {
-      log.error({ err: error }, 'job poll failed');
+    if (!jobsOff) {
+      try {
+        const unavailable = deps.unavailableCapabilities ? await deps.unavailableCapabilities().catch(() => []) : [];
+
+        job = await clients.client.claim(config.workerName, unavailable);
+      } catch (error) {
+        log.error({ err: error }, 'job poll failed');
+      }
     }
 
     if (job) {

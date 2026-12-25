@@ -171,6 +171,8 @@ export interface WorkerSettings {
   /** Minutes between automatic probes of the Claude plan limits; 0 = only on request. */
   limitsRefreshMin?: number;
   chatEnabled?: boolean;
+  /** false = «chat only»: the worker takes no jobs. */
+  jobsEnabled?: boolean;
   capabilities?: WorkerCapability[];
 }
 

@@ -28,6 +28,7 @@ function fleetWorker(over: Record<string, unknown> = {}) {
     proxyUrl: null,
     proxyHasCredentials: false,
     chatEnabled: true,
+    jobsEnabled: true,
     keyPrefix: 'brw_AAAAAAAA',
     enrollmentPending: false,
     enrollmentExpiresAt: null,
@@ -354,6 +355,7 @@ describe('WorkersTab — the list', () => {
         models: ['gpt', 'qwen'],
         proxyUrl: 'http://vpn:1080',
         chatEnabled: false,
+        jobsEnabled: false,
       }),
       fleetWorker({
         id: 2,
@@ -370,6 +372,7 @@ describe('WorkersTab — the list', () => {
     expect(screen.getByText(/Модели: GPT, Qwen/)).toBeTruthy();
     expect(screen.getByText(/Прокси: http:\/\/vpn:1080/)).toBeTruthy();
     expect(screen.getByText('Чат выключен')).toBeTruthy();
+    expect(screen.getByText('Только чат — задачи не берёт')).toBeTruthy();
     expect(screen.getByText(/blue-host/)).toBeTruthy();
   });
 
@@ -497,6 +500,7 @@ describe('WorkersTab — settings', () => {
       pollIntervalSec: 10,
       models: null,
       chatEnabled: true,
+      jobsEnabled: true,
     });
     expect(body).not.toHaveProperty('proxyUrl');
   });

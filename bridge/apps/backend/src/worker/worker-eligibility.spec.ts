@@ -28,6 +28,30 @@ describe('whyWorkerCannotRun', () => {
     ).toBe('Worker "w1" is paused');
   });
 
+  it('rejects a «chat only» worker (jobs switched off), and a worker from before the setting is not affected', () => {
+    expect(
+      whyWorkerCannotRun(worker({ jobsEnabled: false }), {
+        model: JobModel.Sonnet,
+      }),
+    ).toBe(
+      'Worker "w1" takes chat only — jobs are switched off on the Worker page',
+    );
+    expect(
+      whyWorkerCannotRun(worker({ jobsEnabled: true }), {
+        model: JobModel.Sonnet,
+      }),
+    ).toBeNull();
+    expect(
+      workerHasCapability(
+        worker({ capabilities: ['fusion'], jobsEnabled: false }),
+        'fusion',
+      ),
+    ).toBe(false);
+    expect(
+      workerHasCapability(worker({ capabilities: ['fusion'] }), 'fusion'),
+    ).toBe(true);
+  });
+
   it('rejects a model not in models', () => {
     expect(
       whyWorkerCannotRun(worker({ models: [JobModel.Haiku] }), {

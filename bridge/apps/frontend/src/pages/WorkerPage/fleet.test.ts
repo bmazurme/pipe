@@ -29,6 +29,7 @@ function worker(over: Partial<FleetWorker> = {}): FleetWorker {
     proxyUrl: null,
     proxyHasCredentials: false,
     chatEnabled: true,
+    jobsEnabled: true,
     keyPrefix: 'brw_AAAAAAAA',
     enrollmentPending: false,
     enrollmentExpiresAt: null,
