@@ -55,7 +55,13 @@
 |---|---|---|---|---|---|
 | **дом лидирует с white** | `site=pi` | `bridge-primary` на white | 1/1 | 0 или fenced (1/1, 503 на `/health/leader`) | `bridgesb` реплика white, `bridgevm` реплика VM |
 | **VM лидирует** | `site=vm` | `leader-site=vm` на white | 0/0 | 1/1 | `bridgevm` реплика VM (streaming) |
-| **дом лидирует после аварии VM** (так сейчас) | `site=pi` (эпоха выше) | `bridge-primary` + `failover=active` на **red**, `leader-site` снят | 1/1 на red | **0/0** (не поднимать!) | `bridgevm` повышена до основной |
+| **дом лидирует после аварии VM** | `site=pi` (эпоха выше) | `bridge-primary` + `failover=active` на **red**, `leader-site` снят | 1/1 на red | **0/0** (не поднимать!) | `bridgevm` повышена до основной |
+| **VM лидирует, дом — резерв на red** (после `failback-vm.sh` и `return-to-vm.sh`; так с 2026-12-11) | `site=vm` | `bridge-primary` + `failover=active` + `leader-site=vm` — **все три на red**, на одном узле | 0/0 (`bridge_postgres` тоже 0/0; frontend и caddy на red могут работать) | 1/1 | `bridgevm_standby` — реплика базы VM, streaming |
+
+Четвёртая строка — то, что оставляет `return-to-vm.sh` (`infra/failover/README.md`, «return-to-vm»): красная плата остаётся основной платой дома (`bridge-primary`, `failover=active` не снимается), а `switch`-шаг ставит на неё же `leader-site=vm`. Поэтому в этом состоянии:
+- **две метки вместе — норма, если они на одном узле** и лидирует VM; `verify.sh` так и считает. Те же две метки при лидирующем **доме** — ловушка (`deploy.sh` отказывается разворачивать домашний стек рядом с «лидером», которого видит по метке; нашли на учениях 2026-12-11; `promote-pi-red.sh` снимает `leader-site`), а на **разных** узлах — две версии «кто главный»; в обоих случаях `verify.sh` даёт BAD;
+- **автодеплой на white ничего не выкатывает**: в журнале `a failover to ubuntu-red is active — not deploying from ubuntu-white`. Так задумано: домашний backend остановлен, а стек на red при переводе на дом (`promote-pi-red.sh`) разворачивается из GHCR заново; frontend и caddy на red в это время могут отставать на недели — это безвредно. Автодеплоя на red нет;
+- **ночной дамп white пропускается намеренно** (`backup.sh`: «skipped: the home database (bridge_postgres) is scaled to 0/0 — the VM leads…»), его метка `last-success` стареет — это не отказ. Главный бэкап — дамп VM, подтянутый на red (`/srv/backups-vm`); `verify.sh` в этом состоянии судит по нему, а строку про white показывает как «не снимается намеренно» (только при `bridge_postgres` ровно 0/0 и лидере VM).
 
 ### А.2. Узлы
 
@@ -506,7 +512,7 @@ Notes и places (на VM; бэкапы только на NAS): `age -d -i key.tx
 3. Это падение **white** (лидер дом, `bridge-primary` на white)? → убедитесь, что она мертва, и `failover.sh` (Г.3). Кворум Swarm потерян — Г.4.
 4. **Чего не делать:** не запускать стек VM и не поднимать backend там, где лидер другой; не писать DNS без эпохи выше; не править `~/.pipe/bridge.env` «на глаз»; не повторять ssh на VM в цикле.
 5. **Минута 3–10.** После переключения: `curl -sI https://api.bridge.ntlstl.dev/api/v1/health/leader`; Dashboard; `verify.sh`; сообщение «Дом стал лидером» и три пункта «ЧТО СДЕЛАТЬ».
-6. Убрать за собой: `iptables` и прочие временные правила (если делали), метки Swarm (`leader-site`/`failover` не должны быть вместе), расшифрованные секреты на запасной плате.
+6. Убрать за собой: `iptables` и прочие временные правила (если делали), метки Swarm (`leader-site` и `failover` не должны быть вместе, пока лидирует дом, и не должны быть на разных узлах; при лидере VM на одном узле — норма, см. §А.1), расшифрованные секреты на запасной плате.
 7. Записать в `docs/incidents/` (шаблон `TEMPLATE.md`): что сломалось, что сделали руками, сколько простоя.
 
 ## Ж. Расхождения README и реальности, которые нужно проверить («ПРОВЕРИТЬ»)

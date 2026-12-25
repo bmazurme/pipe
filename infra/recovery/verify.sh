@@ -50,7 +50,7 @@ manager=""; for pick in WHITE RED BLUE; do
 done
 
 # ---------------------------------------------------------------- 1. Swarm: quorum, nodes, labels
-primary_node=""; failover_node=""; leader_site_label=""; label_dump=""
+primary_node=""; failover_node=""; leader_site_label=""; leader_site_node=""; label_dump=""; svc=""
 if [ -z "$manager" ]; then
   row UNK "swarm" "ни один менеджер (white, red, blue) не отвечает" "Без двух менеджеров из трёх Swarm не принимает изменений. Верните питание/сеть хотя бы двум платам (регламент §Г «Потеря платы»)."
 else
@@ -68,12 +68,12 @@ else
     pc="$(printf '%s\n' "$label_dump" | grep -c 'primary=true')"
     primary_node="$(printf '%s\n' "$label_dump" | awk '/primary=true/ {print $1; exit}')"
     failover_node="$(printf '%s\n' "$label_dump" | awk '/failover=active/ {print $1; exit}')"
-    leader_site_label="$(printf '%s\n' "$label_dump" | sed -n 's/.*leader-site=\([a-z]*\).*/\1/p' | head -1)"
+    # the first NON-EMPTY value: a node without the label prints «leader-site=» too, and `head -1` of the empty captures used to hide the label of every node listed after it (2026-12-25)
+    leader_site_label="$(printf '%s\n' "$label_dump" | sed -n 's/.*leader-site=\([a-z][a-z]*\).*/\1/p' | head -1)"
+    leader_site_node="$(printf '%s\n' "$label_dump" | awk '/leader-site=[a-z]/ {print $1; exit}')"
     if [ "$pc" = 1 ]; then row OK "метка bridge-primary" "на $primary_node${failover_node:+; failover=active на $failover_node}${leader_site_label:+; leader-site=$leader_site_label}" ""
     else row BAD "метка bridge-primary" "узлов с меткой: $pc (должен быть ровно один)" "docker node update --label-rm bridge-primary <лишний> / --label-add bridge-primary=true <нужный> (регламент §Г «Метки Swarm»)."; fi
-    if [ -n "$leader_site_label" ] && [ -n "$failover_node" ]; then
-      row BAD "метки leader-site и failover" "одновременно leader-site=$leader_site_label и failover=active на $failover_node" "Две версии «кто главный». Дом лидирует — снимите leader-site: docker node update --label-rm leader-site <узел>; лидирует VM — снимите failover (регламент §Г)."
-    fi
+    # leader-site together with failover=active is judged below, once it is known who leads
   fi
 fi
 
@@ -105,6 +105,22 @@ else
 fi
 if curl -sS -m 12 "https://$API_HOST/api/v1/health" 2>/dev/null | grep -q '"database":true'; then row OK "bridge: /health" "база отвечает" ""
 else row BAD "bridge: /health" "нет \"database\":true" "docker service ps bridge_backend на лидере; логи: docker service logs bridge_backend --tail 50 (регламент §Е)."; fi
+
+# Labels that mean «who is the main one»: leader-site=vm («the VM leads, do not start the home stack») and failover=active («the home stack was moved to this board, no other board may start it»).
+# Together they are a TRAP while the HOME leads (deploy.sh refuses to start the home stack next to a «leader» it still believes in — the 2026-12-11 drill). While the VM leads they are the normal
+# result of failover → return-to-vm.sh (infra/failover/README.md, «return-to-vm»): red, the home's primary board, is labelled leader-site=vm and keeps failover=active — then BOTH sit on the SAME node
+# and say the same thing (the home stack stays off). Different nodes are two stories about who is main.
+if [ -n "$leader_site_label" ] && [ -n "$failover_node" ]; then
+  if [ "$leader_site" = pi ]; then
+    row BAD "метки leader-site и failover" "одновременно leader-site=$leader_site_label (на $leader_site_node) и failover=active на $failover_node, а лидирует дом" "Две версии «кто главный». Дом лидирует — снимите leader-site: docker node update --label-rm leader-site $leader_site_node (регламент §Г)."
+  elif [ "$leader_site" = vm ] && [ "$leader_site_node" = "$failover_node" ]; then
+    row OK "метки leader-site и failover" "лидирует VM, дом — резерв на $failover_node: leader-site=$leader_site_label и failover=active на одном узле (так оставляет return-to-vm.sh)" ""
+  elif [ "$leader_site" = vm ]; then
+    row BAD "метки leader-site и failover" "leader-site=$leader_site_label на $leader_site_node, а failover=active на $failover_node — на разных узлах" "Две версии «кто главный». Домашний стек живёт там, где bridge-primary: верните обе метки на этот узел или снимите лишнюю (регламент §Г «Метки Swarm»)."
+  else
+    row UNK "метки leader-site и failover" "обе метки есть, но неизвестно, кто лидер" "Сначала выясните лидера (строки выше)."
+  fi
+fi
 
 if have dig && [ -n "$leader_site" ]; then
   want="$SITE_IP_PI"; [ "$leader_site" = vm ] && want="$SITE_IP_VM"
@@ -181,7 +197,12 @@ age_check() { # label host file hint
   age=$(( (now - ts) / 3600 ))
   if [ "$age" -le "$MAX_BACKUP_AGE_H" ]; then row OK "бэкап: $label" "последний успех ${age} ч назад" ""; else row BAD "бэкап: $label" "последний успех ${age} ч назад (порог ${MAX_BACKUP_AGE_H} ч)" "$hint"; fi
 }
-[ "$reach_white" = 1 ] && age_check "дамп white (03:00; при лидере VM — устаревшей базы)" "$WHITE" /srv/backups/last-success "journalctl -u pipe-backup.service -n 30 на white; вручную: systemctl start pipe-backup.service (регламент §В шаг 5)." || row UNK "бэкап: дамп white" "white не отвечает" ""
+# While the VM leads and the home database is scaled to exactly 0/0, backup.sh on white SKIPS the dump on purpose («the VM leads, its own dump pulled to red is the main backup now», last-success is left as it
+# was): a stale timestamp there is not a failure, the VM's dump below is the backup. Anything else — the home leads, or its database is running — is judged by the age as before.
+home_pg="$(printf '%s\n' "${svc:-}" | awk '$1=="bridge_postgres" {print $2}')"
+if [ "$reach_white" != 1 ]; then row UNK "бэкап: дамп white" "white не отвечает" ""
+elif [ "$leader_site" = vm ] && [ "$home_pg" = "0/0" ]; then row OK "бэкап: дамп white" "не снимается намеренно: лидирует VM, домашняя база остановлена (bridge_postgres 0/0); главный бэкап — «копия дампа VM на red» ниже" ""
+else age_check "дамп white (03:00; при лидере VM — устаревшей базы)" "$WHITE" /srv/backups/last-success "journalctl -u pipe-backup.service -n 30 на white; вручную: systemctl start pipe-backup.service (регламент §В шаг 5)."; fi
 if [ "$reach_red" = 1 ]; then
   age_check "копия white на red (03:30)" "$RED" /srv/backups/last-success "journalctl -u pipe-backup-pull.service -n 30 на red (регламент §В шаг 5)."
   age_check "копия дампа VM на red (лидер VM → это главный бэкап)" "$RED" /srv/backups-vm/last-success "journalctl -u pipe-backup-vm-pull.service -n 30 на red; на VM: sudo systemctl status pipe-vm-backup.timer (регламент §В шаг 7)."
