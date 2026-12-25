@@ -4,7 +4,7 @@ import { runAction } from './actions.js';
 import { type CliOptions, DEFAULT_RECENT_HOURS, HELP_TEXT, parseArgs } from './args.js';
 import { buildBrief, formatBrief, summarizeBrief } from './brief.js';
 import { DEFAULT_PATHS, type StatusPaths } from './collect.js';
-import { fetchJobLog, formatJobLog } from './bridgeLive.js';
+import { fetchJobLog, fetchRecentJobs, formatJobLog, formatRecentJobs } from './bridgeLive.js';
 import { exitCodeFor } from './deriveStatus.js';
 import { recordTransitions, readTaskEvents } from './events.js';
 import { formatNextRecommendation, pickNextTask } from './next.js';
@@ -161,6 +161,18 @@ export async function main(): Promise<void> {
     const result = await fetchJobLog(options.jobLogKey, { lines: options.jobLogLines });
     if (result.available) {
       console.log(formatJobLog(options.jobLogKey, result.job));
+    } else {
+      console.error(result.reason);
+      process.exitCode = 1;
+    }
+    return;
+  }
+
+  // Read-only, like --job-log: the account's recent jobs, not one task's.
+  if (options.jobs) {
+    const result = await fetchRecentJobs({ status: options.jobsStatus, limit: options.jobsLimit });
+    if (result.available) {
+      console.log(formatRecentJobs(result.jobs, Date.now(), options.jobsStatus));
     } else {
       console.error(result.reason);
       process.exitCode = 1;

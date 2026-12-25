@@ -409,3 +409,108 @@ export function formatJobLog(key: string, job: JobLog): string {
   }
   return lines.join('\n');
 }
+
+// pipe-status --jobs and pipe-mcp's jobs tool — the account's recent worker
+// jobs, not one task's latest (fetchJobLog). Same limits as sync-cli jobs.
+export const JOB_STATUSES = ['queued', 'claimed', 'running', 'succeeded', 'failed', 'cancelled'] as const;
+export type JobStatusName = (typeof JOB_STATUSES)[number];
+export const DEFAULT_RECENT_JOBS_LIMIT = 20;
+export const MAX_RECENT_JOBS_LIMIT = 200;
+const JOB_ERROR_MAX = 120;
+
+export interface RecentJob {
+  id: number;
+  status: string;
+  model: string;
+  errorMessage: string | null;
+  createdAt: string;
+  // "projectId:iid" from the job's source file (or its result file), or null for a job bridge can't tie to a task.
+  taskKey: string | null;
+}
+
+export type RecentJobsResult = { available: true; jobs: RecentJob[] } | { available: false; reason: string };
+
+// Clamps to 1..MAX_RECENT_JOBS_LIMIT; anything missing or not a number gets the default.
+export function clampRecentJobsLimit(limit: number | undefined): number {
+  if (limit === undefined || !Number.isFinite(limit)) return DEFAULT_RECENT_JOBS_LIMIT;
+  return Math.min(MAX_RECENT_JOBS_LIMIT, Math.max(1, Math.floor(limit)));
+}
+
+// Newest first (ties by id), filtered by status before the limit is applied, so
+// { status: 'failed', limit: 1 } is the newest failed job. Never throws.
+export async function fetchRecentJobs(
+  options: { status?: JobStatusName; limit?: number; paths?: BridgeLiveConfigPaths } = {},
+): Promise<RecentJobsResult> {
+  const config = loadBridgeLiveConfig(options.paths ?? DEFAULT_BRIDGE_LIVE_CONFIG_PATHS);
+  if (!config) {
+    return {
+      available: false,
+      reason:
+        'no bridge API key configured for sync-cli — run "sync-cli login-api-key <key>" once (see sync/README.md)',
+    };
+  }
+
+  const client = new BridgeLiveClient(config);
+  try {
+    const [files, jobs] = await Promise.all([client.listStorageFiles(), client.listJobs()]);
+    const taskKeyByFileId = new Map<number, string>();
+    for (const file of files) {
+      if (file.taskKey) taskKeyByFileId.set(file.id, file.taskKey);
+    }
+
+    const limit = clampRecentJobsLimit(options.limit);
+    const recent = jobs
+      .filter((job) => options.status === undefined || job.status === options.status)
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id)
+      .slice(0, limit)
+      .map(
+        (job): RecentJob => ({
+          id: job.id,
+          status: job.status,
+          model: job.model,
+          errorMessage: job.errorMessage,
+          createdAt: job.createdAt,
+          taskKey:
+            (job.sourceFileId !== null ? taskKeyByFileId.get(job.sourceFileId) : undefined) ??
+            (job.resultFileId !== null ? taskKeyByFileId.get(job.resultFileId) : undefined) ??
+            null,
+        }),
+      );
+    return { available: true, jobs: recent };
+  } catch (error) {
+    return { available: false, reason: `bridge jobs check failed: ${(error as Error).message}` };
+  }
+}
+
+function formatJobAge(createdAt: string, now: number): string {
+  const seconds = Math.floor((now - Date.parse(createdAt)) / 1000);
+  if (Number.isNaN(seconds)) return '?';
+  if (seconds < 60) return `${Math.max(0, seconds)}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 3600)}h`;
+  return `${Math.floor(seconds / 86_400)}d`;
+}
+
+// The first non-blank line of an error, cut to JOB_ERROR_MAX characters.
+function firstErrorLine(text: string): string {
+  const line = text.split('\n').find((l) => l.trim() !== '')?.trim() ?? '';
+  return line.length > JOB_ERROR_MAX ? `${line.slice(0, JOB_ERROR_MAX - 1)}…` : line;
+}
+
+// Plain text for pipe-status --jobs and pipe-mcp's jobs tool: one aligned row per job
+// (#id, status, model, task key or "-", age), and the first error line under each failed job.
+export function formatRecentJobs(jobs: RecentJob[], now: number = Date.now(), status?: string): string {
+  if (jobs.length === 0) return status ? `No worker jobs with status ${status}.` : 'No worker jobs found.';
+
+  const rows = jobs.map((job) => [`#${job.id}`, job.status, job.model || '-', job.taskKey ?? '-', formatJobAge(job.createdAt, now)]);
+  const widths = [0, 1, 2, 3, 4].map((i) => Math.max(...rows.map((row) => row[i].length)));
+  const lines: string[] = [];
+  jobs.forEach((job, index) => {
+    lines.push(rows[index].map((cell, i) => cell.padEnd(widths[i])).join('  ').trimEnd());
+    if (job.status === 'failed' && job.errorMessage) {
+      const first = firstErrorLine(job.errorMessage);
+      if (first) lines.push(`    ${first}`);
+    }
+  });
+  return lines.join('\n');
+}

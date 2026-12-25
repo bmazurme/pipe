@@ -186,3 +186,43 @@ describe('parseArgs --rerun', () => {
     assert.throws(() => parseArgs(['--rerun']), /--rerun expects a task key/);
   });
 });
+
+describe('parseArgs --jobs', () => {
+  it('parses --jobs with an optional --status and --limit', () => {
+    const options = parseArgs(['--jobs', '--status', 'failed', '--limit', '5']);
+    assert.equal(options.jobs, true);
+    assert.equal(options.jobsStatus, 'failed');
+    assert.equal(options.jobsLimit, 5);
+  });
+
+  it('leaves --jobs off by default', () => {
+    const options = parseArgs([]);
+    assert.equal(options.jobs, false);
+    assert.equal(options.jobsStatus, undefined);
+    assert.equal(options.jobsLimit, undefined);
+  });
+
+  it('rejects a status that is not a worker job status, listing the valid ones', () => {
+    assert.throws(() => parseArgs(['--jobs', '--status', 'done']), /--status expects one of: queued, claimed, running, succeeded, failed, cancelled, got "done"/);
+  });
+
+  it('requires a status value', () => {
+    assert.throws(() => parseArgs(['--jobs', '--status']), /--status expects one of/);
+  });
+
+  it('rejects a limit outside 1..200', () => {
+    assert.throws(() => parseArgs(['--jobs', '--limit', '0']), /--limit expects a whole number from 1 to 200/);
+    assert.throws(() => parseArgs(['--jobs', '--limit', '201']), /--limit expects a whole number from 1 to 200/);
+    assert.throws(() => parseArgs(['--jobs', '--limit', '2.5']), /--limit expects a whole number/);
+  });
+
+  it('refuses --status or --limit without --jobs', () => {
+    assert.throws(() => parseArgs(['--status', 'failed']), /--status and --limit only apply together with --jobs/);
+    assert.throws(() => parseArgs(['--limit', '5']), /--status and --limit only apply together with --jobs/);
+  });
+
+  it('documents the flags in the help text', () => {
+    assert.match(HELP_TEXT, /--jobs /);
+    assert.match(HELP_TEXT, /--status <s>/);
+  });
+});

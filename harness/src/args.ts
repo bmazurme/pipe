@@ -1,5 +1,6 @@
 import type { StatusPaths } from './collect.js';
 import { DEFAULT_STALE_HOURS } from './deriveStatus.js';
+import { JOB_STATUSES, type JobStatusName, MAX_RECENT_JOBS_LIMIT } from './bridgeLive.js';
 
 export type ActionKind = 'pull' | 'retry' | 'publish' | 'recall' | 'rerun';
 
@@ -16,6 +17,9 @@ export interface CliOptions {
   logTimeKey?: string;
   jobLogKey?: string;
   jobLogLines?: number;
+  jobs: boolean;
+  jobsStatus?: JobStatusName;
+  jobsLimit?: number;
   notify: boolean;
   next: boolean;
   brief: boolean;
@@ -101,6 +105,14 @@ Options:
                               bridge; see harness/README.md
   --lines <n>                with --job-log, how many log lines to show
                               (default: 80, max: 400)
+  --jobs                     print the account's recent worker jobs from bridge
+                              (newest first: id, status, model, task key,
+                              age; the first error line of a failed job),
+                              then exit — read-only, always checks bridge
+  --status <s>               with --jobs, only jobs with this status
+                              (${JOB_STATUSES.join(', ')})
+  --limit <n>                with --jobs, how many jobs to list
+                              (default: 20, max: 200)
   --log-time <projectId:iid> propose and log actual time spent (GitLab's
                               own time tracking, from the last completed
                               push→pull cycle in reports' own
@@ -143,6 +155,9 @@ export function parseArgs(argv: string[]): CliOptions {
   let logTimeKey: string | undefined;
   let jobLogKey: string | undefined;
   let jobLogLines: number | undefined;
+  let jobs = false;
+  let jobsStatus: JobStatusName | undefined;
+  let jobsLimit: number | undefined;
   let notify = false;
   let next = false;
   let brief = false;
@@ -273,6 +288,34 @@ export function parseArgs(argv: string[]): CliOptions {
       continue;
     }
 
+    if (arg === '--jobs') {
+      jobs = true;
+      continue;
+    }
+
+    if (arg === '--status') {
+      const value = argv[i + 1];
+      if (value === undefined) throw new Error(`--status expects one of: ${JOB_STATUSES.join(', ')}`);
+      if (!(JOB_STATUSES as readonly string[]).includes(value)) {
+        throw new Error(`--status expects one of: ${JOB_STATUSES.join(', ')}, got "${value}"`);
+      }
+      jobsStatus = value as JobStatusName;
+      i++;
+      continue;
+    }
+
+    if (arg === '--limit') {
+      const value = argv[i + 1];
+      if (value === undefined) throw new Error('--limit expects a number of jobs');
+      const limit = Number(value);
+      if (!Number.isInteger(limit) || limit < 1 || limit > MAX_RECENT_JOBS_LIMIT) {
+        throw new Error(`--limit expects a whole number from 1 to ${MAX_RECENT_JOBS_LIMIT}, got "${value}"`);
+      }
+      jobsLimit = limit;
+      i++;
+      continue;
+    }
+
     if (arg === '--lines') {
       const value = argv[i + 1];
       if (value === undefined) throw new Error('--lines expects a number of lines');
@@ -337,6 +380,10 @@ export function parseArgs(argv: string[]): CliOptions {
     throw new Error('--lines only applies together with --job-log');
   }
 
+  if ((jobsStatus !== undefined || jobsLimit !== undefined) && !jobs) {
+    throw new Error('--status and --limit only apply together with --jobs');
+  }
+
   return {
     paths,
     json,
@@ -348,6 +395,9 @@ export function parseArgs(argv: string[]): CliOptions {
     logTimeKey,
     jobLogKey,
     jobLogLines,
+    jobs,
+    jobsStatus,
+    jobsLimit,
     notify,
     next,
     brief,
