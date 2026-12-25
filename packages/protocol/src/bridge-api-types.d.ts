@@ -1657,22 +1657,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/boards/agent/alert": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["BoardsAgentController_alert"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/boards/agent/metrics": {
         parameters: {
             query?: never;
@@ -3267,6 +3251,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["LabDigestController_send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/boards/agent/alert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AlertRelayController_alert"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4999,11 +4999,6 @@ export interface components {
         UpdateVpnProfileDto: {
             label: string;
         };
-        BoardAlertDto: {
-            host: string;
-            text: string;
-            urgent?: boolean;
-        };
         BoardMetricsDto: {
             host: string;
             socTempC?: number;
@@ -5810,6 +5805,11 @@ export interface components {
             preview?: string;
             content?: string;
             tags?: string[];
+        };
+        BoardAlertDto: {
+            host: string;
+            text: string;
+            urgent?: boolean;
         };
         MarkRotatedDto: {
             at?: string;
@@ -8740,27 +8740,6 @@ export interface operations {
             };
         };
     };
-    BoardsAgentController_alert: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BoardAlertDto"];
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     BoardsAgentController_boardMetrics: {
         parameters: {
             query?: never;
@@ -11312,6 +11291,27 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["LabDigest"];
                 };
+            };
+        };
+    };
+    AlertRelayController_alert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardAlertDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

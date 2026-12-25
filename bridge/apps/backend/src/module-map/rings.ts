@@ -18,6 +18,7 @@ export const RING_ORDER: Record<Ring, number> = {
 // Every directory of src/ that holds a feature module. A new module without a line here fails the test: choosing its ring is part of adding it.
 export const MODULE_RINGS: Record<string, Ring> = {
   // core
+  'alert-relay': 'core', // the relay of infrastructure alerts (notify-telegram) — decision D4: alarms must not depend on the satellites
   auth: 'core',
   leader: 'core',
   logs: 'core',
