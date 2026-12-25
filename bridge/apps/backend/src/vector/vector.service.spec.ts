@@ -57,7 +57,7 @@ describe('VectorService', () => {
     const first = await service.settings();
     const second = await service.settings();
 
-    expect(first.models).toEqual(['haiku', 'deepseek', 'qwen', 'gpt']);
+    expect(first.models).toEqual(['haiku', 'deepseek', 'qwen']);
     expect(first.githubLogins).toEqual(['ntlstl']);
     expect(first.newReposPrivate).toBe(true);
     expect(first).toMatchObject({
@@ -77,7 +77,7 @@ describe('VectorService', () => {
 
     expect(text).toContain('включён');
     expect(text).toContain('Техническая компетенция');
-    expect(text).toContain('haiku → deepseek → qwen → gpt');
+    expect(text).toContain('haiku → deepseek → qwen');
     expect(text).toContain('/vector_directions');
   });
 
@@ -95,7 +95,7 @@ describe('VectorService', () => {
     const { commands, service } = build();
 
     expect(await commands.dispatch('/vector_models', '')).toContain(
-      'haiku → deepseek → qwen → gpt',
+      'haiku → deepseek → qwen',
     );
     expect(
       await commands.dispatch('/vector_models', 'gpt, haiku haiku'),

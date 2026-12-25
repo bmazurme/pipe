@@ -1,6 +1,8 @@
-// Defaults of the Vector module's settings. The models are the pool of the Habr digest's rating: the same workers, in the same order.
+// Defaults of the Vector module's settings. The models are a pool tried in order: the next one when one does not answer.
+// No `gpt` (2026-12-25): it runs on Codex — the owner's ChatGPT plan, one leased sign-in per run — so Vector's background calls would spend the plan's
+// limits and hold the sign-in a chat or a job is waiting for. The owner can still pick it on the Vector page.
 export const VECTOR_SETTINGS_ID = 1;
-export const DEFAULT_MODELS = ['haiku', 'deepseek', 'qwen', 'gpt'];
+export const DEFAULT_MODELS = ['haiku', 'deepseek', 'qwen'];
 export const MODEL_CHOICES = [
   'haiku',
   'sonnet',
