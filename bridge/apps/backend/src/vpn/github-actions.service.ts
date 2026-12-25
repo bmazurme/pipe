@@ -1,4 +1,4 @@
-import { githubDispatcher } from '../common/github-dispatcher';
+import { fetchGithub } from '../common/github-dispatcher';
 import {
   BadGatewayException,
   Injectable,
@@ -33,12 +33,11 @@ export class GithubActionsService {
     };
 
     try {
-      const response = await fetch(url, {
+      const response = await fetchGithub(url, {
         ...init,
         headers,
         signal: AbortSignal.timeout(OUTBOUND_FETCH_TIMEOUT_MS),
-        dispatcher: githubDispatcher(),
-      } as RequestInit);
+      });
 
       if (!response.ok) {
         throw new BadGatewayException(

@@ -1,4 +1,4 @@
-import { githubDispatcher } from '../common/github-dispatcher';
+import { fetchGithub } from '../common/github-dispatcher';
 
 // Creates a repository for the owner with their own GitHub token (VECTOR-PLAN.md, 7.2). One call, no retries inside: the pool of tokens and the manual way
 // are the caller's. The token is only ever put in the Authorization header — never in a message, a log line or an error.
@@ -27,8 +27,7 @@ export interface RepoInfo {
   createdAt: Date | null;
 }
 
-const realFetch: RepoFetcher = (url, init) =>
-  fetch(url, { ...init, dispatcher: githubDispatcher() } as RequestInit);
+const realFetch: RepoFetcher = (url, init) => fetchGithub(url, init);
 
 function headers(token: string, json: boolean): Record<string, string> {
   return {

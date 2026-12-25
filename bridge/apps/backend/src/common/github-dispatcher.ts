@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { ProxyAgent, type Dispatcher } from 'undici';
 
 import { preferTunnel } from './tunnel-proxy';
@@ -35,4 +36,52 @@ export function githubDispatcher(): Dispatcher | undefined {
   if (cached?.url !== url) cached = { url, agent: new ProxyAgent(url) };
 
   return cached.agent;
+}
+
+// A proxy that cannot even be reached — its name does not resolve (the stack's `vpn-client` does not exist on the cloud VM; the bridge's own tunnel
+// is adopted only about a minute after a start), it refuses the connection, the network is unreachable. These errors happen BEFORE a byte of the
+// request was sent, so trying again by another way is safe even for a POST. A timeout or a reset is not in the list: the request may have gone out.
+const PROXY_UNREACHABLE = new Set([
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+]);
+
+export function isProxyUnreachable(error: unknown): boolean {
+  const code = (error as { cause?: { code?: unknown } } | null)?.cause?.code;
+
+  return typeof code === 'string' && PROXY_UNREACHABLE.has(code);
+}
+
+const logger = new Logger('GithubFetch');
+let lastWarnAt = 0;
+
+/**
+ * fetch for api.github.com: through the configured proxy / the bridge's tunnel, and — the pool, not a single way — DIRECT when that proxy cannot be
+ * reached at all. Without it, a backend that has just started (the tunnel is adopted a minute later) or a host with no `vpn-client` answered every
+ * Improve page load with a 500 although GitHub itself was fine (2026-12-25). Said in the log at most once a minute.
+ */
+export async function fetchGithub(
+  url: string,
+  init: RequestInit = {},
+  fetchImpl: typeof fetch = fetch,
+): Promise<Response> {
+  const dispatcher = githubDispatcher();
+
+  try {
+    return await fetchImpl(url, { ...init, dispatcher } as RequestInit);
+  } catch (error) {
+    if (!dispatcher || !isProxyUnreachable(error)) throw error;
+
+    if (Date.now() - lastWarnAt > 60_000) {
+      lastWarnAt = Date.now();
+      logger.warn(
+        `The GitHub proxy cannot be reached (${(error as { cause?: { code?: string } }).cause?.code}) — going direct`,
+      );
+    }
+
+    return fetchImpl(url, { ...init, dispatcher: undefined } as RequestInit);
+  }
 }

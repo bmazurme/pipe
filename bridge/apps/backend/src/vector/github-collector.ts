@@ -1,4 +1,4 @@
-import { githubDispatcher } from '../common/github-dispatcher';
+import { fetchGithub } from '../common/github-dispatcher';
 import type { RepoFact } from './evidence-rules';
 
 const API = 'https://api.github.com';
@@ -25,7 +25,7 @@ export type Fetcher = (
 // Pool: the tokens in order (a higher rate limit, and the account's own private repositories), then the same request without any when GitHub refuses them
 // (a fine-grained token of another account is refused on foreign repositories) — public data needs none. A rate limit is an error, said as such.
 export const githubFetch: Fetcher = (url, token) =>
-  fetch(url, {
+  fetchGithub(url, {
     headers: {
       Accept: 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
@@ -33,8 +33,7 @@ export const githubFetch: Fetcher = (url, token) =>
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     signal: AbortSignal.timeout(TIMEOUT_MS),
-    dispatcher: githubDispatcher(),
-  } as RequestInit);
+  });
 
 async function getJson<T>(
   url: string,
