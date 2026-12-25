@@ -51,4 +51,14 @@ export class VpnConnection extends BaseEntity {
   // than staying silent forever.
   @Column({ type: 'timestamp', nullable: true })
   failureAlertedAt: Date | null;
+
+  // Since when the links of this connection could not be read (its subscription or panel does not answer) with no success in between;
+  // cleared by the first read that works. Only read in the background — see StandbyUnreadableAlertsService, which pages the owner once
+  // the silence has lasted an hour. Kept in the database so a restart (every release) does not reset the hour.
+  @Column({ type: 'timestamp', nullable: true })
+  unreadableSince: Date | null;
+
+  // Set when the owner was told it stays unreadable, cleared with unreadableSince — one message per outage, not one per restart.
+  @Column({ type: 'timestamp', nullable: true })
+  unreadableAlertedAt: Date | null;
 }

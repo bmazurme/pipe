@@ -182,4 +182,52 @@ export class VpnConnectionsService {
       .execute();
     return result.affected === 1;
   }
+
+  // The links of this connection could not be read: remembered from the first failure on (a later one does not move it).
+  async markUnreadable(id: number): Promise<void> {
+    await this.repository
+      .createQueryBuilder()
+      .update(VpnConnection)
+      .set({ unreadableSince: () => 'now()' })
+      .where('id = :id AND "unreadableSince" IS NULL', { id })
+      .execute();
+  }
+
+  // Conditional claim, like claimFailureAlert: true only for the call that flips the column, and only once the silence is older than
+  // `afterMs` — two processes (a restart's old and new container) cannot both send the message.
+  async claimUnreadableAlert(id: number, afterMs: number): Promise<boolean> {
+    const result = await this.repository
+      .createQueryBuilder()
+      .update(VpnConnection)
+      .set({ unreadableAlertedAt: () => 'now()' })
+      .where(
+        `id = :id AND "unreadableSince" IS NOT NULL AND "unreadableAlertedAt" IS NULL
+          AND "unreadableSince" <= now() - (:afterMs * interval '1 millisecond')`,
+        { id, afterMs },
+      )
+      .execute();
+
+    return result.affected === 1;
+  }
+
+  // The links were read again. `wasAlerted` says whether the owner was told it was unreadable, so the matching «readable again» goes out;
+  // null when nothing was marked (the usual case — nothing to write).
+  async clearUnreadable(
+    id: number,
+  ): Promise<{ name: string; wasAlerted: boolean } | null> {
+    const row = await this.repository.findOneBy({ id });
+
+    if (!row || (!row.unreadableSince && !row.unreadableAlertedAt)) return null;
+
+    const result = await this.repository
+      .createQueryBuilder()
+      .update(VpnConnection)
+      .set({ unreadableSince: null, unreadableAlertedAt: null })
+      .where('id = :id', { id })
+      .execute();
+
+    return result.affected === 1
+      ? { name: row.name, wasAlerted: !!row.unreadableAlertedAt }
+      : null;
+  }
 }
