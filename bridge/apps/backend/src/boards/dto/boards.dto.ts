@@ -14,7 +14,10 @@ import {
   ValidateNested,
 } from 'class-validator';
 
-export const HOST_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,98}$/;
+import { HOST_PATTERN } from '../../common/host-pattern';
+
+// Kept exported from here: the other board DTOs (and links) import it from this file.
+export { HOST_PATTERN };
 export const SHA_PATTERN = /^[0-9a-f]{40}$/;
 // Paths that may appear in a report: a file in the repository's infra/, and where it is installed on the board.
 export const REPO_PATH_PATTERN = /^infra\/[A-Za-z0-9_./-]+$/;
@@ -139,22 +142,6 @@ export class BoardHealthDto {
 }
 
 // What a board's agent posts about itself.
-// A board's own alert, relayed by bridge (infra/notify's notify-telegram, when its direct way to Telegram does not answer).
-export class BoardAlertDto {
-  @IsString()
-  @Matches(HOST_PATTERN)
-  host: string;
-
-  @IsString()
-  @Matches(/\S/)
-  @MaxLength(4000)
-  text: string;
-
-  @IsOptional()
-  @IsBoolean()
-  urgent?: boolean;
-}
-
 export class BoardReportDto {
   @IsString()
   @Matches(HOST_PATTERN)
