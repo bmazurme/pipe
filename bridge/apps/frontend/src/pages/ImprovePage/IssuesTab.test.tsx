@@ -193,3 +193,32 @@ describe('IssuesTab hand-off from the Tasks board', () => {
     expect(await screen.findByLabelText('Заголовок')).toHaveValue('');
   });
 });
+
+describe('IssuesTab when the first answers fail (bridge has just restarted)', () => {
+  it('says it is trying again, then shows the list by itself — nothing to reload', async () => {
+    let calls = 0;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (request: Request) => {
+        const path = new URL(request.url).pathname.replace('/api/v1/', '');
+
+        if (path === 'improve/issues') {
+          calls += 1;
+
+          return calls <= 1 ? json({ message: 'Internal server error' }, 500) : json([makeIssue(7)]);
+        }
+
+        return json({});
+      }),
+    );
+    renderTab();
+
+    expect(await screen.findByText(/пробую ещё раз/)).toBeTruthy();
+    expect(screen.queryByText('Не удалось загрузить задачи')).toBeNull();
+
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Выбрать #7' })).toBeTruthy(), { timeout: 8000 });
+    expect(screen.queryByText(/пробую ещё раз/)).toBeNull();
+    expect(calls).toBe(2);
+  }, 15000);
+});

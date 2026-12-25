@@ -4,6 +4,7 @@ import { ArrowUpRightFromSquare, Rocket } from '@gravity-ui/icons';
 import { Alert, Button, Checkbox, Icon, Label, Select, Skeleton, Switch, Text } from '@gravity-ui/uikit';
 
 import { formatRelativeTime } from '../../shared/lib/formatRelativeTime';
+import { useAutoRetry } from '../../shared/lib/useAutoRetry';
 import { getErrorMessage, ImproveIssue, useLazyListImproveIssuesQuery, useListImproveIssuesQuery, useStartImproveManyMutation, useStartImproveRunMutation } from '../../store/api';
 import { EmptyState } from '../../widgets/EmptyState';
 import { ContextSelect } from './ContextSelect';
@@ -15,7 +16,9 @@ import { blocksNewRun, readStoredModel, storeModel, RUN_STATUS_LABEL, RUN_STATUS
 export function IssuesTab({ configured }: { configured: boolean }) {
   const { options: modelOptions } = useModelOptions(true);
   const [showAll, setShowAll] = useState(false);
-  const { data, isLoading, isError, error, isFetching } = useListImproveIssuesQuery({ all: showAll }, { skip: !configured });
+  const { data, isLoading, isError, isSuccess, error, isFetching, refetch } = useListImproveIssuesQuery({ all: showAll }, { skip: !configured });
+  // Right after bridge restarts its first answers can fail; a few quiet retries instead of a red plaque the person has to reload away.
+  const { retrying } = useAutoRetry({ isError, isFetching, isSuccess }, refetch);
   const issues = data?.issues;
   const staleSince = data?.staleSince ? new Date(data.staleSince) : null;
   const [loadFresh] = useLazyListImproveIssuesQuery();
@@ -142,7 +145,8 @@ export function IssuesTab({ configured }: { configured: boolean }) {
       <NewIssueDialog open={newIssueOpen} initialTitle={draft?.title} initialBody={draft?.body} onClose={() => setNewIssueOpen(false)} model={model} onModelChange={handleModel} contextId={contextId} onContextChange={setContextId} />
 
       {startError && <Alert theme="danger" view="filled" message={startError} />}
-      {isError && <Alert theme="danger" view="filled" message={getErrorMessage(error, 'Не удалось загрузить задачи')} />}
+      {isError && retrying && <Alert theme="warning" view="filled" message="Не удалось загрузить задачи — пробую ещё раз…" />}
+      {isError && !retrying && <Alert theme="danger" view="filled" message={getErrorMessage(error, 'Не удалось загрузить задачи')} />}
 
       {staleSince && !Number.isNaN(staleSince.getTime()) && (
         <Alert
