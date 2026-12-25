@@ -51,6 +51,16 @@ function withinMs<T>(work: Promise<T>, ms: number): Promise<T> {
   ]).finally(() => clearTimeout(timer));
 }
 
+// Postgres 23505: a unique index refused the row (TypeORM wraps the driver's error as `driverError`).
+function isUniqueViolation(error: unknown): boolean {
+  const e = error as {
+    code?: unknown;
+    driverError?: { code?: unknown };
+  } | null;
+
+  return e?.code === '23505' || e?.driverError?.code === '23505';
+}
+
 @Injectable()
 export class LoopDeployService {
   private readonly logger = new Logger(LoopDeployService.name);
@@ -80,16 +90,33 @@ export class LoopDeployService {
 
     const prNumbers = await this.pullRequestsIn(report);
 
-    await this.records.save(
-      this.records.create({
-        sha: report.sha,
-        previousSha: report.previousSha ?? null,
-        result: report.result,
-        site,
-        detail: report.detail?.slice(0, 500) ?? null,
-        prNumbers,
-      }),
-    );
+    try {
+      await this.records.save(
+        this.records.create({
+          sha: report.sha,
+          previousSha: report.previousSha ?? null,
+          result: report.result,
+          site,
+          detail: report.detail?.slice(0, 500) ?? null,
+          prNumbers,
+        }),
+      );
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+
+      // The same report came twice at once: the board's agent gives up on a slow answer after 10 s and sends it again, while the first request is still
+      // asking GitHub which pull requests were in the release — both found no record, one saved it. The second is a retry like any other (a duplicate,
+      // answered 200), not a 500 that makes the board keep the report and try again (2026-12-25).
+      const stored = await this.records.findOne({
+        where: { sha: report.sha, result: report.result, site },
+      });
+
+      return {
+        prNumbers: stored?.prNumbers ?? prNumbers,
+        paused: false,
+        duplicate: true,
+      };
+    }
 
     if (report.result === 'deployed') {
       await this.resumeAfterRecovery(report, site);

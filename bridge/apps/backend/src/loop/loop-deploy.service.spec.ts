@@ -152,6 +152,43 @@ describe('LoopDeployService.record', () => {
     expect(notifier.send).not.toHaveBeenCalled();
   });
 
+  it('two copies of one report at once (a retry that overtook the first request): the second is a duplicate, not a 500', async () => {
+    const { service, control, notifier, records } = setup();
+
+    records.findOne
+      .mockResolvedValueOnce(null) // the check before the slow GitHub question: nothing yet
+      .mockResolvedValueOnce({ prNumbers: [41, 42] }); // after the other request stored it
+    records.save.mockRejectedValueOnce(
+      Object.assign(new Error('duplicate key value'), {
+        driverError: { code: '23505' },
+      }),
+    );
+
+    const outcome = await service.record({ result: 'deployed', sha: SHA });
+
+    expect(outcome).toEqual({
+      prNumbers: [41, 42],
+      paused: false,
+      duplicate: true,
+    });
+    expect(control.pause).not.toHaveBeenCalled();
+    expect(notifier.send).not.toHaveBeenCalled();
+  });
+
+  it('any other failure to store the report is still an error', async () => {
+    const { service, records } = setup();
+
+    records.save.mockRejectedValueOnce(
+      Object.assign(new Error('connection lost'), {
+        driverError: { code: '08006' },
+      }),
+    );
+
+    await expect(
+      service.record({ result: 'deployed', sha: SHA }),
+    ).rejects.toThrow('connection lost');
+  });
+
   it('still pauses and reports when GitHub cannot say which PRs were in the release', async () => {
     const { service, control, notifier } = setup({ githubFails: true });
 
