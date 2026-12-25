@@ -9,7 +9,9 @@
 #
 # What a pass does, and what it deliberately does not:
 #   - a RELEASE is what publish-images.yml marked `stable` after publishing all three images of a commit. When its id differs from the deployed one, the VM's `bridge_backend` and
-#     `bridge_frontend` are updated IN PLACE to the new digests (`docker service update --image …@sha256:…`, start-first, Swarm's own rollback on a failing health check). The stack file is NOT reapplied: the
+#     `bridge_frontend` are updated IN PLACE to the new digests (`docker service update --image …@sha256:…`, start-first, Swarm's own rollback on a failing health check). The release counts as deployed only when
+#     Swarm reports OUR update `completed` for both services (not when the old task still answers: wait_converged); if Swarm rolled it back, that is a failure (alert, failed.txt, report), and a record that says «deployed» while
+#     other images run is corrected on the next pass. The stack file is NOT reapplied: the
 #     fence (SITE_ID, LEADER_ENFORCE, the Telegram switch) lives there and changes only through cloud-stack.sh;
 #   - the soak (S3) is the same as white's: a release carrying a risky change made by the bot waits SOAK_MINUTES after its merge, so the two layers stay in step;
 #   - the SAFETY check no other deploy has: while this database's own term is epoch 0 (this site is not the leader), the new backend must still report `leader:false` on /health/leader. A release that
@@ -143,14 +145,46 @@ healthy() {
   [ -z "$bad" ] || return 1
   curl -fsS --max-time 10 "$HEALTH_URL" | grep -q '"database":true' && curl -fsS --max-time 10 -o /dev/null "$FRONT_URL"
 }
-wait_healthy() {
-  local waited=0
+# What Swarm itself says about an in-place update of one service: UpdateStatus.State is `updating` while it replaces the tasks, `completed` when the new ones took over and held, and `rollback_started` /
+# `rollback_completed` / `paused` when it gave up (a failing health check, `failure_action: rollback` in the stack). UpdateStatus.StartedAt tells OUR update from the one before it.
+# Why this is asked at all (2026-12-25): with start-first the OLD task keeps the replica count at 1/1 and the health URL answering for as long as the new one is starting — for up to ~3.5 minutes with this backend's
+# health check — and the service's SPEC already names the new image, so «replicas are 1/1, health answers, the spec is the new digest» was true while the release was on its way to being rolled back.
+# The pass recorded «deployed (healthy)», and Swarm rolled the backend back two and a half minutes later: the VM ran the old version while its state said the new one.
+update_state() { docker service inspect "$1" --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' 2>/dev/null || true; }
+update_started() { docker service inspect "$1" --format '{{if .UpdateStatus}}{{.UpdateStatus.StartedAt}}{{end}}' 2>/dev/null || true; }
+settled() { # service  StartedAt-before-our-update  1 when our update changed this service's image, else 0   →  ready | pending | failed
+  local st
+  [ "$3" = 1 ] || { echo ready; return 0; }                 # same digest as before: `service update` changed nothing, there is no update of ours to wait for
+  [ "$(update_started "$1")" != "$2" ] || { echo pending; return 0; }   # Swarm has not started our update yet: the state still belongs to the previous one
+  st="$(update_state "$1")"
+  case "$st" in
+    completed) echo ready;;
+    rollback_started|rollback_completed|rollback_paused|paused) echo failed;;
+    *) echo pending;;
+  esac
+}
+# 0 = both services were replaced and the release answers, 1 = out of time (the update is still going or the release does not answer), 2 = Swarm rolled one of them back by itself
+wait_converged() { # backend-StartedAt-before frontend-StartedAt-before backend-changed frontend-changed
+  local waited=0 b f
   while [ "$waited" -lt "$MAX_WAIT_SECONDS" ]; do
-    if healthy; then sleep "$SETTLE_SECONDS"; healthy && return 0; fi
+    b="$(settled bridge_backend "$1" "$3")"; f="$(settled bridge_frontend "$2" "$4")"
+    if [ "$b" = failed ] || [ "$f" = failed ]; then return 2; fi
+    if [ "$b" = ready ] && [ "$f" = ready ] && healthy; then
+      sleep "$SETTLE_SECONDS"      # the old tasks are still counted for a moment after an update starts: ask twice, this far apart
+      b="$(settled bridge_backend "$1" "$3")"; f="$(settled bridge_frontend "$2" "$4")"
+      if [ "$b" = failed ] || [ "$f" = failed ]; then return 2; fi
+      if [ "$b" = ready ] && [ "$f" = ready ] && healthy; then return 0; fi
+    fi
     sleep "$POLL_SECONDS"; waited=$((waited + POLL_SECONDS))
   done
   return 1
 }
+# Go back to the previous image — unless Swarm already did: a second `docker service rollback` swaps the previous and the current spec again, i.e. it would put the FAILED release back.
+undo() { # service
+  case "$(update_state "$1")" in rollback_*) log "$1 was already rolled back by Swarm"; return 0;; esac
+  docker service rollback "$1" >/dev/null 2>&1 || log "could not roll back $1"
+}
+swarm_says() { echo "bridge_backend: $(update_state bridge_backend || true), bridge_frontend: $(update_state bridge_frontend || true)"; }
 running_matches_release() { # backend digest, frontend digest
   local spec
   for pair in "bridge_backend $1" "bridge_frontend $2"; do
@@ -223,6 +257,7 @@ if [ "${1:-}" = status ]; then
   echo "published: $(release_sha 2>/dev/null || echo '<unreachable>')"
   if [ -f "$STATE_DIR/last-current" ]; then echo "up to date as of: $(( ($(date +%s) - $(date -r "$STATE_DIR/last-current" +%s)) / 60 )) min ago"; else echo "up to date as of: never recorded"; fi
   [ -s "$STATE_DIR/alerts.log" ] && { echo "last alerts:"; tail -3 "$STATE_DIR/alerts.log" | sed 's/^/  /'; }
+  echo "swarm update state: $(swarm_says)   (rollback_completed = Swarm took the last release back; the services run the previous one)"
   docker service ls --format '  {{.Name}} {{.Replicas}} {{.Image}}' | sed -E 's/@sha256:[a-f0-9]+//' | grep -E '  bridge_' | sort || true
   exit 0
 fi
@@ -252,7 +287,15 @@ release_id="$(printf '%s %s' "$sha" "$digests" | sha256sum | cut -c1-16)"
 # shellcheck disable=SC2086
 set -- $digests; backend_d="$1"; frontend_d="$2"
 
-if [ "$release_id" = "$(cut -d' ' -f1 "$STATE_DIR/deployed.txt" 2>/dev/null || true)" ]; then current; signing_check; exit 0; fi
+if [ "$release_id" = "$(cut -d' ' -f1 "$STATE_DIR/deployed.txt" 2>/dev/null || true)" ]; then
+  if running_matches_release "$backend_d" "$frontend_d" 2>/dev/null; then current; signing_check; exit 0; fi
+  # The record says this release is deployed, but the services run other images: an earlier pass wrote «deployed» and Swarm rolled the release back afterwards (or someone rolled it back by hand).
+  # Left alone, the VM would say «up to date» for ever on the old version. The release is marked failed (it is not retried until a newer one is published), the false version is dropped and the owner is told.
+  echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/failed.txt"; rm -f "$STATE_DIR/deployed.txt" "$STATE_DIR/version"
+  report_deploy rolled_back "$sha" 'recorded as deployed, but the services run other images (Swarm rolled it back, or it was rolled back by hand)'
+  alert "VM: release ${sha:0:8} was recorded as deployed, but the services run other images ($(swarm_says)) — it did not hold; the VM is on the previous version" "ничего срочного — VM работает, этот релиз не повторяется до выхода нового. 1) что откатил Swarm и почему: sudo docker service ps bridge_backend --no-trunc | head -6 (колонка ERROR); 2) лог упавшей задачи: sudo docker logs <имя задачи со статусом Failed> 2>&1 | tail -40; 3) вставьте это сообщение и вывод в сессию Claude — релиз чинится новым PR. Если вы откатили сами — ничего."
+  exit 1
+fi
 # what runs is already this release (deployed by hand, or by cloud-stack.sh from white's digests): record it, no change
 if running_matches_release "$backend_d" "$frontend_d" 2>/dev/null; then
   echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/deployed.txt"; write_version "${sha:0:8}" "$release_id"; current
@@ -287,10 +330,16 @@ old_backend="$(docker service inspect bridge_backend --format '{{.Spec.TaskTempl
 old_frontend="$(docker service inspect bridge_frontend --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}')"
 b_ref="ghcr.io/$OWNER/pipe-bridge-backend:stable@$backend_d"; f_ref="ghcr.io/$OWNER/pipe-bridge-frontend:stable@$frontend_d"
 deploy_failed=0
+b_before="$(update_started bridge_backend)"; f_before="$(update_started bridge_frontend)"
+b_changed=1; case "$old_backend" in *"@$backend_d"*) b_changed=0;; esac
+f_changed=1; case "$old_frontend" in *"@$frontend_d"*) f_changed=0;; esac
 docker service update --with-registry-auth --image "$b_ref" --detach=true bridge_backend >/dev/null || deploy_failed=1
 [ "$deploy_failed" = 1 ] || docker service update --with-registry-auth --image "$f_ref" --detach=true bridge_frontend >/dev/null || deploy_failed=1
 
-if [ "$deploy_failed" = 0 ] && wait_healthy; then
+wait_rc=1
+if [ "$deploy_failed" = 0 ]; then wait_converged "$b_before" "$f_before" "$b_changed" "$f_changed" && wait_rc=0 || wait_rc=$?; fi
+
+if [ "$wait_rc" = 0 ]; then
   if ! running_matches_release "$backend_d" "$frontend_d"; then
     echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/failed.txt"
     report_deploy rolled_back "$sha" 'Swarm rolled the services back to the previous images'
@@ -298,7 +347,7 @@ if [ "$deploy_failed" = 0 ] && wait_healthy; then
   fi
   if ! fence_holds; then
     log "the new backend reports leader:true while this database's term is epoch 0 — the fence is broken"
-    docker service rollback bridge_backend >/dev/null 2>&1 || true; docker service rollback bridge_frontend >/dev/null 2>&1 || true
+    undo bridge_backend; undo bridge_frontend
     echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/failed.txt"
     report_deploy rolled_back "$sha" 'the new backend made the standby VM claim leadership (the fence broke)'
     alert "VM: release ${sha:0:8} ROLLED BACK — it made the standby VM claim leadership (the fence broke). Do not retry until it is fixed." "1) проверьте, что лидер один: curl -s https://api.bridge.ntlstl.dev/api/v1/health/leader и на VM docker service ls; 2) вручную ничего не запускайте; 3) вставьте это сообщение в сессию Claude — это ошибка релиза, чинится новым PR."; exit 1
@@ -311,9 +360,20 @@ if [ "$deploy_failed" = 0 ] && wait_healthy; then
   exit 0
 fi
 
+if [ "$wait_rc" = 2 ]; then
+  # Swarm gave up on its own and went back (a service that was rolled back is NOT rolled back again): this is the case a «healthy» answer from the old task used to hide
+  said="$(swarm_says)"
+  log "release $release_id: Swarm rolled the update back by itself ($said)"
+  undo bridge_backend; undo bridge_frontend
+  echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/failed.txt"
+  report_deploy rolled_back "$sha" "Swarm rolled the update back by itself ($said)"
+  alert "VM: release ${sha:0:8} did not hold — Swarm rolled the update back to the previous images ($said)" "ничего срочного — VM работает на прежней версии, этот релиз не повторяется. 1) причина: sudo docker service ps bridge_backend --no-trunc | head -6 (колонка ERROR); 2) лог упавшей задачи: sudo docker logs <имя задачи со статусом Failed> 2>&1 | tail -40; 3) вставьте это сообщение и вывод в сессию Claude — релиз чинится новым PR."
+  exit 1
+fi
+
 log "release $release_id did not come up healthy — rolling back"
-docker service rollback bridge_backend >/dev/null 2>&1 || log "could not roll back bridge_backend (back to $old_backend)"
-docker service rollback bridge_frontend >/dev/null 2>&1 || log "could not roll back bridge_frontend (back to $old_frontend)"
+undo bridge_backend || log "could not roll back bridge_backend (back to $old_backend)"
+undo bridge_frontend || log "could not roll back bridge_frontend (back to $old_frontend)"
 echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/failed.txt"
 if [ "$deploy_failed" = 1 ]; then report_deploy failed "$sha" 'docker service update failed'; else report_deploy rolled_back "$sha" 'the services did not become healthy in time'; fi
 alert "VM: release ${sha:0:8} did not come up healthy — rolled back to the previous one; the next release will be tried" "ничего срочного — VM работает на прежней версии. Причина: sudo journalctl -u pipe-vm-autodeploy -n 60 на VM; вставьте это сообщение в сессию Claude."

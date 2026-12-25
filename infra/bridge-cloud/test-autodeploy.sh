@@ -21,11 +21,31 @@ case "\$1 \$2" in
   "service ls") [ -f "\$S/none" ] && exit 0
      echo "bridge_backend \$(cat \$S/running_b 2>/dev/null || echo 1)/\$(cat \$S/wanted_b 2>/dev/null || echo 1)"
      echo "bridge_frontend 1/1"; echo "other_service 1/1" ;;
-  "service inspect") n="\$3"; case "\$n" in bridge_backend) cat "\$S/img_b";; bridge_frontend) cat "\$S/img_f";; esac ;;
+  "service inspect") n="\$3"; k=f; [ "\$n" = bridge_backend ] && k=b
+     case "\$*" in
+       *UpdateStatus.StartedAt*) cat "\$S/started_\$k" 2>/dev/null ;;
+       # Swarm's own view of the update: the state is "updating" at first; with FAKE_SWARM_ROLLBACK it then gives up, goes back to the previous image by itself and says rollback_completed
+       *UpdateStatus.State*)
+          if [ -n "\${FAKE_SWARM_ROLLBACK:-}" ] && [ "\$(cat "\$S/state_\$k" 2>/dev/null)" = updating ]; then
+            c=\$(cat "\$S/polls_\$k" 2>/dev/null || echo 0); echo \$((c + 1)) > "\$S/polls_\$k"
+            if [ "\$c" -ge 1 ]; then cp "\$S/prev_\$k" "\$S/img_\$k"; echo rollback_completed > "\$S/state_\$k"; fi
+          fi
+          cat "\$S/state_\$k" 2>/dev/null ;;
+       *) case "\$n" in bridge_backend) cat "\$S/img_b";; bridge_frontend) cat "\$S/img_f";; esac ;;
+     esac ;;
   "service update") img=""; name=""; while [ \$# -gt 0 ]; do case "\$1" in --image) img="\$2"; shift 2;; bridge_*) name="\$1"; shift;; *) shift;; esac; done
      [ -z "\${FAKE_UPDATE_FAIL:-}" ] || exit 1
-     case "\$name" in bridge_backend) cp "\$S/img_b" "\$S/prev_b"; printf '%s' "\$img" > "\$S/img_b";; bridge_frontend) cp "\$S/img_f" "\$S/prev_f"; printf '%s' "\$img" > "\$S/img_f";; esac ;;
-  "service rollback") case "\$3" in bridge_backend) cp "\$S/prev_b" "\$S/img_b" 2>/dev/null;; bridge_frontend) cp "\$S/prev_f" "\$S/img_f" 2>/dev/null;; esac ;;
+     k=f; [ "\$name" = bridge_backend ] && k=b
+     # an update to the image the service already has changes nothing (no new UpdateStatus), like the real one
+     if [ "\$(cat "\$S/img_\$k")" != "\$img" ]; then
+       cp "\$S/img_\$k" "\$S/prev_\$k"; printf '%s' "\$img" > "\$S/img_\$k"
+       echo \$(( \$(cat "\$S/started_\$k" 2>/dev/null || echo 0) + 1 )) > "\$S/started_\$k"
+       if [ -n "\${FAKE_UPDATE_STUCK:-}\${FAKE_SWARM_ROLLBACK:-}" ]; then echo updating > "\$S/state_\$k"; else echo completed > "\$S/state_\$k"; fi
+     fi ;;
+  # a manual rollback swaps the current and the previous spec, like the real one (so a second one would put the failed release BACK)
+  "service rollback") k=f; [ "\$3" = bridge_backend ] && k=b
+     if [ -f "\$S/prev_\$k" ]; then cur="\$(cat "\$S/img_\$k")"; cp "\$S/prev_\$k" "\$S/img_\$k"; printf '%s' "\$cur" > "\$S/prev_\$k"; fi
+     echo rollback_completed > "\$S/state_\$k" ;;
 esac
 exit 0
 SH
@@ -57,7 +77,7 @@ chmod +x "$BIN/flock" "$BIN/docker" "$BIN/curl"
 mkdir -p "$T/lib" "$T/svc" "$T/state"; printf '#!/usr/bin/env bash\ncat "%s/term"\n' "$T" > "$T/lib/bridge-pg.sh"; chmod +x "$T/lib/bridge-pg.sh"; echo "0|vm" > "$T/term"
 SHA8=abcdef01
 digests() { echo "sha256:pipe-bridge-backend-$(cat "$T/ver")" "sha256:pipe-bridge-frontend-$(cat "$T/ver")"; }
-reset() { rm -rf "$T/state"; rm -f "$T/signing" "$T/posts" "$T/reports" "$T/last_stdin"; mkdir -p "$T/state"; rm -f "$T/svc/none" "$T/commits.json"; echo "0|vm" > "$T/term"; echo v1 > "$T/ver"; printf 'ghcr.io/o/pipe-bridge-backend:stable@sha256:old-b' > "$T/svc/img_b"; printf 'ghcr.io/o/pipe-bridge-frontend:stable@sha256:old-f' > "$T/svc/img_f"; echo 1 > "$T/svc/wanted_b"; echo 1 > "$T/svc/running_b"; : > "$LOG"; }
+reset() { rm -rf "$T/state"; rm -f "$T/signing" "$T/posts" "$T/reports" "$T/last_stdin"; mkdir -p "$T/state"; rm -f "$T/svc/none" "$T/commits.json"; echo "0|vm" > "$T/term"; echo v1 > "$T/ver"; printf 'ghcr.io/o/pipe-bridge-backend:stable@sha256:old-b' > "$T/svc/img_b"; printf 'ghcr.io/o/pipe-bridge-frontend:stable@sha256:old-f' > "$T/svc/img_f"; echo 1 > "$T/svc/wanted_b"; echo 1 > "$T/svc/running_b"; rm -f "$T"/svc/{prev,started,state,polls}_*; : > "$LOG"; }
 AD() { STATE_DIR="$T/state" LIB="$T/lib" MAX_WAIT_SECONDS=2 POLL_SECONDS=1 SETTLE_SECONDS=0 VERIFY_SIGNATURES="${VERIFY_SIGNATURES:-off}" SOAK_MINUTES="${SOAK_MINUTES:-0}" bash "$HERE/vm-autodeploy.sh" "$@" > "$T/out" 2> "$T/err" < /dev/null; }
 updates() { grep -c 'docker service update' "$LOG" | tr -d ' '; }
 
@@ -95,6 +115,32 @@ grep -q 'ghcr.io/o/pipe-bridge-backend:stable@sha256:old-b' "$T/svc/img_b"; chec
 AD; [ "$?" = 0 ] && grep -q 'already failed here' "$T/out" && [ "$(updates)" = 2 ]; check "the same failed release is not tried again on the next pass" $?
 echo v2 > "$T/ver"; AD; [ "$(updates)" -ge 4 ]; check "a NEWER release is tried" $?
 reset; FAKE_UPDATE_FAIL=1 AD; [ "$?" = 1 ] && grep -q 'docker service rollback' "$LOG" && [ -s "$T/state/failed.txt" ]; check "a service update that fails outright: rolled back, remembered" $?
+
+KEY=SECRETKEY-xyz
+rep() { sed -n "$1p" "$T/reports"; }
+# ---- Swarm's own verdict (2026-12-25: the pass said «deployed (healthy)», Swarm rolled the backend back 2.5 minutes later)
+reset; FAKE_SWARM_ROLLBACK=1 AD; code=$?
+[ "$code" = 1 ] && [ -s "$T/state/failed.txt" ] && [ ! -f "$T/state/deployed.txt" ] && [ ! -f "$T/state/last-current" ] && grep -q 'Swarm rolled the update back' "$T/state/alerts.log"; check "Swarm rolls the update back by itself: NOT deployed, failed.txt is written, the owner is told" $?
+! grep -q 'docker service rollback' "$LOG"; check "…and a second «docker service rollback» is NOT issued (it would swap the failed release back in)" $?
+grep -q 'ghcr.io/o/pipe-bridge-backend:stable@sha256:old-b' "$T/svc/img_b" && grep -q 'ghcr.io/o/pipe-bridge-frontend:stable@sha256:old-f' "$T/svc/img_f"; check "…the previous images are what runs" $?
+AD; [ "$?" = 0 ] && grep -q 'already failed here' "$T/out" && [ "$(updates)" = 2 ]; check "…and that release is not retried" $?
+rm -f "$T/sent"; reset; FAKE_SWARM_ROLLBACK=1 NOTIFY_CMD="$T/notify" AD; grep -q 'ЧТО СДЕЛАТЬ' "$T/sent" && grep -q 'docker service ps bridge_backend' "$T/sent" && grep -q 'rollback_completed' "$T/sent"; check "…the Telegram message says what Swarm did and the exact commands to see why" $?
+reset; BRIDGE_API_KEY=$KEY FAKE_SWARM_ROLLBACK=1 AD; rep 1 | grep -q '"result": "rolled_back"' && rep 1 | grep -q 'Swarm rolled the update back'; check "…and it is reported to bridge as rolled_back (not deployed)" $?
+reset; FAKE_UPDATE_STUCK=1 AD; code=$?
+[ "$code" = 1 ] && grep -q 'docker service rollback bridge_backend' "$LOG" && grep -q 'docker service rollback bridge_frontend' "$LOG" && [ -s "$T/state/failed.txt" ] && [ ! -f "$T/state/deployed.txt" ]; check "an update that is still «updating» when the time is out: not deployed, rolled back by hand" $?
+# only the frontend changes: the backend's digest is already running, there is no update of ours to wait for
+reset; set -- $(digests); printf 'ghcr.io/o/pipe-bridge-backend:stable@%s' "$1" > "$T/svc/img_b"; AD; code=$?
+[ "$code" = 0 ] && grep -q "$SHA8" "$T/state/deployed.txt" && ! grep -q 'docker service rollback' "$LOG"; check "a release that changes only the frontend deploys (nothing to wait for on the unchanged backend)" $?
+# the record lies: «deployed» was written, then Swarm took the release back
+reset; AD; code=$?
+[ "$code" = 0 ] && grep -q "$SHA8" "$T/state/deployed.txt"; check "(the release is recorded as deployed first)" $?
+printf 'ghcr.io/o/pipe-bridge-backend:stable@sha256:old-b' > "$T/svc/img_b"; printf 'ghcr.io/o/pipe-bridge-frontend:stable@sha256:old-f' > "$T/svc/img_f"; : > "$LOG"
+BRIDGE_API_KEY=$KEY AD; code=$?
+[ "$code" = 1 ] && [ -s "$T/state/failed.txt" ] && [ ! -f "$T/state/deployed.txt" ] && [ ! -f "$T/state/version" ] && grep -q 'recorded as deployed, but the services run other images' "$T/state/alerts.log"; check "a record that says «deployed» while other images run is corrected on the next pass (failed, version dropped, owner told)" $?
+rep 1 | grep -q '"result": "rolled_back"'; check "…and bridge is told it did not hold" $?
+[ "$(updates)" = 0 ]; check "…without touching the services" $?
+AD; [ "$?" = 0 ] && grep -q 'already failed here' "$T/out" && [ "$(updates)" = 0 ]; check "…and it is not tried again" $?
+AD status; grep -q '^swarm update state: bridge_backend: ' "$T/out"; check "status shows what Swarm says about the last update" $?
 
 # ---- the safety no other deploy has: the fence
 reset; FAKE_LEADER_TRUE=1 AD; code=$?
