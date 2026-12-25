@@ -125,3 +125,69 @@ describe('WORKER_IDLE_TIMEOUT_SEC', () => {
     assert.throws(() => loadConfig({ ...base, WORKER_IDLE_TIMEOUT_SEC: 'abc' }), /WORKER_IDLE_TIMEOUT_SEC/);
   });
 });
+
+describe('WORKER_SHUTDOWN_GRACE_SEC', () => {
+  const base = { BRIDGE_API_URL: 'http://x', BRIDGE_API_KEY: 'k' };
+
+  it('defaults to 0 when unset or blank, and honors a value', () => {
+    assert.equal(loadConfig(base).shutdownGraceSec, 0);
+    assert.equal(loadConfig({ ...base, WORKER_SHUTDOWN_GRACE_SEC: '' }).shutdownGraceSec, 0);
+    assert.equal(loadConfig({ ...base, WORKER_SHUTDOWN_GRACE_SEC: '  ' }).shutdownGraceSec, 0);
+    assert.equal(loadConfig({ ...base, WORKER_SHUTDOWN_GRACE_SEC: '840' }).shutdownGraceSec, 840);
+    assert.equal(loadConfig({ ...base, WORKER_SHUTDOWN_GRACE_SEC: '0' }).shutdownGraceSec, 0);
+  });
+
+  it('rejects a negative or non-numeric value', () => {
+    assert.throws(() => loadConfig({ ...base, WORKER_SHUTDOWN_GRACE_SEC: '-1' }), /WORKER_SHUTDOWN_GRACE_SEC/);
+    assert.throws(() => loadConfig({ ...base, WORKER_SHUTDOWN_GRACE_SEC: 'abc' }), /WORKER_SHUTDOWN_GRACE_SEC/);
+  });
+});
+
+describe('WORKER_VERIFY', () => {
+  const base = { BRIDGE_API_URL: 'http://x', BRIDGE_API_KEY: 'k' };
+
+  it('is on when unset', () => {
+    assert.equal(loadConfig(base).verify, true);
+  });
+
+  for (const off of ['off', '0', 'false', 'no', ' OFF ']) {
+    it(`turns verification off for WORKER_VERIFY=${JSON.stringify(off)}`, () => {
+      assert.equal(loadConfig({ ...base, WORKER_VERIFY: off }).verify, false);
+    });
+  }
+
+  for (const on of ['on', '1']) {
+    it(`keeps verification on for WORKER_VERIFY=${JSON.stringify(on)}`, () => {
+      assert.equal(loadConfig({ ...base, WORKER_VERIFY: on }).verify, true);
+    });
+  }
+});
+
+describe('WORKER_VERIFY_TIMEOUT_SEC', () => {
+  const base = { BRIDGE_API_URL: 'http://x', BRIDGE_API_KEY: 'k' };
+
+  it('defaults to 1500 and honors an override', () => {
+    assert.equal(loadConfig(base).verifyTimeoutSec, 1500);
+    assert.equal(loadConfig({ ...base, WORKER_VERIFY_TIMEOUT_SEC: '60' }).verifyTimeoutSec, 60);
+  });
+
+  for (const bad of ['0', '-5', 'x']) {
+    it(`rejects WORKER_VERIFY_TIMEOUT_SEC=${JSON.stringify(bad)}`, () => {
+      assert.throws(
+        () => loadConfig({ ...base, WORKER_VERIFY_TIMEOUT_SEC: bad }),
+        /WORKER_VERIFY_TIMEOUT_SEC must be a positive/,
+      );
+    });
+  }
+});
+
+describe('WORKER_RUN_AS', () => {
+  const base = { BRIDGE_API_URL: 'http://x', BRIDGE_API_KEY: 'k' };
+
+  it('is undefined when unset or blank, and trimmed otherwise', () => {
+    assert.equal(loadConfig(base).runAs, undefined);
+    assert.equal(loadConfig({ ...base, WORKER_RUN_AS: '' }).runAs, undefined);
+    assert.equal(loadConfig({ ...base, WORKER_RUN_AS: '  ' }).runAs, undefined);
+    assert.equal(loadConfig({ ...base, WORKER_RUN_AS: ' pipe-runner ' }).runAs, 'pipe-runner');
+  });
+});
