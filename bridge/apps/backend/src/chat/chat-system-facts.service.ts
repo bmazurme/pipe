@@ -1,13 +1,8 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, MoreThan, Repository } from 'typeorm';
 
 import { DeploymentAccessService } from '../auth/deployment-access';
-import { DriftService } from '../boards/drift.service';
-import {
-  ImproveRun,
-  ImproveRunStatus,
-} from '../improve/entities/improve-run.entity';
 import { AppLogService } from '../logs/app-log.service';
 import { Job, JobStatus } from '../worker/entities/job.entity';
 import { Worker } from '../worker/entities/worker.entity';
@@ -21,6 +16,7 @@ import {
   type RunDetail,
   type SystemSnapshot,
 } from './system-facts';
+import { SystemFactsSources } from './system-facts-sources';
 
 const DAY_MS = 24 * 60 * 60_000;
 const LOG_TAIL_CHARS = 6_000;
@@ -42,8 +38,6 @@ export class ChatSystemFactsService {
   private readonly logger = new Logger(ChatSystemFactsService.name);
 
   constructor(
-    @InjectRepository(ImproveRun)
-    private readonly runs: Repository<ImproveRun>,
     @InjectRepository(Job)
     private readonly jobs: Repository<Job>,
     @InjectRepository(Worker)
@@ -51,7 +45,8 @@ export class ChatSystemFactsService {
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly appLogs: AppLogService,
     private readonly access: DeploymentAccessService,
-    @Optional() private readonly drift?: DriftService,
+    // Improve runs and the boards' drift come from the satellites through this registry (decision D2: chat is core and imports no satellite).
+    private readonly sources: SystemFactsSources,
   ) {}
 
   isOwner(userId: number): Promise<boolean> {
@@ -86,6 +81,7 @@ export class ChatSystemFactsService {
 
   async snapshot(userId: number, now = new Date()): Promise<SystemSnapshot> {
     const since = new Date(now.getTime() - DAY_MS);
+    const { improve, drift: driftSource } = this.sources;
     const [
       health,
       logRows,
@@ -97,15 +93,7 @@ export class ChatSystemFactsService {
     ] = await Promise.all([
       this.health(),
       this.appLogs.list({ levels: ['warn', 'error'], days: 1, limit: 200 }),
-      this.runs.find({
-        where: {
-          userId,
-          status: ImproveRunStatus.Failed,
-          finishedAt: MoreThan(since),
-        },
-        order: { finishedAt: 'DESC' },
-        take: 10,
-      }),
+      improve ? improve.failedRuns(userId, since, 10) : [],
       this.jobs.find({
         where: {
           userId,
@@ -116,27 +104,21 @@ export class ChatSystemFactsService {
         take: 10,
         select: ['id', 'model', 'errorMessage', 'finishedAt', 'taskKey'],
       }),
-      this.runs.count({
-        where: { userId, status: ImproveRunStatus.AwaitingAnswer },
-      }),
+      improve ? improve.awaitingAnswers(userId) : 0,
       this.workers.find({ where: { userId } }),
-      this.drift ? this.drift.view(userId, now).catch(() => null) : null,
+      driftSource ? driftSource.view(userId, now).catch(() => null) : null,
     ]);
+    // A source that is not in this process is said, not taken for «nothing is failing».
+    const unavailable = [
+      ...(improve ? [] : ['Improve runs and their questions']),
+      ...(driftSource ? [] : ['boards drift']),
+    ];
 
     return {
       now,
       health,
       alerts: groupAlerts(logRows),
-      failedRuns: failedRuns.map((run) => ({
-        id: run.id,
-        kind: run.kind,
-        issueNumber: run.issueNumber,
-        title: run.issueTitle,
-        model: run.model,
-        error: run.error,
-        finishedAt: run.finishedAt,
-        prNumber: run.prNumber,
-      })),
+      failedRuns,
       failedJobs: failedJobs.map((job) => ({
         id: job.id,
         model: job.model,
@@ -146,6 +128,7 @@ export class ChatSystemFactsService {
       })),
       awaitingAnswers,
       drift,
+      unavailable,
       workers: {
         online: workers
           .filter(
@@ -163,7 +146,8 @@ export class ChatSystemFactsService {
 
   // The same number can be an Improve run and a Worker job: both are shown, each under its own heading.
   async explain(userId: number, id: number): Promise<RunDetail> {
-    const run = await this.runs.findOne({ where: { id, userId } });
+    const improve = this.sources.improve;
+    const run = improve ? await improve.run(userId, id) : null;
     const jobId = run?.jobId ?? null;
     const [own, linked] = await Promise.all([
       this.jobs.findOne({ where: { id, userId } }),
@@ -174,25 +158,7 @@ export class ChatSystemFactsService {
     const job = own ?? linked;
 
     return {
-      run: run && {
-        id: run.id,
-        kind: run.kind,
-        status: run.status,
-        trigger: run.trigger,
-        model: run.model,
-        issueNumber: run.issueNumber,
-        title: run.issueTitle,
-        prNumber: run.prNumber,
-        prUrl: run.prUrl,
-        branch: run.branch,
-        note: run.note,
-        error: run.error,
-        gateRetries: run.gateRetries ?? 0,
-        escalatedFromRunId: run.escalatedFromRunId ?? null,
-        createdAt: run.createdAt,
-        finishedAt: run.finishedAt,
-        jobId: run.jobId,
-      },
+      run,
       job: job && {
         id: job.id,
         status: job.status,
@@ -215,15 +181,9 @@ export class ChatSystemFactsService {
     status?: string,
   ): Promise<RecentRun[]> {
     const take = Math.min(Math.max(limit, 1), 30);
+    const improve = this.sources.improve;
     const [runs, jobs] = await Promise.all([
-      this.runs.find({
-        where: {
-          userId,
-          ...(status ? { status: status as ImproveRunStatus } : {}),
-        },
-        order: { id: 'DESC' },
-        take,
-      }),
+      improve ? improve.recent(userId, take, status) : [],
       this.jobs.find({
         where: { userId, ...(status ? { status: status as JobStatus } : {}) },
         order: { id: 'DESC' },
@@ -233,16 +193,7 @@ export class ChatSystemFactsService {
     ]);
 
     return [
-      ...runs.map((run): RecentRun => ({
-        source: 'improve-run',
-        id: run.id,
-        status: run.status,
-        model: run.model,
-        title: run.issueNumber
-          ? `issue #${run.issueNumber} ${run.issueTitle}`
-          : run.issueTitle,
-        at: run.createdAt,
-      })),
+      ...runs.map((run): RecentRun => ({ source: 'improve-run', ...run })),
       ...jobs.map((job): RecentRun => ({
         source: 'worker-job',
         id: job.id,

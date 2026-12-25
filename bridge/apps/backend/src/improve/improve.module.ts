@@ -30,6 +30,8 @@ import { ImproveEscalationService } from './improve-escalation.service';
 import { ImproveQualityService } from './improve-quality.service';
 import { ImproveController } from './improve.controller';
 import { ImproveService } from './improve.service';
+import { ChatModule } from '../chat/chat.module';
+import { ImproveChatFacts } from './improve-chat-facts';
 
 @Module({
   imports: [
@@ -40,6 +42,7 @@ import { ImproveService } from './improve.service';
       ImproveOutcome,
       Job,
     ]),
+    ChatModule, // the chat's system facts (CORE-SPLIT D2)
     LoopModule,
     StorageModule,
     TelegramModule,
@@ -52,6 +55,7 @@ import { ImproveService } from './improve.service';
   ],
   controllers: [ImproveController],
   providers: [
+    ImproveChatFacts,
     ImproveService,
     ImproveCiService,
     ImproveEscalationService,
