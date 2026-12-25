@@ -333,6 +333,7 @@ export class WorkersService implements OnModuleInit {
       jobTimeoutSec: dto.jobTimeoutSec ?? 1800,
       proxyUrl: dto.proxyUrl?.trim() || null,
       chatEnabled: dto.chatEnabled ?? true,
+      jobsEnabled: dto.jobsEnabled ?? true,
       claudeCredentialId: dto.claudeCredentialId ?? null,
       vpnLink: await this.normalizeVpnLink(dto.vpnLink),
       // Unless the owner says otherwise (a source, or a link of this worker's own) the worker follows the active connection.
@@ -385,6 +386,7 @@ export class WorkersService implements OnModuleInit {
     if (dto.proxyUrl !== undefined)
       worker.proxyUrl = dto.proxyUrl?.trim() || null;
     if (dto.chatEnabled !== undefined) worker.chatEnabled = dto.chatEnabled;
+    if (dto.jobsEnabled !== undefined) worker.jobsEnabled = dto.jobsEnabled;
     if (dto.claudeCredentialId !== undefined) {
       await this.assertCredentialOwned(userId, dto.claudeCredentialId);
       worker.claudeCredentialId = dto.claudeCredentialId;
@@ -614,6 +616,7 @@ export class WorkersService implements OnModuleInit {
       jobTimeoutSec: worker.jobTimeoutSec,
       proxyUrl: worker.proxyUrl,
       chatEnabled: worker.chatEnabled,
+      jobsEnabled: worker.jobsEnabled,
       // The first link stays in vpnLink for a worker that predates the pool; a newer one balances over vpnLinks.
       vpnLink: vpnLinks[0] ?? null,
       vpnLinks,

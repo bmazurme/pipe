@@ -240,6 +240,49 @@ describe('runLoop', () => {
     assert.ok(h.events.includes('claim-job'));
   });
 
+  it('«chat only» (jobs switched off for it): it never asks for a job, and still answers chat', async () => {
+    const h = harness({ session: managed, remotes: [remote({ jobsEnabled: false })], jobs: [job], turns: [turn], passes: 1 });
+
+    await runLoop(h.deps);
+
+    assert.ok(!h.events.includes('claim-job'));
+    assert.ok(!h.events.includes('process-job'));
+    assert.ok(h.events.includes('claim-chat'));
+    assert.ok(h.events.includes('process-chat'));
+  });
+
+  it('«chat only» holds when the next settings fetch fails (the last good settings decide)', async () => {
+    const h = harness({ session: managed, remotes: [remote({ jobsEnabled: false }), new Error('fetch failed')], jobs: [job, job], passes: 2 });
+
+    await runLoop(h.deps);
+
+    assert.ok(!h.events.includes('claim-job'));
+  });
+
+  it('an older bridge that does not send jobsEnabled: jobs are taken as before', async () => {
+    const h = harness({ session: managed, remotes: [remote()], jobs: [job], passes: 1 });
+
+    await runLoop(h.deps);
+
+    assert.ok(h.events.includes('process-job'));
+  });
+
+  it('says «chat only» once when it is switched on and once when jobs come back, not on every poll', async () => {
+    const h = harness({
+      session: managed,
+      remotes: [remote({ jobsEnabled: false }), remote({ jobsEnabled: false }), remote({ jobsEnabled: false }), remote({ jobsEnabled: true })],
+      passes: 4,
+    });
+    const said: string[] = [];
+    h.deps.log = { info: (_o: object, message: string) => void said.push(message), warn: () => undefined, error: () => undefined } as never;
+
+    await runLoop(h.deps);
+
+    assert.equal(said.filter((m) => m.startsWith('chat only')).length, 1);
+    assert.equal(said.filter((m) => m.startsWith('jobs are switched on again')).length, 1);
+    assert.equal(h.events.filter((e) => e === 'claim-job').length, 1);
+  });
+
   it('carries on with the last settings when bridge cannot be reached for a moment', async () => {
     const h = harness({
       session: managed,

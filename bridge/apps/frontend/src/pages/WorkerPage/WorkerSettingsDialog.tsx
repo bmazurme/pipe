@@ -32,6 +32,7 @@ export function WorkerSettingsDialog({ worker, onClose }: WorkerSettingsDialogPr
   const [proxyUrl, setProxyUrl] = useState(worker.proxyUrl ?? '');
   const proxyEdited = proxyUrl !== (worker.proxyUrl ?? '');
   const [chatEnabled, setChatEnabled] = useState(worker.chatEnabled);
+  const [jobsEnabled, setJobsEnabled] = useState(worker.jobsEnabled ?? true);
   const [fusion, setFusion] = useState((worker.capabilities ?? []).includes('fusion'));
   const [limitsRefreshMin, setLimitsRefreshMin] = useState(String(worker.limitsRefreshMin ?? 0));
   const [tokenId, setTokenId] = useState(worker.claudeCredentialId === null ? DEFAULT_TOKEN : String(worker.claudeCredentialId));
@@ -70,6 +71,7 @@ export function WorkerSettingsDialog({ worker, onClose }: WorkerSettingsDialogPr
         // left out when untouched: the field holds the masked value, which must never overwrite the real URL
         ...(proxyEdited ? { proxyUrl: proxyUrl.trim() === '' ? null : proxyUrl.trim() } : {}),
         chatEnabled,
+        jobsEnabled,
         capabilities: fusion ? ['fusion'] : [],
         limitsRefreshMin: Number(limitsRefreshMin),
         claudeCredentialId: tokenId === DEFAULT_TOKEN ? null : Number(tokenId),
@@ -191,6 +193,12 @@ export function WorkerSettingsDialog({ worker, onClose }: WorkerSettingsDialogPr
           </label>
 
           <Switch checked={chatEnabled} onUpdate={setChatEnabled} content="Отвечать на сообщения в чате" />
+
+          <Switch checked={jobsEnabled} onUpdate={setJobsEnabled} content="Брать задачи (Worker, Improve, Lab, Loop)" />
+          <Text variant="caption-2" color="secondary">
+            Выключите для маленькой машины рядом с лидером (например, worker на облачной VM с 512 МБ): она будет только отвечать в чате, а задачи с установкой
+            зависимостей и тестами возьмут другие worker&apos;ы. Если других нет, задачи будут ждать в очереди.
+          </Text>
 
           <Switch checked={fusion} onUpdate={setFusion} content="Fusion 360 на этом компьютере" />
           <Text variant="caption-2" color="secondary">

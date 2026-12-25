@@ -11090,6 +11090,9 @@
           "chatEnabled": {
             "type": "boolean"
           },
+          "jobsEnabled": {
+            "type": "boolean"
+          },
           "claudeCredentialId": {
             "type": "number",
             "nullable": true
@@ -11151,6 +11154,7 @@
           "proxyUrl",
           "proxyHasCredentials",
           "chatEnabled",
+          "jobsEnabled",
           "claudeCredentialId",
           "vpnHost",
           "vpnConnectionId",
@@ -11240,6 +11244,9 @@
             "pattern": "^(https?:\\/\\/\\S+)?$"
           },
           "chatEnabled": {
+            "type": "boolean"
+          },
+          "jobsEnabled": {
             "type": "boolean"
           },
           "limitsRefreshMin": {
@@ -11417,6 +11424,9 @@
           "chatEnabled": {
             "type": "boolean"
           },
+          "jobsEnabled": {
+            "type": "boolean"
+          },
           "vpnLink": {
             "type": "string",
             "nullable": true
@@ -11469,6 +11479,7 @@
           "jobTimeoutSec",
           "proxyUrl",
           "chatEnabled",
+          "jobsEnabled",
           "vpnLink",
           "vpnLinks",
           "vpnStandbyLinks",
@@ -11558,6 +11569,9 @@
             "pattern": "^(https?:\\/\\/\\S+)?$"
           },
           "chatEnabled": {
+            "type": "boolean"
+          },
+          "jobsEnabled": {
             "type": "boolean"
           },
           "limitsRefreshMin": {

@@ -14,6 +14,8 @@ export interface RemoteWorkerConfig {
   jobTimeoutSec: number;
   proxyUrl: string | null;
   chatEnabled: boolean;
+  // false = «chat only»: take no jobs, only chat turns. Absent on an older bridge: jobs are taken as before.
+  jobsEnabled?: boolean;
   // The worker's own VPN (a vless:// Reality link), run as a local Xray tunnel — see vpn/tunnel.ts. Absent/null: none.
   vpnLink?: string | null;
   // The whole pool the tunnel balances over; vpnLink is its first. Absent on an older bridge: the single vpnLink is the pool.

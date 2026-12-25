@@ -134,6 +134,7 @@ describe('PoolAuditService.view', () => {
         worker('white', { lastSeenAt: minutesAgo(10) }),
         worker('paused', { enabled: false }),
         worker('new', { keyHash: null }),
+        worker('vm-chat', { jobsEnabled: false }),
       ],
       vpn: [
         { name: 'a', isActive: true, standby: false },
@@ -159,14 +160,19 @@ describe('PoolAuditService.view', () => {
     expect(byId(view, 'keys-qwen').status).toBe('unused');
     expect(byId(view, 'workers')).toMatchObject({
       status: 'single',
-      total: 4,
+      total: 5,
       usable: 1,
     });
     expect(
       byId(view, 'workers')
         .members.map((member) => member.note)
         .filter(Boolean),
-    ).toEqual(['не выходит на связь', 'приостановлен', 'ещё не подключён']);
+    ).toEqual([
+      'не выходит на связь',
+      'приостановлен',
+      'ещё не подключён',
+      'только чат',
+    ]);
     expect(byId(view, 'vpn')).toMatchObject({ status: 'ok', total: 2 });
     expect(byId(view, 'sites')).toMatchObject({ status: 'ok', usable: 2 });
     expect(byId(view, 'alert-channels')).toMatchObject({

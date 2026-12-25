@@ -33,6 +33,7 @@ const fleetWorker = (over: Record<string, unknown> = {}) => ({
   proxyUrl: null,
     proxyHasCredentials: false,
   chatEnabled: true,
+  jobsEnabled: true,
   keyPrefix: 'brw_AAAAAAAA',
   enrollmentPending: false,
   enrollmentExpiresAt: null,

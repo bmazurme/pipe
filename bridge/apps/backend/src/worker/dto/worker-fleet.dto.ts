@@ -70,6 +70,11 @@ class WorkerSettingsDto {
   @IsBoolean()
   chatEnabled?: boolean;
 
+  // false = chat only: the worker takes no jobs.
+  @IsOptional()
+  @IsBoolean()
+  jobsEnabled?: boolean;
+
   // The stored Claude token this worker uses when a job picked none; null = the account's first.
   @ApiPropertyOptional({ type: Number, nullable: true })
   @IsOptional()
@@ -182,6 +187,7 @@ export class WorkerResponseDto {
   proxyUrl: string | null;
   proxyHasCredentials: boolean;
   chatEnabled: boolean;
+  jobsEnabled: boolean;
   // The Claude token this worker uses by default, or null (the account's first).
   claudeCredentialId: number | null;
   // host:port of the worker's VPN server, or null — the link itself is never shown again.
@@ -239,6 +245,7 @@ export class WorkerResponseDto {
       proxyUrl: maskProxyUrl(worker.proxyUrl),
       proxyHasCredentials: proxyHasCredentials(worker.proxyUrl),
       chatEnabled: worker.chatEnabled,
+      jobsEnabled: worker.jobsEnabled,
       claudeCredentialId: worker.claudeCredentialId ?? null,
       vpnHost:
         worker.vpnSource === 'link'
@@ -283,6 +290,7 @@ export class WorkerResponseDto {
       proxyUrl: null,
       proxyHasCredentials: false,
       chatEnabled: true,
+      jobsEnabled: true,
       keyPrefix: null,
       enrollmentPending: false,
       enrollmentExpiresAt: null,
@@ -325,6 +333,8 @@ export class WorkerConfigResponseDto {
   jobTimeoutSec: number;
   proxyUrl: string | null;
   chatEnabled: boolean;
+  // false = chat only: the worker does not even ask for jobs (and bridge would not give it one).
+  jobsEnabled: boolean;
   // The VPN link, for this worker only (its key authenticates the fetch): the worker starts its own tunnel with it.
   vpnLink: string | null;
   // The whole pool the tunnel balances over (vpnLink is its first); empty = no VPN.

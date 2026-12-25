@@ -1318,7 +1318,7 @@ export class WorkerService implements OnModuleInit {
       // A job claimed moments ago and never started is most likely one whose claim response the worker lost
       // (a slow answer past its timeout): hand it back instead of sweeping it as lost. A worker sets `running`
       // itself as soon as it starts, so a restarted worker's `running` job is still swept below.
-      if (worker.enabled) {
+      if (worker.enabled && worker.jobsEnabled !== false) {
         const justClaimed = await this.jobRepository.findOne({
           where: {
             userId,
@@ -1338,7 +1338,9 @@ export class WorkerService implements OnModuleInit {
       // Immediately — unlike a legacy name, a key belongs to exactly one process.
       await this.jobSweep.sweepManagedWorker(userId, worker.id);
 
-      if (!worker.enabled) return null;
+      // Paused, or «chat only» (jobs switched off on the Worker page): nothing to take. Checked here too, not only in the worker
+      // process — an older worker does not know the setting and keeps asking.
+      if (!worker.enabled || worker.jobsEnabled === false) return null;
     } else if (workerName) {
       // Recorded unconditionally — this is the actual liveness signal (see
       // WorkerHeartbeatService): a worker polling an empty queue still proves

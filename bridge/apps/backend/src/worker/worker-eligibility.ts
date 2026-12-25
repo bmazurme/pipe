@@ -5,13 +5,13 @@ import { AVOID_WORKER_MS } from './infra-failure';
 import type { JobModel } from './entities/job.entity';
 import type { Worker } from './entities/worker.entity';
 
-// The one place that says which managed worker may take a job: switched on, model allowed by `models` (null = any),
+// The one place that says which managed worker may take a job: switched on, taking jobs (not «chat only»), model allowed by `models` (null = any),
 // the required capability present. The pin itself is checked by the caller (create/retry) or in SQL (claim).
 export type WorkerEligibilityTarget = Pick<
   Worker,
   'name' | 'enabled' | 'models' | 'capabilities'
 > &
-  Partial<Pick<Worker, 'id' | 'version'>>;
+  Partial<Pick<Worker, 'id' | 'version' | 'jobsEnabled'>>;
 
 // The first worker release that knows the 'custom' model. Older ones would take such a job and fail it as an unknown model,
 // so they are simply not given one. A worker reports its version on every settings fetch, so an upgrade is noticed within a poll.
@@ -66,6 +66,9 @@ export function whyWorkerCannotRun(
   if (!worker.enabled) {
     return `Worker "${worker.name}" is paused`;
   }
+  if (worker.jobsEnabled === false) {
+    return `Worker "${worker.name}" takes chat only — jobs are switched off on the Worker page`;
+  }
   if (worker.models !== null && !worker.models.includes(job.model)) {
     return `Worker "${worker.name}" is not set up to run ${job.model}`;
   }
@@ -95,11 +98,13 @@ export function whyWorkerCannotRun(
 
 // Does the worker have this capability (and is it switched on)? Used to refuse a run that could never start.
 export function workerHasCapability(
-  worker: Pick<Worker, 'enabled' | 'capabilities'>,
+  worker: Pick<Worker, 'enabled' | 'capabilities'> &
+    Partial<Pick<Worker, 'jobsEnabled'>>,
   capability: string,
 ): boolean {
   return (
     worker.enabled &&
+    worker.jobsEnabled !== false &&
     (worker.capabilities ?? []).includes(capability as WorkerCapability)
   );
 }
