@@ -1,5 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 
+import { StandbyUnreadableAlertsService } from './standby-unreadable-alerts.service';
 import { MAX_POOL_LINKS, SubscriptionService } from './subscription.service';
 import { VpnConnectionsService } from './vpn-connections.service';
 import { VpnService } from './vpn.service';
@@ -36,6 +37,7 @@ export class VpnLinkResolver {
     private readonly connections: VpnConnectionsService,
     private readonly vpn: VpnService,
     private readonly subscriptions: SubscriptionService,
+    @Optional() private readonly unreadable?: StandbyUnreadableAlertsService,
   ) {}
 
   // The first link of the pool — what a single-link consumer takes.
@@ -87,6 +89,13 @@ export class VpnLinkResolver {
 
     if (!failed || Date.now() - failed.at >= LINK_TTL_MS) {
       this.refreshInBackground(id).catch((error: unknown) => {
+        // An hour of this pages the owner (once); the log line below is throttled and easy to miss.
+        this.unreadable?.recordFailure(
+          connection,
+          role === 'a standby' ? 'standby' : 'other',
+          error,
+        );
+
         const last = this.skippedWarnedAt.get(id) ?? 0;
 
         if (Date.now() - last >= SKIPPED_WARN_EVERY_MS) {
@@ -191,6 +200,7 @@ export class VpnLinkResolver {
 
       this.cache.set(id, { links, at: Date.now() });
       this.failedAt.delete(id);
+      this.unreadable?.recordSuccess(id);
 
       return links;
     } catch (error) {

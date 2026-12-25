@@ -15,6 +15,7 @@ import { VpnProfilesService } from './vpn-profiles.service';
 import { VpnAgentController } from './vpn-agent.controller';
 import { VpnConnectionsController } from './vpn-connections.controller';
 import { VpnConnectionsService } from './vpn-connections.service';
+import { StandbyUnreadableAlertsService } from './standby-unreadable-alerts.service';
 import { VpnStatusAlertsService } from './vpn-status-alerts.service';
 import { VpnLinkResolver } from './vpn-link-resolver.service';
 import { VpnController } from './vpn.controller';
@@ -38,6 +39,7 @@ import { VpnService } from './vpn.service';
     VpnConnectionsService,
     GithubActionsService,
     VpnStatusAlertsService,
+    StandbyUnreadableAlertsService,
     VpnLinkResolver,
     SubscriptionService,
     VpnProfilesService,

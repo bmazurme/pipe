@@ -383,4 +383,78 @@ describe('VpnConnectionsService', () => {
       expect(await service.claimRecovery(1)).toBe(false);
     });
   });
+
+  describe('unreadable links', () => {
+    it('markUnreadable only writes while nothing is marked, so a later failure does not move the start', async () => {
+      await service.markUnreadable(3);
+
+      expect(queryBuilder.where).toHaveBeenCalledWith(
+        'id = :id AND "unreadableSince" IS NULL',
+        { id: 3 },
+      );
+    });
+
+    it('claimUnreadableAlert asks for a silence older than the given time and an unset alert', async () => {
+      expect(await service.claimUnreadableAlert(3, 3_600_000)).toBe(true);
+
+      const [condition, params] = queryBuilder.where.mock.calls.at(-1)!;
+
+      expect(condition).toContain('"unreadableSince" IS NOT NULL');
+      expect(condition).toContain('"unreadableAlertedAt" IS NULL');
+      expect(condition).toContain('"unreadableSince" <= now()');
+      expect(params).toEqual({ id: 3, afterMs: 3_600_000 });
+
+      queryBuilder.execute.mockResolvedValueOnce({ affected: 0 });
+      expect(await service.claimUnreadableAlert(3, 3_600_000)).toBe(false);
+    });
+
+    it('clearUnreadable writes nothing for a connection that was never marked', async () => {
+      repository.findOneBy!.mockResolvedValue({
+        id: 3,
+        name: 'gru',
+        unreadableSince: null,
+        unreadableAlertedAt: null,
+      });
+      queryBuilder.set.mockClear();
+
+      expect(await service.clearUnreadable(3)).toBeNull();
+      expect(queryBuilder.set).not.toHaveBeenCalled();
+    });
+
+    it('clearUnreadable says whether the owner was told, and clears both marks', async () => {
+      repository.findOneBy!.mockResolvedValue({
+        id: 3,
+        name: 'gru',
+        unreadableSince: new Date(),
+        unreadableAlertedAt: new Date(),
+      });
+
+      expect(await service.clearUnreadable(3)).toEqual({
+        name: 'gru',
+        wasAlerted: true,
+      });
+      expect(queryBuilder.set).toHaveBeenCalledWith({
+        unreadableSince: null,
+        unreadableAlertedAt: null,
+      });
+
+      repository.findOneBy!.mockResolvedValue({
+        id: 3,
+        name: 'gru',
+        unreadableSince: new Date(),
+        unreadableAlertedAt: null,
+      });
+
+      expect(await service.clearUnreadable(3)).toEqual({
+        name: 'gru',
+        wasAlerted: false,
+      });
+    });
+
+    it('clearUnreadable finds nothing for a deleted connection', async () => {
+      repository.findOneBy!.mockResolvedValue(null);
+
+      expect(await service.clearUnreadable(9)).toBeNull();
+    });
+  });
 });

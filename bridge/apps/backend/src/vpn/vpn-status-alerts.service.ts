@@ -10,7 +10,7 @@ const FAILURE_LOG_EVERY_MS = 5 * 60_000;
 
 // Once a failure has been alerted, VPN_ALERTS=off keeps the owner from being paged again until
 // the panel recovers — set when the alert is unwanted, e.g. during known maintenance.
-const VPN_ALERTS_OFF = () =>
+export const VPN_ALERTS_OFF = () =>
   (process.env.VPN_ALERTS ?? '').toLowerCase() === 'off';
 
 @Injectable()

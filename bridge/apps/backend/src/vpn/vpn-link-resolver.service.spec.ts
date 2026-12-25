@@ -321,6 +321,38 @@ describe('VpnLinkResolver: the cold standby', () => {
     expect(warn.mock.calls[0][0]).toContain('gru');
   });
 
+  it('tells the unreadable-alert service about a standby that cannot be read, and about the first one that can', async () => {
+    const { connections, vpn } = build();
+    const unreadable = { recordFailure: jest.fn(), recordSuccess: jest.fn() };
+    const withAlerts = new VpnLinkResolver(
+      connections as never,
+      vpn as never,
+      { resolve: jest.fn() } as never,
+      unreadable as never,
+    );
+
+    jest
+      .spyOn(withAlerts['logger'], 'warn')
+      .mockImplementation(() => undefined);
+    connections.findStandby.mockResolvedValue([
+      { id: 9, name: 'gru' },
+      { id: 10, name: 'ok' },
+    ]);
+    vpn.getConnectionLinks.mockImplementation(
+      linksByConnection({ 9: new Error('panel down'), 10: ['vless://ok'] }),
+    );
+
+    await withAlerts.resolveStandby();
+    await flush();
+
+    expect(unreadable.recordFailure).toHaveBeenCalledWith(
+      { id: 9, name: 'gru' },
+      'standby',
+      expect.objectContaining({ message: 'panel down' }),
+    );
+    expect(unreadable.recordSuccess).toHaveBeenCalledWith(10);
+  });
+
   it('never waits on a cold standby: answers at once with the others, and picks the new links up later', async () => {
     const { resolver, connections, vpn } = build();
     let settle: (links: string[]) => void = () => undefined;
