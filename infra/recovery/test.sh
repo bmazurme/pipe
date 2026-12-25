@@ -25,7 +25,8 @@ case "$cmd" in
   *"wg show wg0"*) echo "$(date +%s) $(( $(date +%s) - $(cat "$FIX/hs-age" 2>/dev/null || echo 30) ))" ;;
   *"sudo cat /srv/"*)
       f="$(printf '%s' "$cmd" | sed -n 's/.*sudo cat \([^ ]*\) .*/\1/p')"; k="$(printf '%s' "$f" | tr / _)"
-      if [ -f "$FIX/age$k" ]; then echo "$(date +%s) $(( $(date +%s) - $(cat "$FIX/age$k") ))"
+      if [ -f "$FIX/age$k-$h" ]; then echo "$(date +%s) $(( $(date +%s) - $(cat "$FIX/age$k-$h") ))"
+      elif [ -f "$FIX/age$k" ]; then echo "$(date +%s) $(( $(date +%s) - $(cat "$FIX/age$k") ))"
       elif [ -f "$FIX/ts-missing" ]; then echo "$(date +%s) "
       else echo "$(date +%s) $(( $(date +%s) - 7200 ))"; fi ;;
   "for t in "*)
@@ -88,6 +89,13 @@ vm_leads() { home_leads
   echo 89.169.132.49 > "$FIX/a-bridge"; echo 89.169.132.49 > "$FIX/a-api"
   printf 'bridge_backend 1/1\nbridge_frontend 1/1\n---\npipe-worker-vm Up 3 hours (healthy)\n---\n41\n---\nactive active \n' > "$FIX/vm.out"
 }
+# The state of 2026-12-25 (failback-vm.sh, then return-to-vm.sh): the VM leads; red is still the home's primary board (bridge-primary, failover=active) AND carries leader-site=vm; white has no labels; the home
+# database is 0/0, so white's nightly dump is skipped on purpose and its timestamp is old.
+vm_leads_home_on_red() { vm_leads
+  printf 'ubuntu-blue primary= failover= leader-site=\nubuntu-green primary= failover= leader-site=\nubuntu-red primary=true failover=active leader-site=vm\nubuntu-white primary= failover= leader-site=\n' > "$FIX/labels"
+  printf 'bridge_backend 0/0\nbridge_caddy 1/1\nbridge_frontend 1/1\nbridge_postgres 0/0\nbridgew_vpn-client 1/1\nbridgew_worker 0/0\n' > "$FIX/services"
+  echo $(( 343 * 3600 )) > "$FIX/age_srv_backups_last-success-white"
+}
 V() { bash "$HERE/verify.sh" "$@" > "$T/out" 2>&1; }
 rows() { grep -E "$1" "$T/out"; }
 bad() { grep -E '^BAD' "$T/out" | grep -q -F "$1"; }
@@ -118,6 +126,14 @@ home_leads; printf 'ubuntu-red primary=true failover=active leader-site=\nubuntu
 [ "$code" = 1 ] && bad 'метка bridge-primary' && grep -q 'ровно один' "$T/out"; check "two nodes labelled bridge-primary → BAD, exit 1" $?
 home_leads; printf 'ubuntu-red primary=true failover=active leader-site=vm\nubuntu-white primary= failover= leader-site=\n' > "$FIX/labels"; V
 bad 'метки leader-site и failover' && grep -q 'label-rm leader-site' "$T/out"; check "leader-site AND failover=active together (the 2026-12-11 drill's trap) → BAD, with the command that fixes it" $?
+# the same labels judged by WHO LEADS (the check used to be blind: `head -1` of the empty captures hid the label, and a rule that was only right for «home leads» was in the code)
+vm_leads_home_on_red; V; code=$?
+[ "$code" = 0 ] && ! grep -q '^BAD' "$T/out" && grep -q '^OK   метки leader-site и failover .*VM.*резерв на ubuntu-red' "$T/out"; check "the VM leads and red (the home's primary board) holds leader-site=vm AND failover=active on the SAME node (what return-to-vm.sh leaves) → OK, nothing BAD, exit 0" $?
+grep -q '^OK   метка bridge-primary .*failover=active на ubuntu-red; leader-site=vm' "$T/out"; check "…and the bridge-primary row now shows the leader-site label too (it was always empty before)" $?
+vm_leads_home_on_red; printf 'ubuntu-blue primary= failover= leader-site=\nubuntu-green primary= failover= leader-site=\nubuntu-red primary=true failover=active leader-site=\nubuntu-white primary= failover= leader-site=vm\n' > "$FIX/labels"; V; code=$?
+[ "$code" = 1 ] && bad 'метки leader-site и failover' && grep -q 'на разных узлах' "$T/out"; check "the VM leads but leader-site sits on white and failover=active on red → BAD (two stories about who is main)" $?
+home_leads; printf 'ubuntu-blue primary= failover= leader-site=\nubuntu-green primary= failover= leader-site=\nubuntu-red primary=true failover=active leader-site=vm\nubuntu-white primary= failover= leader-site=\n' > "$FIX/labels"; V
+bad 'метки leader-site и failover' && grep -q 'label-rm leader-site ubuntu-red' "$T/out"; check "the home leads and the labels are listed with empty ones FIRST (blue, green): still BAD — the trap is seen, and the command names the node" $?
 home_leads; echo '"epoch=3;site=vm;ts=x"' > "$FIX/txt-ns2"; V; bad 'лидер: серверы имён согласны' ; check "the two name servers disagree → BAD" $?
 home_leads; printf 'HTTP/2 200\r\nx-pipe-site: vm\r\n\r\n' > "$FIX/pub"; V; bad 'публичное имя: /health/leader' && grep -q 'два лидера' "$T/out"; check "the public name answers as the VM while the record says pi → BAD (resolver cache or two leaders)" $?
 home_leads; printf 'HTTP/2 503\r\nx-pipe-site: pi\r\n\r\n' > "$FIX/pub"; V; bad 'HTTP 503'; check "/health/leader 503 → BAD" $?
@@ -136,6 +152,13 @@ home_leads; printf 'ubuntu-red primary= failover= leader-site=\nubuntu-white pri
 
 # ---------------------------------------------------------------- backups, timers, vpn-client, certificates, disks, workers
 home_leads; echo $(( 40 * 3600 )) > "$FIX/age_srv_backups_last-success"; V; bad 'бэкап: дамп white' || bad 'бэкап: копия white на red'; check "a backup older than 30 h → BAD (white's and red's pulled copy are both read)" $?
+# white's dump is skipped ON PURPOSE while the VM leads and the home database is exactly 0/0 (backup.sh says «skipped»): an old timestamp there is not a failure
+vm_leads_home_on_red; V; code=$?
+grep -q '^OK   бэкап: дамп white .*не снимается намеренно' "$T/out" && ! bad 'бэкап: дамп white'; check "the VM leads, bridge_postgres 0/0, white's dump is 343 h old → OK, said to be skipped on purpose (it was a false BAD)" $?
+grep -q '^OK   бэкап: копия дампа VM на red' "$T/out"; check "…and the VM's dump pulled to red, the real backup, is still judged by its age" $?
+vm_leads_home_on_red; echo $(( 40 * 3600 )) > "$FIX/age_srv_backups-vm_last-success"; V; bad 'бэкап: копия дампа VM на red'; check "…so when THAT one is old it is BAD" $?
+vm_leads_home_on_red; printf 'bridge_backend 0/0\nbridge_caddy 1/1\nbridge_frontend 1/1\nbridge_postgres 1/1\nbridgew_vpn-client 1/1\n' > "$FIX/services"; V; bad 'бэкап: дамп white'; check "the home database RUNS (1/1) and white's dump is old → still BAD (the skip is only for an explicit 0/0)" $?
+home_leads; printf 'bridge_backend 1/1\nbridge_caddy 1/1\nbridge_frontend 1/1\nbridge_postgres 0/0\nbridgew_vpn-client 1/1\n' > "$FIX/services"; echo $(( 343 * 3600 )) > "$FIX/age_srv_backups_last-success-white"; V; bad 'бэкап: дамп white'; check "the HOME leads with its database at 0/0 and an old dump → BAD (not a state in which the skip is right)" $?
 home_leads; touch "$FIX/ts-missing"; V; code=$?; grep -q '^UNK  бэкап: дамп white' "$T/out" && ! bad 'бэкап' && [ "$code" = 0 ]; check "a backup timestamp that cannot be read → UNK (not a «999999 h old» BAD)" $?
 home_leads; echo $(( 3 * 3600 )) > "$FIX/age_srv_backups-vm_last-success"; V; grep -q '^OK   бэкап: копия дампа VM на red .*3 ч' "$T/out"; check "a fresh backup is OK and says its age" $?
 home_leads; touch "$FIX/timer-down-red-pipe-backup-pull"; V; bad 'таймеры red' && grep -q 'infra/backup/install-pull.sh' "$T/out"; check "an inactive timer → BAD, naming the installer that puts it back" $?
