@@ -371,6 +371,17 @@ it at 4 million characters) and keeps its tail. A task with no job, a key that i
   entry point exists for this one — HTTP is the only way in, and that route
   needs no auth at all).
 
+### Listing recent worker jobs
+
+`--jobs` answers "what failed overnight?" when no task key is known: it prints the account's
+recent worker jobs from bridge, newest first, one row each — `#id`, status, model, task key
+(`-` when the job's source file isn't tied to a task), and age — with the first line of the error
+under each failed job. `--status <s>` keeps one status (`queued`, `claimed`, `running`,
+`succeeded`, `failed`, `cancelled`), and `--limit <n>` sets how many (default 20, max 200);
+the status filter applies before the limit. It is read-only and always checks bridge with
+sync-cli's API key, like `--job-log`; a missing key or an unreachable bridge exits 1 with the
+reason on stderr. The same text is what pipe-mcp's `jobs` tool returns.
+
 `--pull`/`--retry` need the project's **local alias** (sync.config.json's
 own `name`), which no task-state file carries — resolved here from
 `sync.config.json`'s `gitlabProjectId` when exactly one tracked project
@@ -537,6 +548,10 @@ claude mcp add pipe-mcp -- node /absolute/path/to/pipe/harness/dist/mcp.js
 - **`job_log`** — `{ key, lines? }`, same output as `pipe-status --job-log <key>`: the latest
   worker job's status, error and last log lines (default 80, max 400). `readOnlyHint: true`;
   always checks bridge.
+- **`jobs`** — `{ status?, limit? }`, the same output as `pipe-status --jobs [--status <s>] [--limit <n>]`
+  (see "Listing recent worker jobs"): the account's recent worker jobs, newest first, not one task's.
+  `status` is one of the job statuses (`queued`, `claimed`, `running`, `succeeded`, `failed`,
+  `cancelled`); `limit` is 1–200 (default 20). `readOnlyHint: true`; always checks bridge.
 - **`pull`**/**`retry`**/**`publish`** — the same three actions as
   `--pull`/`--retry`/`--publish` (see "Running actions" above for what each
   one actually does and why no new bridge/reports endpoint was needed for

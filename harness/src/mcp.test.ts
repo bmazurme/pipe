@@ -81,13 +81,109 @@ describe('pipe-mcp', () => {
     assert.equal(result.content[0].text, expected);
   });
 
-  it('lists all eleven tools', async () => {
+  it('lists all thirteen tools', async () => {
     const c = await connect();
     const { tools } = await c.listTools();
     assert.deepEqual(
       tools.map((t) => t.name).sort(),
-      ['brief', 'job_log', 'log_time', 'next', 'publish', 'pull', 'pull_ready', 'recall', 'rerun_job', 'retry', 'status', 'task_log'],
+      ['brief', 'job_log', 'jobs', 'log_time', 'next', 'publish', 'pull', 'pull_ready', 'recall', 'rerun_job', 'retry', 'status', 'task_log'],
     );
+  });
+
+  it('lists jobs as read-only', async () => {
+    const c = await connect();
+    const tool = (await c.listTools()).tools.find((t) => t.name === 'jobs');
+    assert.equal(tool?.annotations?.readOnlyHint, true);
+    assert.equal(tool?.annotations?.destructiveHint, undefined);
+  });
+
+  describe('jobs tool', () => {
+    let bridgeDir: string;
+    let bridgePaths: { syncCredentials: string; syncConfig: string };
+    const originalFetch = globalThis.fetch;
+
+    beforeEach(() => {
+      bridgeDir = mkdtempSync(path.join(tmpdir(), 'harness-mcp-jobs-'));
+      bridgePaths = { syncCredentials: path.join(bridgeDir, 'credentials.json'), syncConfig: path.join(bridgeDir, 'config.json') };
+    });
+
+    afterEach(() => {
+      globalThis.fetch = originalFetch;
+      rmSync(bridgeDir, { recursive: true, force: true });
+    });
+
+    function useFakeBridge(jobs: unknown[]) {
+      writeFileSync(bridgePaths.syncCredentials, JSON.stringify({ apiKey: 'brk_test' }));
+      writeFileSync(bridgePaths.syncConfig, JSON.stringify({ bridge: { apiUrl: 'https://api.example' } }));
+      globalThis.fetch = (async (url: string) => {
+        if (url.endsWith('/api/v1/storage')) return Response.json([{ id: 1, taskKey: '402:6', direction: 'outbound' }]);
+        if (url.endsWith('/api/v1/worker/jobs')) return Response.json(jobs);
+        throw new Error(`unexpected URL: ${url}`);
+      }) as typeof fetch;
+    }
+
+    // Times are relative to now so the ages in the output (2h, 3h, 10m) stay stable.
+    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
+    const threeJobs = () => [
+      { id: 1, sourceFileId: 1, resultFileId: null, model: 'gpt', status: 'failed', errorMessage: '\nclaude timed out after 900s\nat line 2', createdAt: hoursAgo(3), finishedAt: null },
+      { id: 2, sourceFileId: null, resultFileId: null, model: 'deepseek', status: 'succeeded', errorMessage: null, createdAt: hoursAgo(2), finishedAt: null },
+      { id: 3, sourceFileId: 1, resultFileId: null, model: 'gpt', status: 'failed', errorMessage: 'boom', createdAt: hoursAgo(0.1667), finishedAt: null },
+    ];
+
+    it('returns recent jobs newest first, with task key and the first error line of a failed job', async () => {
+      useFakeBridge(threeJobs());
+      const c = await connect({ bridgePaths });
+      const result = await c.callTool({ name: 'jobs', arguments: {} });
+      const content = result.content as { type: string; text: string }[];
+
+      assert.equal(result.isError, false);
+      assert.equal(
+        content[0].text,
+        [
+          '#3  failed     gpt       402:6  10m',
+          '    boom',
+          '#2  succeeded  deepseek  -      2h',
+          '#1  failed     gpt       402:6  3h',
+          '    claude timed out after 900s',
+        ].join('\n'),
+      );
+    });
+
+    it('filters by status and applies the limit after the filter', async () => {
+      useFakeBridge(threeJobs());
+      const c = await connect({ bridgePaths });
+      const result = await c.callTool({ name: 'jobs', arguments: { status: 'failed', limit: 1 } });
+      const content = result.content as { type: string; text: string }[];
+
+      assert.equal(result.isError, false);
+      assert.match(content[0].text, /^#3  failed/);
+      assert.doesNotMatch(content[0].text, /#1|#2/);
+    });
+
+    it('rejects a limit outside 1..200 in the input schema, before any bridge call', async () => {
+      let bridgeCalls = 0;
+      globalThis.fetch = (async () => {
+        bridgeCalls++;
+        return Response.json([]);
+      }) as typeof fetch;
+      const c = await connect({ bridgePaths });
+      for (const limit of [0, 201]) {
+        const result = await c.callTool({ name: 'jobs', arguments: { limit } });
+        const content = result.content as { type: string; text: string }[];
+        assert.equal(result.isError, true);
+        assert.match(content[0].text, /limit/);
+      }
+      assert.equal(bridgeCalls, 0);
+    });
+
+    it('is an error result naming the reason when no API key is configured', async () => {
+      const c = await connect({ bridgePaths });
+      const result = await c.callTool({ name: 'jobs', arguments: {} });
+      const content = result.content as { type: string; text: string }[];
+
+      assert.equal(result.isError, true);
+      assert.match(content[0].text, /no bridge API key configured/);
+    });
   });
 
   it('lists job_log as read-only', async () => {

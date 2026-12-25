@@ -8,7 +8,15 @@ import { z } from 'zod';
 
 import { buildBrief, DEFAULT_RECENT_HOURS, formatBrief } from './brief.js';
 import { DEFAULT_ACTION_DEPS, runAction, type ActionDeps, type ActionKind, type ActionResult } from './actions.js';
-import { type BridgeLiveConfigPaths, fetchJobLog, formatJobLog } from './bridgeLive.js';
+import {
+  type BridgeLiveConfigPaths,
+  fetchJobLog,
+  fetchRecentJobs,
+  formatJobLog,
+  formatRecentJobs,
+  JOB_STATUSES,
+  MAX_RECENT_JOBS_LIMIT,
+} from './bridgeLive.js';
 import type { StatusPaths } from './collect.js';
 import { readTaskEvents, type EventsPaths } from './events.js';
 import { formatNextRecommendation, pickNextTask } from './next.js';
@@ -250,6 +258,36 @@ export function createPipeMcpServer(options: PipeMcpServerOptions = {}): McpServ
       // Cap the log tail itself, not the whole text: a tail cut from the front would drop the header (job id, status, error).
       const job = { ...result.job, tail: capOutputTail(result.job.tail) };
       return textResult(formatJobLog(key, job));
+    },
+  );
+
+  // Read-only, like job_log — the account's recent worker jobs (what
+  // pipe-status --jobs prints), for "what failed overnight?" when a task
+  // key isn't known. Always checks bridge.
+  server.registerTool(
+    'jobs',
+    {
+      description:
+        'The account\'s recent worker jobs from bridge, newest first: id, status, model, task key, age, and the first error line of a failed job ' +
+        '(what pipe-status --jobs prints). Read-only; always checks bridge.',
+      inputSchema: {
+        status: z.enum(JOB_STATUSES).optional().describe('Only jobs with this status'),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(MAX_RECENT_JOBS_LIMIT)
+          .optional()
+          .describe(`How many jobs to list (default 20, max ${MAX_RECENT_JOBS_LIMIT})`),
+      },
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+    },
+    async ({ status, limit }) => {
+      const result = await fetchRecentJobs({ status, limit, paths: options.bridgePaths });
+      if (!result.available) return textResult(result.reason, true);
+      // Capped from the end, not the front: the list is newest first, so a tail cut would drop the newest jobs.
+      const text = formatRecentJobs(result.jobs, Date.now(), status);
+      return textResult(text.length > MCP_OUTPUT_CAP ? `${text.slice(0, MCP_OUTPUT_CAP)}\n${TRUNCATED_PREFIX.trim()}` : text);
     },
   );
 
