@@ -1,8 +1,8 @@
-// Defaults of the Vector module's settings. The models are a pool tried in order: the next one when one does not answer.
-// No `gpt` (2026-12-25): it runs on Codex — the owner's ChatGPT plan, one leased sign-in per run — so Vector's background calls would spend the plan's
-// limits and hold the sign-in a chat or a job is waiting for. The owner can still pick it on the Vector page.
+// Defaults of the Vector module's settings. The models are a pool tried in order: the next one when one does not answer — the same pool as the
+// Habr digest's rating. Every usable provider stays in it (CLAUDE.md, requirement 1: a pool always keeps a choice): `gpt` (Codex, the owner's
+// ChatGPT plan) is last, so it is reached only when the three before it do not answer. A member is not dropped to save limits — it is put last.
 export const VECTOR_SETTINGS_ID = 1;
-export const DEFAULT_MODELS = ['haiku', 'deepseek', 'qwen'];
+export const DEFAULT_MODELS = ['haiku', 'deepseek', 'qwen', 'gpt'];
 export const MODEL_CHOICES = [
   'haiku',
   'sonnet',
