@@ -2,7 +2,7 @@ import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
 
 import { DeployReportDto } from './loop-deploy.controller';
-import { LoopDeployService } from './loop-deploy.service';
+import { COMMIT_LOOKUP_MS, LoopDeployService } from './loop-deploy.service';
 
 const SHA = '9781a0d'.padEnd(40, 'a');
 const PREV = 'c823ea5'.padEnd(40, 'b');
@@ -204,6 +204,41 @@ describe('LoopDeployService.record', () => {
       'deploy',
     );
     expect(notifier.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not wait for a slow GitHub: past the limit the report is stored without the PR list, and a rollback still pauses', async () => {
+    jest.useFakeTimers();
+
+    try {
+      const { service, github, control, saved } = setup();
+
+      github.commitSubjects.mockReturnValue(new Promise(() => undefined)); // GitHub never answers
+
+      const pending = service.record({ result: 'rolled_back', sha: SHA });
+
+      await jest.advanceTimersByTimeAsync(COMMIT_LOOKUP_MS);
+      const outcome = await pending;
+
+      expect(outcome.duplicate).toBe(false);
+      expect(outcome.prNumbers).toEqual([]);
+      expect(saved).toHaveLength(1);
+      expect(control.pause).toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('a GitHub that answers in time still gives the PR list', async () => {
+    jest.useFakeTimers();
+
+    try {
+      const { service } = setup({ subjects: ['Fix A (#41)'] });
+      const outcome = await service.record({ result: 'deployed', sha: SHA });
+
+      expect(outcome.prNumbers).toEqual([41]);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('does not touch runs when there are no PRs, and skips GitHub when it is not configured', async () => {

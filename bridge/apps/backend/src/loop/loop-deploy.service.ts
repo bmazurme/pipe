@@ -29,6 +29,28 @@ export interface DeployOutcome {
   duplicate: boolean;
 }
 
+// How long the answer to a board may wait for GitHub to say which pull requests were in a release. The board's agent gives up on a reply after 10 s and
+// sends the report again; GitHub's own timeout is 20 s, so a slow GitHub used to make every report a retry (2026-12-25). Past this the report is
+// stored without the PR list — exactly what already happens when GitHub fails — and still pauses on a rollback.
+export const COMMIT_LOOKUP_MS = 5_000;
+
+// `work`, or a rejection after `ms`. The late result of `work` is dropped (its rejection is swallowed, so nothing is left unhandled).
+function withinMs<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+
+  work.catch(() => undefined);
+
+  return Promise.race([
+    work,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`GitHub did not answer in ${ms / 1000} s`)),
+        ms,
+      );
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 // Postgres 23505: a unique index refused the row (TypeORM wraps the driver's error as `driverError`).
 function isUniqueViolation(error: unknown): boolean {
   const e = error as {
@@ -183,9 +205,9 @@ export class LoopDeployService {
     if (!this.github.isReady()) return [];
 
     try {
-      const subjects = await this.github.commitSubjects(
-        report.previousSha,
-        report.sha,
+      const subjects = await withinMs(
+        this.github.commitSubjects(report.previousSha, report.sha),
+        COMMIT_LOOKUP_MS,
       );
 
       return prNumbersFromSubjects(subjects);
