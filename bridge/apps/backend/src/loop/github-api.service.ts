@@ -1,4 +1,4 @@
-import { githubDispatcher } from '../common/github-dispatcher';
+import { fetchGithub } from '../common/github-dispatcher';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
@@ -650,7 +650,7 @@ export class GithubApiService {
     init: RequestInit = {},
     timeoutMs = TIMEOUT_MS,
   ): Promise<Response> {
-    const response = await fetch(`${API}/repos/${this.repo()}${path}`, {
+    const response = await fetchGithub(`${API}/repos/${this.repo()}${path}`, {
       ...init,
       headers: {
         Accept: 'application/vnd.github+json',
@@ -659,8 +659,7 @@ export class GithubApiService {
         Authorization: `Bearer ${this.token()}`,
       },
       signal: AbortSignal.timeout(timeoutMs),
-      dispatcher: githubDispatcher(),
-    } as RequestInit);
+    });
 
     if (!response.ok) {
       const body = (await response.json().catch(() => null)) as {

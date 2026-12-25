@@ -1,4 +1,4 @@
-import { githubDispatcher } from '../common/github-dispatcher';
+import { fetchGithub } from '../common/github-dispatcher';
 import { ConfigService } from '@nestjs/config';
 
 import { GithubApiService } from '../loop/github-api.service';
@@ -92,7 +92,7 @@ async function repoRequest(
   path: string,
   init: RequestInit = {},
 ): Promise<Response> {
-  return fetch(`${API}/repos/${repo}${path}`, {
+  return fetchGithub(`${API}/repos/${repo}${path}`, {
     ...init,
     headers: {
       Accept: 'application/vnd.github+json',
@@ -101,8 +101,7 @@ async function repoRequest(
       Authorization: `Bearer ${token}`,
     },
     signal: AbortSignal.timeout(TIMEOUT_MS),
-    dispatcher: githubDispatcher(),
-  } as RequestInit);
+  });
 }
 
 export interface RepoIssue {
@@ -317,15 +316,14 @@ export async function downloadRepoZip(
   try {
     arm();
 
-    const response = await fetch(`${API}/repos/${repo}/zipball/${sha}`, {
+    const response = await fetchGithub(`${API}/repos/${repo}/zipball/${sha}`, {
       headers: {
         Accept: 'application/vnd.github+json',
         'X-GitHub-Api-Version': '2022-11-28',
         Authorization: `Bearer ${token}`,
       },
       signal: abort.signal,
-      dispatcher: githubDispatcher(),
-    } as RequestInit);
+    });
 
     if (!response.ok || !response.body)
       throw new Error(`GitHub ${response.status} при скачивании архива`);
