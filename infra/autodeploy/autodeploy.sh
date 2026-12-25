@@ -13,8 +13,9 @@
 #      declarative files; the shell scripts in ~/bridge-pi are updated by hand on purpose: whatever is merged to
 #      main may change a stack, but should not be able to change what runs as the board's user without you
 #   2. deploy.sh ghcr stable / deploy-worker.sh ghcr stable roll the services
-#   3. it waits (MAX_WAIT_SECONDS) for every service to be at its replica count and the API to report a healthy
-#      database; if not, the services this deploy touched go back to their previous spec (`docker service rollback`),
+#   3. it waits (MAX_WAIT_SECONDS) until Swarm reports the update `completed` for every service whose task template the deploy changed (not merely until the replicas are up and the
+#      API answers: the old task does that while the new one starts), every service is at its replica count and the API reports a healthy database; if Swarm rolled the update back
+#      by itself that is a failure (it is not rolled back a second time), and a record that says «deployed» while other images run is corrected on the next pass; if not, the services this deploy touched go back to their previous spec (`docker service rollback`),
 #      the stack files go back too, and this release is remembered as failed so it is not retried every five
 #      minutes — the next release (or `status` + a manual deploy) is
 #
@@ -188,19 +189,62 @@ running_matches_release() { # digests in IMAGES order
   done
 }
 
-wait_healthy() {
-  local waited=0
-  # the old tasks are still counted for a moment after the update starts: ask twice, a few seconds apart
+# What Swarm itself says about an update of one service: UpdateStatus.State is `updating` while it replaces the tasks, `completed` when the new ones took over and held, and `rollback_started` /
+# `rollback_completed` / `paused` when it gave up (a failing health check, `failure_action: rollback` in the stack files). UpdateStatus.StartedAt tells OUR update from the one before it.
+# Why this is asked (2026-12-25, found on the cloud VM, same script shape): with start-first the OLD task keeps the replica count and the health URL answering while the new one starts — minutes, with this backend's
+# health check — and the service's SPEC names the new image from the moment of `docker stack deploy`. «Replicas are up, health answers, the spec has the new digest» was therefore true for a release that Swarm
+# rolled back two and a half minutes later; the pass wrote «deployed» and the board stayed on the old version with a record that said the new one.
+update_state() { docker service inspect "$1" --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' 2>/dev/null || true; }
+update_started() { docker service inspect "$1" --format '{{if .UpdateStatus}}{{.UpdateStatus.StartedAt}}{{end}}' 2>/dev/null || true; }
+template_hash() { docker service inspect "$1" --format '{{json .Spec.TaskTemplate}}' 2>/dev/null | sha256sum | cut -c1-16; }
+# "<name> <hash of the task template> <UpdateStatus.StartedAt or ->" for every service of both stacks. Only a change of the TASK TEMPLATE (image, env, resources, configs…) makes Swarm replace tasks and write an
+# UpdateStatus; a change of a label or of update_config does not — such a service is not waited for (it would never show an update).
+update_snapshot() {
+  for stack in bridge bridgew; do
+    docker stack services "$stack" --format '{{.Name}}' 2>/dev/null | while read -r name; do
+      echo "$name $(template_hash "$name") $(update_started "$name" | grep . || echo -)"
+    done
+  done
+}
+# pending | ready | failed — over the services whose task template this deploy changed (a service that did not exist before is not in the snapshot: it has no update to read, the replica check covers it)
+update_verdict() { # the snapshot taken before the deploy
+  local name hash started now_hash now_started st verdict=ready
+  while read -r name hash started; do
+    [ -n "$name" ] || continue
+    now_hash="$(template_hash "$name")"
+    [ "$now_hash" != "$hash" ] || continue
+    now_started="$(update_started "$name" | grep . || echo -)"
+    if [ "$now_started" = "$started" ]; then verdict=pending; continue; fi     # Swarm has not begun our update yet: the state still belongs to the previous one
+    st="$(update_state "$name")"
+    case "$st" in
+      completed) ;;
+      rollback_started|rollback_completed|rollback_paused|paused) echo failed; return 0;;
+      *) verdict=pending;;
+    esac
+  done <<<"$1"
+  echo "$verdict"
+}
+# 0 = every changed service was replaced and the API answers, 1 = out of time, 2 = Swarm rolled one of them back by itself
+wait_converged() { # the snapshot taken before the deploy
+  local waited=0 v
   while [ "$waited" -lt "$MAX_WAIT_SECONDS" ]; do
-    if healthy; then
-      sleep 8
-      healthy && return 0
+    v="$(update_verdict "$1")"
+    [ "$v" != failed ] || return 2
+    if [ "$v" = ready ] && healthy; then
+      sleep 8     # the old tasks are still counted for a moment after the update starts: ask twice, a few seconds apart
+      v="$(update_verdict "$1")"
+      [ "$v" != failed ] || return 2
+      if [ "$v" = ready ] && healthy; then return 0; fi
     fi
     sleep 10
     waited=$((waited + 10))
   done
-
   return 1
+}
+swarm_says() {
+  local name out=""
+  for name in bridge_backend bridge_frontend bridgew_worker; do out="${out:+$out, }$name: $(update_state "$name" || true)"; done
+  echo "$out"
 }
 
 if [ "${1:-}" = status ]; then
@@ -212,6 +256,7 @@ if [ "${1:-}" = status ]; then
     read -r soak_id soak_ready _ soak_prs < "$STATE_DIR/soak.txt"
     if [ "${soak_ready:-0}" -gt "$(date +%s)" ]; then echo "soak:      release $soak_id waits $(( (soak_ready - $(date +%s) + 59) / 60 )) more min (${soak_prs:--})"; else echo "soak:      none pending (last decision for release $soak_id)"; fi
   fi
+  echo "swarm update state: $(swarm_says)   (rollback_completed = Swarm took the last release back; the services run the previous one)"
   docker service ls --format '  {{.Name}} {{.Replicas}} {{.Image}}' | sed -E 's/@sha256:[a-f0-9]+//' | grep -E '  (bridge|bridgew)_' | sort || true
   exit 0
 fi
@@ -254,7 +299,16 @@ done
 release_id="$(printf '%s %s' "$sha" "$digests" | sha256sum | cut -c1-16)"
 
 if [ "$release_id" = "$(cut -d' ' -f1 "$STATE_DIR/deployed.txt" 2>/dev/null || true)" ]; then
-  exit 0   # up to date, say nothing
+  # shellcheck disable=SC2086
+  if running_matches_release $digests 2>/dev/null; then
+    exit 0   # up to date, say nothing
+  fi
+  # The record says this release is deployed, but the services run other images: an earlier pass wrote «deployed» and Swarm rolled the release back afterwards (or someone deployed another build by hand).
+  # Left alone the board would say «up to date» for ever on the old version. The release is marked failed (not retried until a newer one is published), the record is dropped and the owner is told.
+  echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/failed.txt"; rm -f "$STATE_DIR/deployed.txt"
+  report_deploy rolled_back "$sha" 'recorded as deployed, but the services run other images (Swarm rolled it back, or another build was deployed by hand)'
+  notify "🔴 Pi: версия ${sha:0:8} записана как развёрнутая, но сервисы работают на других образах ($(swarm_says)) — она не удержалась" "ничего срочного — плата работает, эта версия не повторяется до выхода новой. 1) что откатил Swarm и почему: docker service ps bridge_backend --no-trunc | head -6 (колонка ERROR); 2) лог упавшей задачи: docker logs <имя задачи со статусом Failed> 2>&1 | tail -40; 3) вставьте это сообщение и вывод в сессию Claude — версия чинится новым PR. Если вы разворачивали сами (deploy.sh local) — ничего."
+  exit 1
 fi
 if [ "$release_id" = "$(cut -d' ' -f1 "$STATE_DIR/failed.txt" 2>/dev/null || true)" ]; then
   log "release $release_id (${sha:0:8}) already failed here — waiting for a newer one"
@@ -322,6 +376,7 @@ grep -q '^services:' "$work/bridge-pi.yml" && grep -q '^services:' "$work/worker
 
 # --- deploy
 before="$(services_snapshot)"
+update_before="$(update_snapshot)"
 backup="$STATE_DIR/previous-files"
 rm -rf "$backup"; mkdir -p "$backup"
 for file in "${SERVICES_FILE_GLOB[@]}"; do
@@ -332,9 +387,12 @@ done
 deploy_failed=0
 ( cd "$BRIDGE_DIR" && ./deploy.sh ghcr stable && ./deploy-worker.sh ghcr stable ) || deploy_failed=1
 
-if [ "$deploy_failed" = 0 ] && wait_healthy; then
+wait_rc=1
+if [ "$deploy_failed" = 0 ]; then wait_converged "$update_before" && wait_rc=0 || wait_rc=$?; fi
+
+if [ "$wait_rc" = 0 ] || [ "$wait_rc" = 2 ]; then
   # shellcheck disable=SC2086
-  if running_matches_release $digests; then
+  if [ "$wait_rc" = 0 ] && running_matches_release $digests; then
     echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/deployed.txt"
     rm -f "$STATE_DIR/failed.txt"
     inform "✅ Pi: развёрнута версия ${sha:0:8} (релиз $release_id${sig_note})" "ничего."
@@ -342,12 +400,13 @@ if [ "$deploy_failed" = 0 ] && wait_healthy; then
     exit 0
   fi
 
-  # healthy, but on the old images: Swarm already rolled back. Rolling back again would go FORWARD to the bad one.
+  # Swarm already rolled back (it said so while we waited, or the images are the old ones). Rolling back again would go FORWARD to the bad one.
+  [ "$wait_rc" != 2 ] || log "release $release_id: Swarm rolled the update back by itself ($(swarm_says))"
   for file in "${SERVICES_FILE_GLOB[@]}"; do
     [ -f "$backup/$file" ] && cp "$backup/$file" "$BRIDGE_DIR/$file"
   done
   echo "$release_id ${sha:0:8} $(date -u +%FT%TZ)" > "$STATE_DIR/failed.txt"
-  notify "🔴 Pi: версия ${sha:0:8} не прошла проверку Swarm — он сам откатил сервисы на предыдущую" "ничего срочного — сайт работает на предыдущей версии, этот релиз больше не повторяется. Причину ищите в новом PR: вставьте это сообщение в сессию Claude; руками откатывать не нужно."
+  notify "🔴 Pi: версия ${sha:0:8} не прошла проверку Swarm — он сам откатил сервисы на предыдущую ($(swarm_says))" "ничего срочного — сайт работает на предыдущей версии, этот релиз больше не повторяется. Причину смотрите: docker service ps bridge_backend --no-trunc | head -6 (колонка ERROR) и docker logs <имя задачи со статусом Failed> 2>&1 | tail -40. Исправляется новым PR: вставьте это сообщение в сессию Claude; руками откатывать не нужно."
   report_deploy rolled_back "$sha" 'Swarm rolled the services back to the previous images'
   exit 1
 fi
@@ -359,6 +418,8 @@ while read -r name index; do
   [ -n "$name" ] || continue
   old="$(printf '%s\n' "$before" | awk -v n="$name" '$1==n {print $2}')"
   if [ -n "$old" ] && [ "$old" != "$index" ]; then
+    # a second `docker service rollback` swaps the previous and the current spec again — it would put the FAILED release back
+    case "$(update_state "$name")" in rollback_*) log "$name was already rolled back by Swarm"; continue;; esac
     docker service rollback "$name" >/dev/null 2>&1 && log "rolled back $name" || log "could not roll back $name"
   fi
 done <<<"$after"

@@ -11,7 +11,7 @@ merge to main
             └─ white, pipe-autodeploy.timer (every 5 min): autodeploy.sh
                  new `stable` (3 image digests + commit) ≠ deployed?
                    fetch the stack files of that commit → ./deploy.sh ghcr stable → ./deploy-worker.sh ghcr stable
-                   wait for every service at its replica count + API `database: true`
+                   wait until Swarm says `completed` for every service whose tasks changed, every service is at its replica count + API `database: true`
                    ✓ record + message      ✗ roll back the touched services, restore the old stack files, remember the failure
 ```
 
@@ -36,6 +36,13 @@ merge to main
   every five minutes**: it is remembered as failed until a newer release appears;
 - if **Swarm itself** already rolled the backend back (`failure_action: rollback` in the stack), the script notices the running images are
   not the release's, records the failure, and does *not* roll back again — that would go forward to the bad version;
+- **Swarm's rollback comes late, and the script waits for it** (found 2026-12-25 on the cloud VM, which has the same shape): with start-first the *old* task keeps the replicas up and the API
+  answering while the new one starts (minutes with this backend's health check), and the service spec names the new image from the moment of `docker stack deploy` — so «replicas up, API answers,
+  images are the new ones» was true for a release Swarm took back two and a half minutes later, and the pass recorded «deployed». Now the pass waits for `UpdateStatus.State = completed` of every
+  service whose **task template** changed (a label or an `update_config` change makes no new tasks and no UpdateStatus, so it is not waited for), and `rollback_*` / `paused` is a failure: it is
+  recorded as failed, the owner is told with the commands to see why (`docker service ps bridge_backend --no-trunc`, `docker logs <failed task>`), and nothing is rolled back a second time.
+  A record that says «deployed» while the services run other images (an older version of this script wrote those, or someone deployed another build by hand) is corrected on the next pass: the release is
+  marked failed, the record dropped, the owner told. `autodeploy.sh status` shows Swarm's update state.
 - registry/GitHub unreachable, a missing `stable` tag, an empty or wrong stack file → nothing happens (quietly or with a message);
 - database migrations run forward with the new backend and are **not** rolled back: keep them additive.
 
