@@ -1,8 +1,9 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { ENTITIES } from '../config/entities';
 import { CORE_ENTITIES } from '../config/entities.core';
-import { INTERACTIVE_ENTITIES } from '../config/entities.interactive';
 import { SATELLITE_ENTITIES } from '../config/entities.satellite';
 import {
   KNOWN_UPWARD_IMPORTS,
@@ -34,7 +35,24 @@ describe('module map', () => {
 
   it('reads the sources (the checks below are not vacuous)', () => {
     expect(sourceFiles(SRC).length).toBeGreaterThan(200);
-    expect(upwardImports(SRC).length).toBeGreaterThan(0);
+    // There is no real upward import left (decisions D2–D4), so the scanner is proven on a tiny tree with one: a core module importing a satellite.
+    const tree = mkdtempSync(join(tmpdir(), 'module-map-'));
+
+    try {
+      mkdirSync(join(tree, 'auth'));
+      mkdirSync(join(tree, 'vector'));
+      writeFileSync(join(tree, 'vector', 'v.ts'), 'export const v = 1;\n');
+      writeFileSync(
+        join(tree, 'auth', 'a.ts'),
+        "import { v } from '../vector/v';\nexport const a = v;\n",
+      );
+
+      expect(
+        upwardImports(tree).map((edge) => `${edge.from} -> ${edge.to}`),
+      ).toEqual(['auth -> vector']);
+    } finally {
+      rmSync(tree, { recursive: true, force: true });
+    }
   });
 
   // A lower ring must not depend on a higher one. The exceptions that exist today are listed in rings.ts; the list may only shrink.
@@ -67,11 +85,7 @@ describe('module map', () => {
 
 describe('entity lists by ring', () => {
   it('put together give exactly ENTITIES, each entity once', () => {
-    const parts = [
-      ...CORE_ENTITIES,
-      ...INTERACTIVE_ENTITIES,
-      ...SATELLITE_ENTITIES,
-    ];
+    const parts = [...CORE_ENTITIES, ...SATELLITE_ENTITIES];
 
     expect(parts).toEqual(ENTITIES);
     expect(new Set(parts).size).toBe(parts.length);

@@ -1,18 +1,16 @@
 // The module map of bridge's backend (CORE-SPLIT S0): which ring every feature module belongs to.
 //
 //   core        — sign-in, the parcel relay, Worker jobs, alerts: what must keep answering when everything else is down.
-//   interactive — a person's own path that still depends on the core (today only `chat`; where it finally lives is decision D2).
 //   satellite   — every other feature: background work and pages that call the core, never the other way round.
 //
-// The rule (module-map.spec.ts): a module may import only from its own ring or a lower one. An import that points UP is a known
-// exception listed in KNOWN_UPWARD_IMPORTS and nowhere else; the list can only shrink — a new one fails the test, and so does a fixed one
-// that is still listed. Nothing here changes how the app runs: a later stage (BRIDGE_ROLE) will build a process from a ring.
-export type Ring = 'core' | 'interactive' | 'satellite';
+// The rule (module-map.spec.ts): a module may import only from its own ring or a lower one. An import that points UP would be a known
+// exception listed in KNOWN_UPWARD_IMPORTS; since decisions D2–D4 (2026-12-25) there are none, and a new one fails the test.
+// (An `interactive` ring for `chat` existed until D2 put the chat in the core.) Nothing here changes how the app runs: a later stage (BRIDGE_ROLE) will build a process from a ring.
+export type Ring = 'core' | 'satellite';
 
 export const RING_ORDER: Record<Ring, number> = {
   core: 0,
-  interactive: 1,
-  satellite: 2,
+  satellite: 1,
 };
 
 // Every directory of src/ that holds a feature module. A new module without a line here fails the test: choosing its ring is part of adding it.
@@ -20,6 +18,8 @@ export const MODULE_RINGS: Record<string, Ring> = {
   // core
   'alert-relay': 'core', // the relay of infrastructure alerts (notify-telegram) — decision D4: alarms must not depend on the satellites
   auth: 'core',
+  // a person's own path; its facts about Improve and the boards come through SystemFactsSources, which the satellites fill (decision D2)
+  chat: 'core',
   leader: 'core',
   logs: 'core',
   oauth: 'core',
@@ -36,8 +36,6 @@ export const MODULE_RINGS: Record<string, Ring> = {
   users: 'core',
   vpn: 'core', // Worker's way out to the network: worker/ calls it directly
   worker: 'core',
-  // interactive (decision D2: stays here until it is decided where chat lives)
-  chat: 'interactive',
   // satellite
   boards: 'satellite', // decision D4: the fleet's reports and decisions; its alert relay is the core's `alert-relay`
   channels: 'satellite',
@@ -85,14 +83,9 @@ export const COMPOSITION_FILES: readonly string[] = [
 // A file that sits in a shared directory but belongs to one ring: the entity lists (see config/entities.ts) are checked as that ring's code.
 export const FILE_RING_OVERRIDES: Record<string, Ring> = {
   'config/entities.core.ts': 'core',
-  'config/entities.interactive.ts': 'interactive',
   'config/entities.satellite.ts': 'satellite',
 };
 
 // "importer -> imported" pairs (module names) where a lower ring imports a higher one. Fixing one means deleting its line here.
-export const KNOWN_UPWARD_IMPORTS: readonly string[] = [
-  // chat's «fix a PR» card and its board-related answers call into improve/boards; to be inverted (a satellite registers its card with chat)
-  // before chat can join the core.
-  'chat -> boards',
-  'chat -> improve',
-];
+// Empty since 2026-12-25: `chat -> boards` and `chat -> improve` were inverted (the satellites register their part of the chat's system facts).
+export const KNOWN_UPWARD_IMPORTS: readonly string[] = [];

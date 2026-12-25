@@ -1,7 +1,9 @@
+import { ImproveChatFacts } from '../improve/improve-chat-facts';
 import {
   ChatSystemFactsService,
   lastUserMessage,
 } from './chat-system-facts.service';
+import { SystemFactsSources } from './system-facts-sources';
 
 const NOW = new Date('2026-11-27T12:00:00Z');
 const minutesAgo = (m: number) => new Date(NOW.getTime() - m * 60_000);
@@ -13,6 +15,8 @@ function setup(
     job?: object | null;
     linkedJob?: object | null;
     workers?: object[];
+    // a process without the satellites: nothing registered in the registry
+    noSatellites?: boolean;
   } = {},
 ) {
   const runs = {
@@ -95,14 +99,21 @@ function setup(
       ],
     }),
   };
+  // The satellites' part goes through the registry, as in the app: Improve's real source over the mocked repository, the boards' drift view.
+  const sources = new SystemFactsSources();
+
+  if (!over.noSatellites) {
+    new ImproveChatFacts(runs as never, sources).onModuleInit();
+    sources.registerDrift({ view: (userId, now) => drift.view(userId, now) });
+  }
+
   const service = new ChatSystemFactsService(
-    runs as never,
     jobs as never,
     workers as never,
     dataSource as never,
     appLogs as never,
     access as never,
-    drift as never,
+    sources,
   );
 
   return { service, runs, jobs, workers, dataSource, appLogs, access, drift };
@@ -211,6 +222,45 @@ describe('ChatSystemFactsService.forMessage', () => {
     drift.view.mockRejectedValue(new Error('no boards'));
 
     expect(await service.forMessage(1, 'что сломалось?')).toContain('Workers');
+  });
+
+  // CORE-SPLIT D2: the chat lives in the core; in a process without the satellites their part is missing — and the facts say so.
+  it('without the satellites it says what it could not check, and does not claim that nothing is failing', async () => {
+    const { service, runs, jobs } = setup({ noSatellites: true });
+
+    jobs.find.mockResolvedValue([]);
+
+    const text = (await service.forMessage(1, 'что сломалось?')) ?? '';
+
+    expect(runs.find).not.toHaveBeenCalled();
+    expect(text).toContain('Not available here');
+    expect(text).toContain('Improve runs and their questions');
+    expect(text).toContain('boards drift');
+    expect(text).not.toContain('Nothing is failing: no drift');
+  });
+
+  it('without the satellites a run number still finds its Worker job, and «recent» lists the jobs', async () => {
+    const { service } = setup({
+      noSatellites: true,
+      job: {
+        id: 5,
+        status: 'failed',
+        model: 'sonnet',
+        errorMessage: 'x',
+        logs: '',
+        createdAt: minutesAgo(9),
+        startedAt: null,
+        finishedAt: null,
+      },
+    });
+
+    const detail = await service.explain(1, 5);
+
+    expect(detail.run).toBeNull();
+    expect(detail.job?.id).toBe(5);
+    expect(
+      (await service.recent(1, 5)).every((row) => row.source === 'worker-job'),
+    ).toBe(true);
   });
 });
 

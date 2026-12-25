@@ -2,7 +2,7 @@
 // (ChatSystemFactsService) reads the database; this decides and words. Everything here is READ-ONLY by construction: the snapshot is text, and the only
 // way a chat changes anything is still the `pipe-action` card the person presses.
 
-import type { DriftView } from '../boards/drift';
+import type { DriftFacts } from './system-facts-sources';
 import { logExcerpt } from '../worker/run-history';
 
 export type FactsIntent = { kind: 'broken' } | { kind: 'explain'; id: number };
@@ -71,7 +71,9 @@ export interface SystemSnapshot {
   failedJobs: FailedJob[];
   /** Improve runs waiting for the owner's answers (A6). */
   awaitingAnswers: number;
-  drift: DriftView | null;
+  drift: DriftFacts | null;
+  /** Sources that are not in this process (a satellite that is down, or not part of it): said, not taken for «nothing failing». */
+  unavailable?: string[];
   workers: { online: string[]; offline: string[] };
 }
 
@@ -208,10 +210,24 @@ export function renderBroken(snapshot: SystemSnapshot): string {
     }
   }
 
+  const unavailable = snapshot.unavailable ?? [];
+
+  if (unavailable.length > 0) {
+    lines.push('', '## Not available here');
+
+    for (const what of unavailable) {
+      lines.push(
+        `- ${what}: not available in this process (the satellites are down, or not part of it) — not checked.`,
+      );
+    }
+  }
+
   if (problems === 0 && snapshot.alerts.length === 0) {
     lines.push(
       '',
-      'Nothing is failing: no drift, no failed runs or jobs and no warnings in the log.',
+      unavailable.length > 0
+        ? 'Nothing is failing in what could be checked here (see «Not available here»).'
+        : 'Nothing is failing: no drift, no failed runs or jobs and no warnings in the log.',
     );
   }
 

@@ -28,6 +28,8 @@ import { UpsReport } from './entities/ups-report.entity';
 import { RouterReport } from './entities/router-report.entity';
 import { RouterReboot } from './entities/router-reboot.entity';
 import { ScriptUpdate } from './entities/script-update.entity';
+import { ChatModule } from '../chat/chat.module';
+import { BoardsChatFacts } from './boards-chat-facts';
 
 @Module({
   imports: [
@@ -46,11 +48,13 @@ import { ScriptUpdate } from './entities/script-update.entity';
       BoardAutoUpdateSettings,
       Job,
     ]),
+    ChatModule, // the chat's system facts (CORE-SPLIT D2)
     AuthModule,
     TelegramModule,
   ],
   controllers: [BoardsAgentController, BoardsController],
   providers: [
+    BoardsChatFacts,
     BoardsService,
     NasService,
     RestoreDrillService,

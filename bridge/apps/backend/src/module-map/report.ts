@@ -3,7 +3,6 @@
 import { join } from 'path';
 
 import { CORE_ENTITIES } from '../config/entities.core';
-import { INTERACTIVE_ENTITIES } from '../config/entities.interactive';
 import { SATELLITE_ENTITIES } from '../config/entities.satellite';
 import { MODULE_RINGS, RING_ORDER } from './rings';
 import { sourceFiles, upwardImports } from './scan';
@@ -55,11 +54,9 @@ const totals = (ring: string) =>
     .filter((row) => row.ring === ring)
     .reduce((sum, row) => sum + row.lines, 0);
 
+console.log(`\ncore ${totals('core')} lines, satellite ${totals('satellite')}`);
 console.log(
-  `\ncore ${totals('core')} lines, interactive ${totals('interactive')}, satellite ${totals('satellite')}`,
-);
-console.log(
-  `entity lists: core ${CORE_ENTITIES.length}, interactive ${INTERACTIVE_ENTITIES.length}, satellite ${SATELLITE_ENTITIES.length}`,
+  `entity lists: core ${CORE_ENTITIES.length}, satellite ${SATELLITE_ENTITIES.length}`,
 );
 console.log(
   `imports pointing up (known exceptions): ${

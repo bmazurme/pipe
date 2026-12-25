@@ -1,4 +1,7 @@
 import { ApiKey } from '../auth/entities/api-key.entity';
+import { Chat } from '../chat/entities/chat.entity';
+import { ChatAttachment } from '../chat/entities/chat-attachment.entity';
+import { ChatMessage } from '../chat/entities/chat-message.entity';
 import { AuthIdentity } from '../auth/entities/auth-identity.entity';
 import { EmergencyKey } from '../auth/entities/emergency-key.entity';
 import { RecoveryCode } from '../auth/entities/recovery-code.entity';
@@ -60,4 +63,8 @@ export const CORE_ENTITIES = [
   AppLog,
   SecurityEvent,
   TelegramChat,
+  // chat (decision D2 of CORE-SPLIT: the chat is core)
+  Chat,
+  ChatMessage,
+  ChatAttachment,
 ];
