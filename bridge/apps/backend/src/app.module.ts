@@ -15,6 +15,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
 import { HabrModule } from './habr/habr.module';
 import { VectorModule } from './vector/vector.module';
 import { ImproveModule } from './improve/improve.module';
+import { AlertRelayModule } from './alert-relay/alert-relay.module';
 import { BoardsModule } from './boards/boards.module';
 import { LabModule } from './lab/lab.module';
 import { LogsModule } from './logs/logs.module';
@@ -70,6 +71,7 @@ import { TypeOrmModuleConfig } from './config/type-orm.config';
     HabrModule,
     VectorModule,
     LabModule,
+    AlertRelayModule,
     BoardsModule,
     RotationModule,
     LogsModule,

@@ -3557,30 +3557,6 @@
         ]
       }
     },
-    "/api/v1/boards/agent/alert": {
-      "post": {
-        "operationId": "BoardsAgentController_alert",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BoardAlertDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "BoardsAgent"
-        ]
-      }
-    },
     "/api/v1/boards/agent/metrics": {
       "post": {
         "operationId": "BoardsAgentController_boardMetrics",
@@ -6921,6 +6897,30 @@
         },
         "tags": [
           "LabDigest"
+        ]
+      }
+    },
+    "/api/v1/boards/agent/alert": {
+      "post": {
+        "operationId": "AlertRelayController_alert",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BoardAlertDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "AlertRelay"
         ]
       }
     },
@@ -11970,26 +11970,6 @@
           "label"
         ]
       },
-      "BoardAlertDto": {
-        "type": "object",
-        "properties": {
-          "host": {
-            "type": "string"
-          },
-          "text": {
-            "type": "string",
-            "maxLength": 4000,
-            "pattern": "\\S"
-          },
-          "urgent": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "host",
-          "text"
-        ]
-      },
       "BoardMetricsDto": {
         "type": "object",
         "properties": {
@@ -15518,6 +15498,26 @@
             }
           }
         }
+      },
+      "BoardAlertDto": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 4000,
+            "pattern": "\\S"
+          },
+          "urgent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "host",
+          "text"
+        ]
       },
       "MarkRotatedDto": {
         "type": "object",
