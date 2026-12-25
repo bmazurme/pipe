@@ -30,12 +30,14 @@ export const MODULE_RINGS: Record<string, Ring> = {
   security: 'core',
   storage: 'core',
   telegram: 'core', // sending alerts and the delivery outbox; the command poller lives in `loop` (decision D3)
+  // bridge's own way to Telegram/GitHub (decision D4): it publishes its proxy IN THIS PROCESS (common/tunnel-proxy.ts) for `telegram`'s sending
+  tunnel: 'core',
   uploads: 'core',
   users: 'core',
   vpn: 'core', // Worker's way out to the network: worker/ calls it directly
   worker: 'core',
   // satellite
-  boards: 'satellite', // decision D4: the Pi fleet may have to move into the core
+  boards: 'satellite', // decision D4: the fleet's reports and decisions; its alert relay is the core's `alert-relay`
   channels: 'satellite',
   dashboard: 'satellite',
   'external-heartbeat': 'satellite',
@@ -54,7 +56,6 @@ export const MODULE_RINGS: Record<string, Ring> = {
   router: 'satellite',
   tasks: 'satellite',
   time: 'satellite',
-  tunnel: 'satellite', // decision D4, like boards
   usage: 'satellite',
   vector: 'satellite',
 };
