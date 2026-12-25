@@ -17,7 +17,10 @@
 #   - the SAFETY check no other deploy has: while this database's own term is epoch 0 (this site is not the leader), the new backend must still report `leader:false` on /health/leader. A release that
 #     makes the VM claim leadership is a failure, rolled back, never «deployed»;
 #   - it does nothing while `bridge_backend` is wanted at 0 replicas (the VM was fenced or is following the home after a failback) and when there is no stack yet (cloud-stack.sh deploys the first one);
-#   - the worker container (`pipe-worker-vm`) is NOT touched here: replacing it would kill a running job. It has its own timer, worker-update.sh, which waits for an idle worker, proves the new image (ready + selftest) and rolls back;
+#   - the worker container (`pipe-worker-vm`) is never REPLACED here (that would kill a running job; it has its own timer, worker-update.sh, which waits for an idle worker, proves the new image and rolls back). It is only PAUSED for the minutes a new
+#     backend starts, and only while it is idle (the same `docker top` test as worker-update.sh): on this 2 GB VM the old backend, the new one and the worker's 512 MB did not fit together (2026-12-25: the new backend printed nothing for 150 s while
+#     the kernel killed the worker three times in the same minutes). A busy worker is left running, a stop that fails is only logged, and the worker is started again on EVERY way out of the pass (an EXIT trap; a pass that was killed outright
+#     is caught by the next one through STATE_DIR/worker-paused). PAUSE_WORKER=off disables it. The pool: this is one of several workers (home boards, other sites) — its jobs wait or go to the others for a few minutes;
 #   - it REPORTS every release's outcome to bridge (POST /api/v1/loop/deploys, site `vm`), like white's does: a release that came up is recorded and lifts a pause that an earlier failed release set; one that did not come up
 #     stops the automation (only when this VM's bridge is the one that serves — the endpoint ignores a standby's failure for the pause) and tells the owner which PRs were in it. Needs BRIDGE_API_KEY (the owner's boards-only key,
 #     the same one the cloud agent uses; the installer copies it, never printing it); without it nothing is reported. Two ways to reach bridge, tried in this order (API_URLS): the public name (which follows the leader —
@@ -25,7 +28,7 @@
 #     The «Облако (VM)» tile (infra/cloudagent) shows the running commit (VERSION_FILE) and the age of `last-current` — touched on every pass where the VM is up to date, so a VM that has fallen behind (a failed or held release,
 #     a stuck timer) turns into a remark after 26 h and a problem after 50 h.
 #   - it asks this VM's own backend whether reports releases are still signed (SIGNING_URL, no key needed) after every deploy and on every up-to-date pass, and tells the owner once when signing vanished, a key does not read or a key is gone (signing_check);
-# Settings (/etc/pipe-vm-autodeploy.env): OWNER, REPO, STATE_DIR (/var/lib/pipe-vm-autodeploy), MAX_WAIT_SECONDS (420; POLL_SECONDS 10 and SETTLE_SECONDS 8 are test hooks), SOAK_MINUTES (30), VERIFY_SIGNATURES (off|warn|enforce, default warn; needs cosign), NOTIFY_CMD (optional), BRIDGE_API_KEY (optional, see above), SITE_ID (vm), API_URLS (space-separated, tried in order), LIB.
+# Settings (/etc/pipe-vm-autodeploy.env): OWNER, REPO, STATE_DIR (/var/lib/pipe-vm-autodeploy), MAX_WAIT_SECONDS (420; POLL_SECONDS 10 and SETTLE_SECONDS 8 are test hooks), PAUSE_WORKER (on|off, default on), WORKER_CONTAINER (pipe-worker-vm), SOAK_MINUTES (30), VERIFY_SIGNATURES (off|warn|enforce, default warn; needs cosign), NOTIFY_CMD (optional), BRIDGE_API_KEY (optional, see above), SITE_ID (vm), API_URLS (space-separated, tried in order), LIB.
 set -euo pipefail
 
 OWNER="${OWNER:-bmazurme}"
@@ -36,6 +39,8 @@ MAX_WAIT_SECONDS="${MAX_WAIT_SECONDS:-420}"
 POLL_SECONDS="${POLL_SECONDS:-10}"        # how often health is asked while waiting (a test hook)
 SETTLE_SECONDS="${SETTLE_SECONDS:-8}"      # the old tasks are still counted for a moment after an update starts: ask twice, this far apart
 SOAK_MINUTES="${SOAK_MINUTES:-30}"
+PAUSE_WORKER="${PAUSE_WORKER:-on}"
+WORKER_CONTAINER="${WORKER_CONTAINER:-pipe-worker-vm}"
 VERIFY_SIGNATURES="${VERIFY_SIGNATURES:-warn}"
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:3300/api/v1/health}"
 LEADER_URL="${LEADER_URL:-http://127.0.0.1:3300/api/v1/health/leader}"
@@ -194,6 +199,36 @@ running_matches_release() { # backend digest, frontend digest
     case "$spec" in *"@$2"*) ;; *) return 1;; esac
   done
 }
+# --- making room for a new backend: the worker container waits while it starts
+# idle = nothing in the container but the worker process itself and its tunnel (worker-update.sh's test); when `docker top` does not answer the worker counts as BUSY — never stop what cannot be seen.
+worker_running() { [ -n "$(docker ps -q --filter "name=^${WORKER_CONTAINER}\$" 2>/dev/null)" ]; }
+worker_busy() {
+  local procs extra
+  procs="$(docker top "$WORKER_CONTAINER" -eo pid,args 2>/dev/null)" || return 0
+  [ -n "$procs" ] || return 0
+  extra="$(printf '%s\n' "$procs" | tail -n +2 | awk '{ $1 = ""; sub(/^[[:space:]]+/, ""); print }' | grep -vE '^(node dist/index\.js|xray run )' | grep -c . || true)"
+  [ "${extra:-0}" -gt 0 ]
+}
+pause_worker() { # never fails the pass
+  [ "$PAUSE_WORKER" = off ] && return 0
+  worker_running || return 0
+  if worker_busy; then log "the worker is busy — it keeps running during the update (a job is never stopped for a deploy)"; return 0; fi
+  if docker stop --time 30 "$WORKER_CONTAINER" >/dev/null 2>&1; then
+    date -u +%FT%TZ > "$STATE_DIR/worker-paused"; log "the idle worker is paused while the new backend starts (it is started again when the update settles)"
+  else log "could not pause the worker — updating with it running"; fi
+  return 0
+}
+resume_worker() { # also the EXIT trap, so it must never fail and never print a secret
+  [ -f "$STATE_DIR/worker-paused" ] || return 0
+  if docker start "$WORKER_CONTAINER" >/dev/null 2>&1; then
+    rm -f "$STATE_DIR/worker-paused" "$STATE_DIR/worker-paused-told"; log "the worker is started again"
+  elif [ ! -f "$STATE_DIR/worker-paused-told" ]; then
+    : > "$STATE_DIR/worker-paused-told"
+    alert "VM: the worker ($WORKER_CONTAINER) was paused for the update and did not start again" "1) sudo docker start $WORKER_CONTAINER; 2) если не стартует — sudo $LIB/worker-vm.sh status и sudo $LIB/worker-vm.sh start (образ и ключ сохранены в томе); 3) пока воркер стоит, задачи берут другие воркеры; следующий проход автодеплоя тоже попробует его запустить."
+  fi
+  return 0
+}
+
 # this site is NOT the leader while its database's own term is epoch 0 (cloud-stack.sh set it): then the backend must say so
 fenced_by_term() { local t; t="$(bash "$LIB/bridge-pg.sh" own-term 2>/dev/null | tail -1)"; [ "${t%%|*}" = 0 ]; }
 fence_holds() { fenced_by_term || return 0; local body; body="$(curl -s --max-time 10 "$LEADER_URL" || true)"; case "$body" in *'"leader":true'*) return 1;; *) return 0;; esac; }
@@ -257,6 +292,7 @@ if [ "${1:-}" = status ]; then
   echo "published: $(release_sha 2>/dev/null || echo '<unreachable>')"
   if [ -f "$STATE_DIR/last-current" ]; then echo "up to date as of: $(( ($(date +%s) - $(date -r "$STATE_DIR/last-current" +%s)) / 60 )) min ago"; else echo "up to date as of: never recorded"; fi
   [ -s "$STATE_DIR/alerts.log" ] && { echo "last alerts:"; tail -3 "$STATE_DIR/alerts.log" | sed 's/^/  /'; }
+  [ ! -f "$STATE_DIR/worker-paused" ] || echo "worker:    PAUSED by a deploy since $(cat "$STATE_DIR/worker-paused") (the next pass starts it again)"
   echo "swarm update state: $(swarm_says)   (rollback_completed = Swarm took the last release back; the services run the previous one)"
   docker service ls --format '  {{.Name}} {{.Replicas}} {{.Image}}' | sed -E 's/@sha256:[a-f0-9]+//' | grep -E '  bridge_' | sort || true
   exit 0
@@ -267,6 +303,7 @@ case "$VERIFY_SIGNATURES" in off|warn|enforce) ;; *) log "VERIFY_SIGNATURES must
 
 exec 9>"$STATE_DIR/lock"
 flock -n 9 || { log "another pass is running"; exit 0; }
+resume_worker      # a pass that was killed outright (power, OOM) cannot have run its trap: the worker it paused is started here
 
 # --- is there a stack to keep current, and does anyone want it running?
 w_back="$(wanted bridge_backend)"
@@ -333,11 +370,13 @@ deploy_failed=0
 b_before="$(update_started bridge_backend)"; f_before="$(update_started bridge_frontend)"
 b_changed=1; case "$old_backend" in *"@$backend_d"*) b_changed=0;; esac
 f_changed=1; case "$old_frontend" in *"@$frontend_d"*) f_changed=0;; esac
+[ "$b_changed" = 0 ] || { trap resume_worker EXIT; pause_worker; }   # only a new BACKEND is heavy to start
 docker service update --with-registry-auth --image "$b_ref" --detach=true bridge_backend >/dev/null || deploy_failed=1
 [ "$deploy_failed" = 1 ] || docker service update --with-registry-auth --image "$f_ref" --detach=true bridge_frontend >/dev/null || deploy_failed=1
 
 wait_rc=1
 if [ "$deploy_failed" = 0 ]; then wait_converged "$b_before" "$f_before" "$b_changed" "$f_changed" && wait_rc=0 || wait_rc=$?; fi
+resume_worker
 
 if [ "$wait_rc" = 0 ]; then
   if ! running_matches_release "$backend_d" "$frontend_d"; then

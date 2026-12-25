@@ -46,6 +46,11 @@ case "\$1 \$2" in
   "service rollback") k=f; [ "\$3" = bridge_backend ] && k=b
      if [ -f "\$S/prev_\$k" ]; then cur="\$(cat "\$S/img_\$k")"; cp "\$S/prev_\$k" "\$S/img_\$k"; printf '%s' "\$cur" > "\$S/prev_\$k"; fi
      echo rollback_completed > "\$S/state_\$k" ;;
+  # the worker container: it exists when \$W/running does; \$W/procs is what is inside it (FAKE_TOP_FAIL: docker top does not answer)
+  "ps -q") [ -f "$T/worker/running" ] && echo abc123 ;;
+  "top pipe-worker-vm") [ -z "\${FAKE_TOP_FAIL:-}" ] || exit 1; echo "PID ARGS"; cat "$T/worker/procs" 2>/dev/null || echo "1 node dist/index.js" ;;
+  "stop --time") [ -z "\${FAKE_STOP_FAIL:-}" ] || exit 1; rm -f "$T/worker/running" ;;
+  "start pipe-worker-vm") [ -z "\${FAKE_START_FAIL:-}" ] || exit 1; : > "$T/worker/running" ;;
 esac
 exit 0
 SH
@@ -106,7 +111,7 @@ reset; NOTIFY_LEVEL=all NOTIFY_CMD="$T/notify" AD; grep -q 'deployed (still fenc
 rm -f "$T/sent"; reset; NOTIFY_CMD="$T/notify" AD; [ ! -e "$T/sent" ] && grep -q 'deployed (still fenced, healthy)' "$T/state/alerts.log"; check "default level (alarms): a good release is in alerts.log, and Telegram hears nothing" $?
 rm -f "$T/sent"; reset; FAKE_UPDATE_FAIL=1 NOTIFY_CMD="$T/notify" AD; grep -q 'did not' "$T/sent" && grep -q 'ЧТО СДЕЛАТЬ' "$T/sent"; check "default level (alarms): a release that did not hold still reaches Telegram, with what to do" $?
 ! grep -q 'loop/deploys' "$LOG"; check "no BRIDGE_API_KEY: nothing is reported to bridge (silent, the deploy is unaffected)" $?
-! grep -qE 'pipe-worker-vm|worker-vm.sh' "$LOG"; check "the worker container is not touched (replacing it would kill a running job)" $?
+! grep -qE 'docker (rm|run|pull|restart|kill|update)[^|]*pipe-worker|worker-vm.sh' "$LOG"; check "the worker container is never replaced here (that would kill a running job; worker-update.sh does it)" $?
 
 # ---- a release that does not come up
 reset; FAKE_UNHEALTHY=1 AD; code=$?
@@ -198,6 +203,36 @@ reset; AD; ! grep -qi 'signing' "$T/state/alerts.log" && [ ! -e "$T/state/signin
 reset; echo 7caf9990 > "$T/state/signing-seen"; sig true '"7caf9990"'; set -- $(digests); printf 'ghcr.io/o/pipe-bridge-backend:stable@%s' "$1" > "$T/svc/img_b"; printf 'ghcr.io/o/pipe-bridge-frontend:stable@%s' "$2" > "$T/svc/img_f"; AD; sig false ''; AD
 grep -q 'OFF' "$T/state/alerts.log"; check "it is also checked on a pass where the VM is already up to date (no deploy needed)" $?
 reset; sig true '"7caf9990"'; AD; ! grep -rq '7caf9990' "$T/out" "$T/err"; check "key ids are not printed to the pass's output" $?
+
+# ---- the worker is paused while a new backend starts (2026-12-25: the new backend printed nothing for 150 s while the kernel killed the worker for memory three times)
+W() { rm -rf "$T/worker"; mkdir -p "$T/worker"; [ "${1:-}" = off ] || : > "$T/worker/running"; }
+wreset() { reset; W; }
+wasrunning() { [ -f "$T/worker/running" ]; }
+wreset; AD; code=$?
+[ "$code" = 0 ] && grep -q 'docker stop --time 30 pipe-worker-vm' "$LOG" && grep -q 'docker start pipe-worker-vm' "$LOG" && wasrunning && [ ! -e "$T/state/worker-paused" ]; check "a new release: the IDLE worker is stopped, and started again after the update" $?
+[ "$(ord 'docker stop --time')" -lt "$(ord 'docker service update')" ] && [ "$(ord 'docker service update')" -lt "$(ord 'docker start pipe-worker-vm')" ]; check "…stopped BEFORE the backend is updated, started AFTER it settled" $?
+wreset; printf '1 node dist/index.js\n2 xray run -c /x\n3 claude -p task\n' > "$T/worker/procs"; AD
+! grep -q 'docker stop' "$LOG" && wasrunning && grep -q 'the worker is busy' "$T/out" && [ "$(updates)" = 2 ]; check "a BUSY worker (a claude inside) is left running, and the release still deploys" $?
+wreset; FAKE_TOP_FAIL=1 AD; ! grep -q 'docker stop' "$LOG" && wasrunning && [ "$(updates)" = 2 ]; check "when docker top does not answer the worker counts as busy: never stop what cannot be seen" $?
+reset; W off; AD; ! grep -q 'docker stop' "$LOG" && ! grep -q 'docker start' "$LOG" && [ "$(updates)" = 2 ]; check "no worker container on the VM: nothing is stopped or started, the release deploys" $?
+wreset; FAKE_STOP_FAIL=1 AD; code=$?
+[ "$code" = 0 ] && [ "$(updates)" = 2 ] && grep -q 'could not pause the worker' "$T/out" && [ ! -e "$T/state/worker-paused" ] && ! grep -q 'docker start' "$LOG"; check "a stop that fails is only logged: the release deploys, nothing is started that was not stopped" $?
+wreset; PAUSE_WORKER=off AD; ! grep -q 'docker stop' "$LOG" && [ "$(updates)" = 2 ]; check "PAUSE_WORKER=off: the worker is never touched" $?
+wreset; FAKE_UNHEALTHY=1 AD; code=$?
+[ "$code" = 1 ] && wasrunning && [ ! -e "$T/state/worker-paused" ]; check "a release that does not come up: the worker is started again anyway" $?
+wreset; FAKE_SWARM_ROLLBACK=1 AD; code=$?
+[ "$code" = 1 ] && wasrunning && [ ! -e "$T/state/worker-paused" ]; check "Swarm rolled the update back: the worker is started again anyway" $?
+wreset; FAKE_UPDATE_FAIL=1 AD; code=$?
+[ "$code" = 1 ] && wasrunning && [ ! -e "$T/state/worker-paused" ]; check "a service update that fails outright: the worker is started again anyway" $?
+wreset; set -- $(digests); printf 'ghcr.io/o/pipe-bridge-backend:stable@%s' "$1" > "$T/svc/img_b"; AD
+! grep -q 'docker stop' "$LOG" && [ "$(updates)" = 2 ]; check "a release that changes only the frontend does not pause the worker (only a new backend is heavy to start)" $?
+rm -f "$T/sent"; wreset; FAKE_START_FAIL=1 NOTIFY_CMD="$T/notify" AD
+[ -f "$T/state/worker-paused" ] && ! wasrunning && grep -q "$SHA8" "$T/state/deployed.txt" && grep -q 'ЧТО СДЕЛАТЬ' "$T/sent" && grep -q 'sudo docker start pipe-worker-vm' "$T/sent"; check "a worker that does not start again: the release stays deployed, the owner is told what to type, the marker stays" $?
+FAKE_START_FAIL=1 AD; [ "$(grep -c 'did not start again' "$T/state/alerts.log")" = 1 ]; check "…told once, not on every pass" $?
+AD status; grep -q '^worker:    PAUSED by a deploy' "$T/out"; check "…and status shows the worker as paused" $?
+FAKE_START_FAIL=1 AD; code=$?; [ "$code" = 0 ] && ! wasrunning && [ -f "$T/state/worker-paused" ]; check "…the next pass tries again, the start still fails: the worker stays down, the marker stays, the pass still works" $?
+AD; wasrunning && [ ! -e "$T/state/worker-paused" ] && grep -q 'the worker is started again' "$T/out"; check "…and when the start works, the next pass brings the worker back (this is also how a pass killed outright is repaired: its trap never ran)" $?
+wreset; AD >/dev/null; : > "$LOG"; AD; ! grep -q 'docker stop' "$LOG"; check "a pass with nothing new does not touch the worker" $?
 
 # ---- the installer
 mkdir -p "$T/ins/lib" "$T/ins/etc" "$T/ins/units"
