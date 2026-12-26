@@ -322,3 +322,89 @@ describe('InboxService, when GitHub is slow or down', () => {
     expect(getPull).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('InboxService, stale-while-revalidate', () => {
+  afterEach(() => jest.useRealTimers());
+
+  const later = (ms: number) => new Date(NOW.getTime() + ms);
+
+  // Fills the cache with a successful lookup, then makes getPull hang.
+  async function withExpiredEntry() {
+    const getPull = jest
+      .fn()
+      .mockResolvedValueOnce({ state: 'open', merged: false, headSha: 'h' });
+    const ctx = setup({ runs: [run(1)], getPull });
+
+    await ctx.service.list(7, NOW);
+
+    return { ...ctx, getPull };
+  }
+
+  it('answers from an expired entry without awaiting the refresh', async () => {
+    const { service, getPull, github } = await withExpiredEntry();
+
+    getPull.mockImplementation(() => new Promise(() => undefined));
+    const items = await service.list(7, later(61_000));
+
+    expect(getPull).toHaveBeenCalledTimes(2);
+    expect(github.ciState).toHaveBeenCalledTimes(1);
+    expect(items.find((item) => item.kind === 'pr_ready')).toBeDefined();
+  });
+
+  it('runs one lookup for two concurrent polls on an expired entry', async () => {
+    const { service, getPull } = await withExpiredEntry();
+
+    getPull.mockImplementation(() => new Promise(() => undefined));
+    await Promise.all([
+      service.list(7, later(61_000)),
+      service.list(7, later(62_000)),
+    ]);
+
+    expect(getPull).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops a PR the background refresh found closed on the next list', async () => {
+    const { service, getPull } = await withExpiredEntry();
+
+    getPull.mockResolvedValue({ state: 'closed', merged: true, headSha: 'h' });
+    const first = await service.list(7, later(61_000));
+
+    expect(first.some((item) => item.id === 'pr:1')).toBe(true);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const second = await service.list(7, later(62_000));
+
+    expect(second.some((item) => item.id === 'pr:1')).toBe(false);
+  });
+
+  it('still applies the 3 s deadline when there is no cache entry', async () => {
+    jest.useFakeTimers();
+    const { service } = setup({
+      runs: [run(1)],
+      getPull: jest.fn(() => new Promise(() => undefined)),
+    });
+    let items: Awaited<ReturnType<typeof service.list>> | undefined;
+
+    void service.list(7, NOW).then((result) => (items = result));
+    await jest.advanceTimersByTimeAsync(2_999);
+    expect(items).toBeUndefined();
+    await jest.advanceTimersByTimeAsync(1);
+
+    expect(items).toBeDefined();
+  });
+
+  it('waits for the lookup again when the entry is older than 10 minutes', async () => {
+    jest.useFakeTimers();
+    const { service, getPull } = await withExpiredEntry();
+
+    getPull.mockImplementation(() => new Promise(() => undefined));
+    let items: Awaited<ReturnType<typeof service.list>> | undefined;
+
+    void service.list(7, later(11 * 60_000)).then((result) => (items = result));
+    await jest.advanceTimersByTimeAsync(2_999);
+    expect(items).toBeUndefined();
+    await jest.advanceTimersByTimeAsync(1);
+
+    expect(items).toBeDefined();
+  });
+});
