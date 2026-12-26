@@ -1,6 +1,14 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, MoreThan, Not, Repository } from 'typeorm';
+import {
+  Between,
+  In,
+  IsNull,
+  MoreThan,
+  Not,
+  Raw,
+  Repository,
+} from 'typeorm';
 
 import { BoardsService } from '../boards/boards.service';
 import {
@@ -10,6 +18,7 @@ import {
 import { GithubApiService } from '../loop/github-api.service';
 import { LoopControlService } from '../loop/loop-control.service';
 import { QuestionsService } from '../questions/questions.service';
+import { StoredFile } from '../storage/entities/stored-file.entity';
 import { Job, JobStatus } from '../worker/entities/job.entity';
 import { Worker } from '../worker/entities/worker.entity';
 import { isWorkerOnline } from '../worker/worker-online';
@@ -18,12 +27,18 @@ import {
   InboxFacts,
   InboxItem,
   InboxPull,
+  InboxUnpulledResult,
   InboxWorker,
 } from './inbox';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_PULLS = 10;
 const MAX_FAILED_JOBS = 20;
+const MAX_UNPULLED_RESULTS = 20;
+// A result younger than this is probably about to be pulled; older than a week is Storage retention's business.
+const RESULT_GRACE_MS = 30 * 60 * 1000;
+const RESULT_WINDOW_MS = 7 * DAY_MS;
+const GITLAB_TASK_KEY = /^\d+:\d+$/;
 // GitHub is asked live for each open PR; the answer is reused briefly so a page that refreshes every half minute costs one round of calls.
 const PULL_CACHE_MS = 60_000;
 // A slow GitHub must not hold the whole inbox: past this a PR is shown as unknown, and the lookup still fills the cache when it settles.
@@ -37,6 +52,7 @@ const SOURCE_LABELS = {
   boards: 'платы',
   workers: 'воркеры',
   jobs: 'запуски',
+  results: 'результаты',
   'loop control': 'автоматика',
 } as const;
 
@@ -81,12 +97,15 @@ export class InboxService {
     private readonly boards: BoardsService,
     private readonly github: GithubApiService,
     @Optional() private readonly control?: LoopControlService,
+    @Optional()
+    @InjectRepository(StoredFile)
+    private readonly files?: Repository<StoredFile>,
   ) {}
 
   async list(userId: number, now = new Date()): Promise<InboxItem[]> {
     const unavailable: string[] = [];
     // Each source fails on its own: a GitHub outage must not hide the unanswered questions.
-    const [pulls, cards, boards, workers, failedJobs, pause] =
+    const [pulls, cards, boards, workers, failedJobs, pause, unpulledResults] =
       await Promise.all([
         this.safe(unavailable, 'pulls', () => this.pulls(userId, now), []),
         this.safe(
@@ -108,6 +127,12 @@ export class InboxService {
           'loop control',
           async () => this.control?.state() ?? null,
           null,
+        ),
+        this.safe(
+          unavailable,
+          'results',
+          () => this.unpulledResults(userId, now),
+          [],
         ),
       ]);
     const open = cards.filter((card) => card.openCount > 0);
@@ -136,6 +161,7 @@ export class InboxService {
       })),
       workers,
       failedJobs,
+      unpulledResults,
       unavailable,
       now,
     };
@@ -337,6 +363,63 @@ export class InboxService {
         model: job.model,
         error: job.errorMessage,
         at: job.updatedAt.toISOString(),
+      }));
+  }
+
+  // Succeeded GitLab-issue jobs whose result parcel is still in Storage: Storage deletes a file once it is downloaded, so a surviving row means nobody pulled it.
+  async unpulledResults(
+    userId: number,
+    now: Date,
+  ): Promise<InboxUnpulledResult[]> {
+    if (!this.files) return [];
+
+    const jobs = await this.jobs.find({
+      where: {
+        userId,
+        status: JobStatus.Succeeded,
+        resultFileId: Not(IsNull()),
+        finishedAt: Between(
+          new Date(now.getTime() - RESULT_WINDOW_MS),
+          new Date(now.getTime() - RESULT_GRACE_MS),
+        ),
+        taskKey: Raw((alias) => `${alias} ~ '^[0-9]+:[0-9]+$'`),
+      },
+      select: {
+        id: true,
+        taskKey: true,
+        model: true,
+        finishedAt: true,
+        resultFileId: true,
+      },
+      order: { id: 'DESC' },
+      take: MAX_UNPULLED_RESULTS,
+    });
+    const candidates = jobs.filter(
+      (job) =>
+        job.resultFileId !== null &&
+        job.finishedAt !== null &&
+        job.taskKey !== null &&
+        GITLAB_TASK_KEY.test(job.taskKey),
+    );
+
+    if (candidates.length === 0) return [];
+
+    const existing = await this.files.find({
+      where: {
+        userId,
+        id: In(candidates.map((job) => job.resultFileId as number)),
+      },
+      select: { id: true },
+    });
+    const alive = new Set(existing.map((file) => file.id));
+
+    return candidates
+      .filter((job) => alive.has(job.resultFileId as number))
+      .map((job) => ({
+        id: job.id,
+        taskKey: job.taskKey as string,
+        model: job.model,
+        finishedAt: (job.finishedAt as Date).toISOString(),
       }));
   }
 }

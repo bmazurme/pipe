@@ -321,4 +321,69 @@ describe('InboxService, when GitHub is slow or down', () => {
     await service.list(7, new Date(NOW.getTime() + 16_000));
     expect(getPull).toHaveBeenCalledTimes(2);
   });
+
+  describe('unpulled results', () => {
+    const resultJob = (id: number, resultFileId: number, taskKey = '9:1') => ({
+      id,
+      taskKey,
+      model: 'sonnet',
+      resultFileId,
+      finishedAt: new Date('2026-10-30T09:00:00Z'),
+    });
+
+    function withFiles(jobRows: unknown[], fileIds: number[]) {
+      const base = setup({ succeeded: jobRows as never });
+      const files = {
+        find: jest.fn().mockResolvedValue(fileIds.map((id) => ({ id }))),
+      };
+      const service = new InboxService(
+        {} as never,
+        base.jobs as never,
+        base.workers as never,
+        base.questions as never,
+        base.boards as never,
+        base.github as never,
+        undefined,
+        files as never,
+      );
+
+      return { service, files, jobs: base.jobs };
+    }
+
+    it('lists a result whose file is still in Storage, only for GitLab-issue keys', async () => {
+      const { service, jobs } = withFiles(
+        [resultJob(1, 10), resultJob(2, 11, 'file:5')],
+        [10, 11],
+      );
+      const found = await service.unpulledResults(7, NOW);
+
+      expect(found.map((r) => r.id)).toEqual([1]);
+
+      const query = jobs.mock.calls[0][0] as {
+        where: { status: string; finishedAt: unknown };
+        take: number;
+      };
+
+      expect(query.where.status).toBe('succeeded');
+      expect(query.where.finishedAt).toBeDefined();
+      expect(query.take).toBe(20);
+    });
+
+    it('drops a result whose file was downloaded (row gone)', async () => {
+      const { service } = withFiles([resultJob(1, 10)], []);
+
+      expect(await service.unpulledResults(7, NOW)).toEqual([]);
+    });
+
+    it('reports a failing source as unavailable instead of failing the list', async () => {
+      const { service, files } = withFiles([resultJob(1, 10)], [10]);
+
+      files.find.mockRejectedValue(new Error('db down'));
+
+      const items = await service.list(7, NOW);
+
+      expect(items.map((i) => i.kind)).toEqual(['source_unavailable']);
+      expect(items[0].title).toContain('результаты');
+    });
+  });
 });

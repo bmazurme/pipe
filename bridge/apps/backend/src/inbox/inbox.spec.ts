@@ -208,4 +208,34 @@ describe('buildInbox', () => {
       'версия 9781a0d не прошла проверку — остановил откат релиза',
     );
   });
+
+  it('groups unpulled results into one item; medium once the oldest waited over 24 h', () => {
+    const result = (id: number, key: string, finishedAt: string) => ({
+      id,
+      taskKey: key,
+      model: 'sonnet',
+      finishedAt,
+    });
+    const fresh = build({
+      unpulledResults: [
+        result(4, '9001:1', '2026-10-30T10:00:00Z'),
+        result(5, '9001:2', '2026-10-30T09:00:00Z'),
+      ],
+    });
+    const old = build({
+      unpulledResults: [result(3, '9001:3', '2026-10-29T10:00:00Z')],
+    });
+
+    expect(fresh).toHaveLength(1);
+    expect(fresh[0]).toMatchObject({
+      id: 'results:5',
+      kind: 'results_waiting',
+      severity: 'low',
+      title: '2 результата ждут забора',
+      link: '/worker',
+    });
+    expect(fresh[0].detail).toBe('9001:1, 9001:2');
+    expect(old[0].severity).toBe('medium');
+    expect(build({ unpulledResults: [] })).toEqual([]);
+  });
 });
