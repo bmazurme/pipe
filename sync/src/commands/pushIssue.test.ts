@@ -802,3 +802,59 @@ describe('buildAndUploadIssueParcel — --fallback', () => {
     rmSync(projectPath, { recursive: true, force: true });
   });
 });
+
+describe('buildAndUploadIssueParcel — createJob failure cleanup', () => {
+  function setupFailing(jobsResponse: () => Response | Promise<Response>, deleteResponse?: () => Response): { projectPath: string; deletes: string[] } {
+    const projectPath = mkdtempSync(path.join(tmpdir(), 'sync-cli-push-issue-test-fail-'));
+    writeFileSync(path.join(projectPath, 'a.ts'), 'export const a = 1;');
+    const deletes: string[] = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/api/v1/worker/jobs')) return jobsResponse();
+      if (init?.method === 'DELETE') {
+        deletes.push(url);
+        return deleteResponse ? deleteResponse() : new Response(null, { status: 200 });
+      }
+      return Response.json({ id: 7, originalName: 'x.zip', mimeType: 'application/zip', size: 1, createdAt: '2026-01-01' });
+    }) as typeof fetch;
+    return { projectPath, deletes };
+  }
+
+  const run = (projectPath: string) =>
+    buildAndUploadIssueParcel(makeProject(projectPath, { include: ['**/*.ts'] }), config, issue, 'task/173-628', 'gitlab-token', { run: 'sonnet' });
+
+  it('removes the parcel when bridge answers with an error status', async () => {
+    const { projectPath, deletes } = setupFailing(() => new Response('bad model', { status: 400 }));
+    await assert.rejects(run(projectPath), /Creating worker job failed \(400\).*parcel #7 was removed/);
+    assert.deepEqual(deletes, ['https://bridge.example.com/api/v1/storage/7']);
+    rmSync(projectPath, { recursive: true, force: true });
+  });
+
+  it('keeps the parcel on a network error or timeout', async () => {
+    for (const err of [new TypeError('fetch failed'), new DOMException('aborted', 'AbortError')]) {
+      const { projectPath, deletes } = setupFailing(() => {
+        throw err;
+      });
+      await assert.rejects(run(projectPath), /sync-cli jobs/);
+      assert.equal(deletes.length, 0);
+      rmSync(projectPath, { recursive: true, force: true });
+    }
+  });
+
+  it('still throws the original error when the delete fails', async () => {
+    const { projectPath, deletes } = setupFailing(
+      () => new Response('nope', { status: 500 }),
+      () => new Response('x', { status: 500 }),
+    );
+    await assert.rejects(run(projectPath), /Creating worker job failed \(500\).*parcel #7 is still on bridge — delete it on the Storage page/);
+    assert.equal(deletes.length, 1);
+    rmSync(projectPath, { recursive: true, force: true });
+  });
+
+  it('does not delete anything when createJob succeeds', async () => {
+    const { projectPath, deletes } = setupFailing(() => Response.json({ id: 42, status: 'queued' }, { status: 201 }));
+    const result = await run(projectPath);
+    assert.equal(result!.job!.id, 42);
+    assert.equal(deletes.length, 0);
+    rmSync(projectPath, { recursive: true, force: true });
+  });
+});

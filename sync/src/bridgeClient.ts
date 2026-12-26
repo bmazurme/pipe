@@ -67,6 +67,18 @@ export interface WorkerJobSummary {
   finishedAt: string | null;
 }
 
+// A bridge answer with an error status. Thrown by createJob so the caller can tell "bridge refused" (no job exists)
+// from a timeout / network error (bridge may have created the job).
+export class BridgeHttpError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = 'BridgeHttpError';
+  }
+}
+
 export class BridgeClient {
   private accessToken: string | undefined;
 
@@ -192,7 +204,7 @@ export class BridgeClient {
     );
 
     if (!response.ok) {
-      throw new Error(`Creating worker job failed (${response.status}): ${await response.text()}`);
+      throw new BridgeHttpError(`Creating worker job failed (${response.status}): ${await response.text()}`, response.status);
     }
 
     return (await response.json()) as { id: number; status: string };
