@@ -30,6 +30,8 @@ const PULL_CACHE_MS = 60_000;
 const PULL_DEADLINE_MS = 3_000;
 // A failed or timed-out lookup is remembered for less, so a down GitHub is asked once per window instead of on every poll.
 const PULL_FAILURE_CACHE_MS = 15_000;
+// An expired entry is still served (and refreshed in the background) up to this age; older ones are waited for.
+const STALE_MAX_MS = 10 * 60_000;
 
 const SOURCE_LABELS = {
   pulls: 'GitHub',
@@ -69,6 +71,7 @@ async function withDeadline<T>(
 export class InboxService {
   private readonly logger = new Logger(InboxService.name);
   private readonly pullCache = new Map<number, CachedPull>();
+  private readonly inFlight = new Map<number, Promise<CachedPull>>();
 
   constructor(
     @InjectRepository(ImproveRun)
@@ -201,8 +204,15 @@ export class InboxService {
           return cached.open ? { ...base, ci: cached.ci } : null;
         }
 
+        // Expired but not too old: answer from it now, refresh in the background.
+        if (cached && now.getTime() - cached.at < STALE_MAX_MS) {
+          void this.startLookup(number, now.getTime());
+
+          return cached.open ? { ...base, ci: cached.ci } : null;
+        }
+
         const pull = await withDeadline(
-          this.lookupPull(number, now.getTime()),
+          this.startLookup(number, now.getTime()),
           PULL_DEADLINE_MS,
         );
 
@@ -217,6 +227,21 @@ export class InboxService {
     );
 
     return pulls.filter((pull): pull is InboxPull => pull !== null);
+  }
+
+  // At most one lookup per PR runs at a time; concurrent callers share it.
+  private startLookup(number: number, at: number): Promise<CachedPull> {
+    const running = this.inFlight.get(number);
+
+    if (running) return running;
+
+    const lookup = this.lookupPull(number, at).finally(() => {
+      this.inFlight.delete(number);
+    });
+
+    this.inFlight.set(number, lookup);
+
+    return lookup;
   }
 
   // Never rejects: a failure is cached briefly as an unknown state, the same as a timeout.
