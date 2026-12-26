@@ -9,7 +9,14 @@ import { CREDENTIALS_PATH } from '../paths.js';
 import { saveApiKey } from '../credentials.js';
 import type { GitlabIssue } from '../gitlabClient.js';
 import type { ProjectConfig, SyncConfig } from '../types.js';
-import { assertRunOptions, buildAndUploadIssueParcel, formatStartAt, parseStartAt } from './pushIssue.js';
+import {
+  assertRunOptions,
+  buildAndUploadIssueParcel,
+  formatStartAt,
+  parseReview,
+  parseReviewRounds,
+  parseStartAt,
+} from './pushIssue.js';
 
 // Backs up/restores the real CREDENTIALS_PATH (a fixed path, not injectable)
 // so a developer's actual saved credentials survive running this suite.
@@ -754,6 +761,80 @@ describe('buildAndUploadIssueParcel — --at', () => {
       /--at only applies to a queued job/,
     );
     assert.equal(bodies.length, 0);
+    rmSync(projectPath, { recursive: true, force: true });
+  });
+});
+
+describe('parseReview / parseReviewRounds — --review, --review-rounds', () => {
+  it('accepts another named model as the reviewer', () => {
+    assert.equal(parseReview('opus', 'sonnet'), 'opus');
+  });
+
+  it('refuses custom, unknown models and the main model itself', () => {
+    assert.throws(() => parseReview('custom', 'sonnet'), /unknown model "custom"/);
+    assert.throws(() => parseReview('nope', 'sonnet'), /unknown model "nope"/);
+    assert.throws(() => parseReview('sonnet', 'sonnet'), /already the main model/);
+  });
+
+  it('accepts whole numbers 0–3 for rounds and refuses anything else', () => {
+    assert.equal(parseReviewRounds('0'), 0);
+    assert.equal(parseReviewRounds('3'), 3);
+    for (const bad of ['4', '-1', 'x', '1.5', '']) {
+      assert.throws(() => parseReviewRounds(bad), /--review-rounds expects a whole number from 0 to 3/);
+    }
+  });
+});
+
+describe('buildAndUploadIssueParcel — --review', () => {
+  it('sends reviewModel and reviewMaxRounds in the POST body; the body is unchanged without the flags', async () => {
+    const projectPath = mkdtempSync(path.join(tmpdir(), 'sync-cli-push-issue-test-rv-'));
+    writeFileSync(path.join(projectPath, 'a.ts'), 'export const a = 1;');
+    const bodies: unknown[] = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/api/v1/worker/jobs')) {
+        bodies.push(JSON.parse(String(init?.body)));
+        return Response.json({ id: 43, status: 'queued' }, { status: 201 });
+      }
+      return Response.json({ id: 7, originalName: 'x.zip', mimeType: 'application/zip', size: 1, createdAt: '2026-01-01' });
+    }) as typeof fetch;
+    const project = makeProject(projectPath, { include: ['**/*.ts'] });
+    const withRounds = await buildAndUploadIssueParcel(project, config, issue, 'b', 't', {
+      run: 'sonnet',
+      review: 'opus',
+      reviewRounds: '2',
+    });
+    await buildAndUploadIssueParcel(project, config, issue, 'b', 't', { run: 'sonnet', review: 'opus' });
+    await buildAndUploadIssueParcel(project, config, issue, 'b', 't', { run: 'sonnet' });
+    assert.deepEqual(bodies[0], { sourceFileId: 7, model: 'sonnet', reviewModel: 'opus', reviewMaxRounds: 2 });
+    assert.deepEqual(bodies[1], { sourceFileId: 7, model: 'sonnet', reviewModel: 'opus' });
+    assert.deepEqual(bodies[2], { sourceFileId: 7, model: 'sonnet' });
+    assert.equal(withRounds?.job?.reviewModel, 'opus');
+    assert.equal(withRounds?.job?.reviewMaxRounds, 2);
+    rmSync(projectPath, { recursive: true, force: true });
+  });
+
+  it('rejects bad --review values before anything is uploaded', async () => {
+    const projectPath = mkdtempSync(path.join(tmpdir(), 'sync-cli-push-issue-test-rv2-'));
+    writeFileSync(path.join(projectPath, 'a.ts'), 'export const a = 1;');
+    let fetched = false;
+    globalThis.fetch = (async () => {
+      fetched = true;
+      return Response.json({});
+    }) as typeof fetch;
+    const project = makeProject(projectPath, { include: ['**/*.ts'] });
+    const cases: [object, RegExp][] = [
+      [{ review: 'opus' }, /--review only applies.*--run/],
+      [{ run: 'sonnet', review: 'custom' }, /unknown model "custom"/],
+      [{ run: 'sonnet', review: 'sonnet' }, /already the main model/],
+      [{ run: 'sonnet', review: 'opus', reviewRounds: '4' }, /whole number from 0 to 3/],
+      [{ run: 'sonnet', review: 'opus', reviewRounds: '-1' }, /whole number from 0 to 3/],
+      [{ run: 'sonnet', review: 'opus', reviewRounds: 'x' }, /whole number from 0 to 3/],
+      [{ run: 'sonnet', reviewRounds: '2' }, /--review-rounds only applies together with --review/],
+    ];
+    for (const [opts, re] of cases) {
+      await assert.rejects(buildAndUploadIssueParcel(project, config, issue, 'b', 't', opts), re);
+    }
+    assert.equal(fetched, false);
     rmSync(projectPath, { recursive: true, force: true });
   });
 });
