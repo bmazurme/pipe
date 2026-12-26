@@ -55,7 +55,7 @@ with `sync-cli list`).
 4. **Log in to bridge**, once per machine (mint a personal key from bridge →
    Profile → API-ключи first):
    ```bash
-   sync-cli login-api-key <bridge-api-key>
+   echo "<bridge-api-key>" | sync-cli login-api-key -   # or just `sync-cli login-api-key` to be prompted; avoids shell history
    ```
 
 **Gotcha**: `sync-cli` must resolve to *this* repo's build
