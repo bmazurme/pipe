@@ -13,6 +13,7 @@ export type InboxKind =
   | 'limit'
   | 'worker_offline'
   | 'jobs_failed'
+  | 'results_waiting'
   | 'loop_paused'
   | 'source_unavailable';
 

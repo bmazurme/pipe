@@ -1,14 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import {
-  Between,
-  In,
-  IsNull,
-  MoreThan,
-  Not,
-  Raw,
-  Repository,
-} from 'typeorm';
+import { Between, In, IsNull, MoreThan, Not, Raw, Repository } from 'typeorm';
 
 import { BoardsService } from '../boards/boards.service';
 import {

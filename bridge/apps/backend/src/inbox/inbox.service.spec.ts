@@ -359,7 +359,7 @@ describe('InboxService, when GitHub is slow or down', () => {
 
       expect(found.map((r) => r.id)).toEqual([1]);
 
-      const query = jobs.mock.calls[0][0] as {
+      const query = jobs.find.mock.calls[0][0] as {
         where: { status: string; finishedAt: unknown };
         take: number;
       };
