@@ -116,6 +116,14 @@ program
     'with --run: comma-separated spare models, tried in order when the provider refuses or runs out (up to 3)',
   )
   .option(
+    '--review <model>',
+    'with --run: a second model checks the result (sonnet|opus|haiku|gpt|deepseek|qwen, not the --run model); remarks send the main model back to redo it',
+  )
+  .option(
+    '--review-rounds <n>',
+    'with --review: how many times the main model may redo the work after remarks, 0–3 (default: bridge\'s 1)',
+  )
+  .option(
     '--at <when>',
     'with --run: do not start the job before this time — HH:MM (next occurrence, local time) or +<n>h / +<n>m, at most 7 days ahead; not with --wait',
   )
