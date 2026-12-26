@@ -162,8 +162,8 @@ bridge все `outbound`-посылки с `taskKey` `<projectId>:<iid>` (спи
 
 | Команда | Что делает |
 | --- | --- |
-| `login-gitlab <token>` | Сохраняет personal access token GitLab — `push-issue` берёт по нему заголовок и описание задачи. |
-| `login-api-key <apiKey>` | Сохраняет персональный API-ключ bridge (Profile → API keys); для машины без человека лучше, чем `login`, т.к. не выдаёт себя за сессию пользователя. |
+| `login-gitlab [token]` | Токен лучше не писать в аргументе (попадёт в историю shell и `ps`): `-` или без аргумента — читает из stdin. Сохраняет personal access token GitLab — `push-issue` берёт по нему заголовок и описание задачи. |
+| `login-api-key [apiKey]` | Ключ лучше не писать в аргументе: `echo "$KEY" \| sync-cli login-api-key -` или без аргумента (запрос без эха). Сохраняет персональный API-ключ bridge (Profile → API keys); для машины без человека лучше, чем `login`, т.к. не выдаёт себя за сессию пользователя. |
 | `generate-keys <name>` | Генерирует пару RSA-4096 по `publicKeyPath`/`privateKeyPath` проекта — для шифрования в `push-issue`/`pull-issue`. |
 | `push-issue <name> <projectId> <iid>` | Преобразует и грузит отслеживаемый проект как посылку для одной задачи GitLab. |
 | `pull-issue <name> <projectId> <iid>` | Скачивает и преобразует последнюю посылку, адресованную этой задаче. |
@@ -227,7 +227,7 @@ bridge все `outbound`-посылки с `taskKey` `<projectId>:<iid>` (спи
 Пример (машина A отправляет задачу, ждёт результат):
 
 ```bash
-node dist/cli.js login-gitlab <gitlab-token>
+echo "<gitlab-token>" | node dist/cli.js login-gitlab -
 node dist/cli.js generate-keys bridge
 node dist/cli.js push-issue bridge 123 45 --strict
 node dist/cli.js pull-issue bridge 123 45 --watch 30

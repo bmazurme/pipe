@@ -36,12 +36,12 @@ program
   });
 
 program
-  .command('login <refreshToken>')
-  .description('Store bridge\'s refresh token (copy the bridgeRefreshToken cookie value after signing in via a browser)')
+  .command('login [refreshToken]')
+  .description('Store bridge\'s refresh token ("-" or no argument reads it from stdin; copy the bridgeRefreshToken cookie value after signing in via a browser)')
   .action(loginCommand);
 
 program
-  .command('login-api-key <apiKey>')
+  .command('login-api-key [apiKey]')
   .description(
     'Store a bridge personal API key (mint one from bridge\'s Profile page → API keys) — ' +
       'preferred over "login" for an unattended machine, since it does not impersonate a human session',
@@ -84,7 +84,7 @@ program
   .action((name, options) => pullCommand(name, options));
 
 program
-  .command('login-gitlab <token>')
+  .command('login-gitlab [token]')
   .description('Store a GitLab personal access token, used by push-issue to read issue title/description')
   .action(loginGitlabCommand);
 
