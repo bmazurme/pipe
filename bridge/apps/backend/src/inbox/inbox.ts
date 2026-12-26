@@ -14,6 +14,7 @@ export type InboxKind =
   | 'limit'
   | 'worker_offline'
   | 'jobs_failed'
+  | 'results_waiting'
   | 'loop_paused'
   | 'source_unavailable';
 
@@ -68,6 +69,13 @@ export interface InboxFailedJob {
   at: string;
 }
 
+export interface InboxUnpulledResult {
+  id: number;
+  taskKey: string;
+  model: string;
+  finishedAt: string;
+}
+
 export interface InboxFacts {
   // The kill-switch is on: nothing starts new automatic work until the owner resumes.
   loopPause: {
@@ -82,6 +90,8 @@ export interface InboxFacts {
   boards: InboxBoard[];
   workers: InboxWorker[];
   failedJobs: InboxFailedJob[];
+  // Finished GitLab-issue results still in Storage (nobody downloaded them yet).
+  unpulledResults?: InboxUnpulledResult[];
   // Names of the sources that could not be asked, so «nothing waits» is not claimed falsely.
   unavailable?: string[];
   now: Date;
@@ -90,6 +100,8 @@ export interface InboxFacts {
 export const LIMIT_WARN = 0.8;
 export const LIMIT_CRITICAL = 0.95;
 const MAX_FAILED_SHOWN = 5;
+const MAX_RESULTS_SHOWN = 10;
+const RESULT_STALE_MS = 24 * 60 * 60 * 1000;
 const SEVERITY_ORDER: Record<InboxSeverity, number> = {
   high: 0,
   medium: 1,
@@ -99,6 +111,16 @@ const SEVERITY_ORDER: Record<InboxSeverity, number> = {
 const pct = (share: number) => `${Math.round(share * 100)} %`;
 const truncate = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1)}…` : text;
+
+const resultsWord = (n: number) => {
+  const last = n % 10;
+  const tens = n % 100;
+
+  if (last === 1 && tens !== 11) return 'результат';
+  if (last >= 2 && last <= 4 && (tens < 12 || tens > 14)) return 'результата';
+
+  return 'результатов';
+};
 
 export function buildInbox(facts: InboxFacts): InboxItem[] {
   const items: InboxItem[] = [];
@@ -259,6 +281,29 @@ export function buildInbox(facts: InboxFacts): InboxItem[] {
         )
         .join('\n'),
       since: shown[0]?.at,
+      link: '/worker',
+    });
+  }
+
+  const results = facts.unpulledResults ?? [];
+
+  if (results.length > 0) {
+    const keys = [...new Set(results.map((result) => result.taskKey))];
+    const newest = results.reduce((a, b) => (b.id > a.id ? b : a));
+    const oldest = results.reduce((a, b) =>
+      b.finishedAt < a.finishedAt ? b : a,
+    );
+    const stale =
+      facts.now.getTime() - new Date(oldest.finishedAt).getTime() >
+      RESULT_STALE_MS;
+
+    items.push({
+      id: `results:${newest.id}`,
+      kind: 'results_waiting',
+      severity: stale ? 'medium' : 'low',
+      title: `${results.length} ${resultsWord(results.length)} ждут забора`,
+      detail: keys.slice(0, MAX_RESULTS_SHOWN).join(', '),
+      since: oldest.finishedAt,
       link: '/worker',
     });
   }
