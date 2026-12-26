@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { formatLeakFindings, scanForLeaks } from '@pipe/protocol';
 import { notify } from '@pipe/protocol/notify';
 
-import { BridgeClient } from '../bridgeClient.js';
+import { BridgeClient, BridgeHttpError } from '../bridgeClient.js';
 import { findProject, loadConfig, projectExclude, projectInclude } from '../config.js';
 import { loadCredentialsOrEmpty } from '../credentials.js';
 import { logFilePreview } from '../dryRunPreview.js';
@@ -326,7 +326,7 @@ export async function buildAndUploadIssueParcel(
   const fallbackModels = options.fallback !== undefined && options.run ? parseFallback(options.fallback, options.run) : undefined;
   const job = options.run
     ? {
-        ...(await client.createJob(stored.id, options.run, {
+        ...(await createJobOrCleanUp(client, stored.id, options.run, {
           ...(options.withHistory ? { includeHistory: true } : {}),
           ...(options.context !== undefined ? { contextId: Number(options.context) } : {}),
           ...(timeoutSec !== undefined ? { timeoutSec } : {}),
@@ -350,6 +350,35 @@ export async function buildAndUploadIssueParcel(
     encrypted: shouldEncrypt,
     ...(job ? { job } : {}),
   };
+}
+
+// createJob after a successful upload. If bridge refused (an error status) no job exists, so the just-uploaded parcel is
+// removed — otherwise it would sit in Storage as an orphan that auto-start may run with the wrong model, and a re-run
+// would upload a second one. On a timeout / network error the job may exist, so the parcel stays.
+async function createJobOrCleanUp(
+  client: BridgeClient,
+  parcelId: number,
+  model: string,
+  jobOptions: Parameters<BridgeClient['createJob']>[2],
+): Promise<{ id: number; status: string }> {
+  try {
+    return await client.createJob(parcelId, model, jobOptions);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (error instanceof BridgeHttpError) {
+      let hint: string;
+      try {
+        await client.delete(parcelId);
+        hint = `the uploaded parcel #${parcelId} was removed`;
+      } catch {
+        hint = `parcel #${parcelId} is still on bridge — delete it on the Storage page`;
+      }
+      throw new Error(`${message}; ${hint}`, { cause: error });
+    }
+    throw new Error(`${message}; the job may exist — check sync-cli jobs before re-running (parcel #${parcelId} was kept)`, {
+      cause: error,
+    });
+  }
 }
 
 export async function pushIssueCommand(
