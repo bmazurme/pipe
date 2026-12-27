@@ -180,9 +180,7 @@ describe('IncomeIdeasService', () => {
     expect(text).toContain(
       'недельные идеи не получены — недельный лимит запросов (300) исчерпан',
     );
-    expect(text).toContain(
-      'ЧТО СДЕЛАТЬ: поднимите «Запросов к моделям в неделю»',
-    );
+    expect(text).toContain('ЧТО СДЕЛАТЬ: поднимите лимит: /income_budget');
   });
 
   it('develops an idea into the next iteration and keeps the owner’s request on the original', async () => {
@@ -259,5 +257,40 @@ describe('IncomeIdeasService', () => {
       status: 'disliked',
       feedbackNote: 'не моё',
     });
+  });
+
+  it('tells every listener what a run stored, who started it — and a weekly run with a listener leaves the summary to it', async () => {
+    const { service, notifier } = setup();
+    const reports: unknown[] = [];
+
+    service.onRun(async (report) => {
+      reports.push(report);
+    });
+    await service.tick(MONDAY_11);
+
+    expect(reports).toEqual([
+      expect.objectContaining({
+        trigger: 'schedule',
+        origin: 'schedule',
+        ideas: [
+          expect.objectContaining({ title: 'Первая', id: expect.any(Number) }),
+          expect.objectContaining({ title: 'Вторая' }),
+        ],
+      }),
+    ]);
+    expect(notifier.send).not.toHaveBeenCalled();
+  });
+
+  it('a failing listener does not break the run', async () => {
+    const { service } = setup();
+
+    service.onRun(async () => {
+      throw new Error('telegram down');
+    });
+
+    await expect(service.generate('manual', 'telegram')).resolves.toMatchObject(
+      { ok: true },
+    );
+    expect((await service.state()).running).toBe(false);
   });
 });

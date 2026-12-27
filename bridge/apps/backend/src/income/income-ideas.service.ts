@@ -23,6 +23,7 @@ import { type AskOutcome, IncomeLlmService } from './income-llm.service';
 import { IncomeProfileService } from './income-profile.service';
 import { IncomeService } from './income.service';
 import { localTime } from './local-time';
+import { failureText } from './telegram-text';
 
 const TICK_MS = 10 * 60_000;
 // The weekly run starts at the digest hour and not after this one: a bridge that was down all day does not send Monday's ideas at midnight.
@@ -31,6 +32,20 @@ const TASTE_TITLES = 10;
 const KNOWN_TITLES = 40;
 // A model writing 4 ideas needs more than a one-line answer.
 const ASK_TIMEOUT_MS = 240_000;
+
+/** Who started a run: the weekly schedule, the page's button, or a Telegram command/button. */
+export type RunOrigin = 'schedule' | 'page' | 'telegram';
+
+export interface RunReport {
+  outcome: AskOutcome<IdeaDraft[]>;
+  /** The ideas this run stored (with ids); empty when it failed. */
+  ideas: IncomeIdea[];
+  trigger: 'schedule' | 'manual' | 'develop';
+  origin: RunOrigin;
+}
+
+/** Told after every run, whatever its outcome. The Telegram side of the module listens (IncomeTelegramService); the ideas know nothing about it. */
+export type RunListener = (report: RunReport) => Promise<void>;
 
 export interface RunState {
   running: boolean;
@@ -45,6 +60,7 @@ export interface RunState {
 export class IncomeIdeasService {
   private readonly logger = new Logger(IncomeIdeasService.name);
   private running = false;
+  private readonly listeners: RunListener[] = [];
 
   constructor(
     @InjectRepository(IncomeIdea)
@@ -56,6 +72,18 @@ export class IncomeIdeasService {
     private readonly llm: IncomeLlmService,
     @Optional() private readonly notifier?: NotifyService,
   ) {}
+
+  onRun(listener: RunListener): void {
+    this.listeners.push(listener);
+  }
+
+  findOne(id: number): Promise<IncomeIdea | null> {
+    return this.ideas.findOneBy({ id });
+  }
+
+  isRunning(): boolean {
+    return this.running;
+  }
 
   list(): Promise<IncomeIdea[]> {
     return this.ideas.find({ order: { id: 'DESC' }, take: 200 });
@@ -88,21 +116,25 @@ export class IncomeIdeasService {
   }
 
   // The owner's button: runs in the background (a model may take minutes); the page polls `state()`.
-  startManual(): void {
+  startManual(origin: RunOrigin = 'page'): void {
     if (this.running)
       throw new ConflictException('Идеи уже придумываются — подождите');
 
-    void this.generate('manual');
+    void this.generate('manual', origin);
   }
 
-  async develop(id: number, note: string | null): Promise<void> {
+  async develop(
+    id: number,
+    note: string | null,
+    origin: RunOrigin = 'page',
+  ): Promise<void> {
     const idea = await this.ideas.findOneBy({ id });
 
     if (!idea) throw new NotFoundException('Нет такой идеи');
     if (this.running)
       throw new ConflictException('Модель уже занята идеями — подождите');
 
-    void this.run('develop', async () => {
+    void this.run('develop', origin, async () => {
       const settings = await this.income.settings();
       const outcome = await this.llm.ask(
         `Доход: развить идею «${idea.title}»`,
@@ -117,9 +149,9 @@ export class IncomeIdeasService {
         ASK_TIMEOUT_MS,
       );
 
-      if (!outcome.ok) return outcome;
+      if (!outcome.ok) return { outcome, saved: [] };
 
-      await this.ideas.save(
+      const saved = await this.ideas.save(
         this.ideas.create({
           ...outcome.value[0],
           status: 'new',
@@ -133,14 +165,15 @@ export class IncomeIdeasService {
       if (note?.trim())
         await this.ideas.save({ ...idea, feedbackNote: note.trim() });
 
-      return outcome;
+      return { outcome, saved: [saved] };
     });
   }
 
   async generate(
     trigger: 'schedule' | 'manual',
+    origin: RunOrigin = trigger === 'schedule' ? 'schedule' : 'page',
   ): Promise<AskOutcome<IdeaDraft[]>> {
-    return this.run(trigger, async () => {
+    return this.run(trigger, origin, async () => {
       const settings = await this.income.settings();
       const recent = await this.ideas.find({
         order: { id: 'DESC' },
@@ -171,9 +204,9 @@ export class IncomeIdeasService {
         ASK_TIMEOUT_MS,
       );
 
-      if (!outcome.ok) return outcome;
+      if (!outcome.ok) return { outcome, saved: [] };
 
-      await this.ideas.save(
+      const saved = await this.ideas.save(
         outcome.value.map((draft) =>
           this.ideas.create({
             ...draft,
@@ -185,7 +218,7 @@ export class IncomeIdeasService {
         ),
       );
 
-      return outcome;
+      return { outcome, saved };
     });
   }
 
@@ -214,7 +247,8 @@ export class IncomeIdeasService {
 
       const outcome = await this.generate('schedule');
 
-      await this.tell(outcome);
+      // What came goes out through the listeners (Telegram, with buttons); with none, a plain summary. A failure is always told here, with what to do.
+      if (!outcome.ok || this.listeners.length === 0) await this.tell(outcome);
     } catch (error) {
       this.logger.warn(
         `Income weekly ideas failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -238,37 +272,28 @@ export class IncomeIdeasService {
       return;
     }
 
-    const what: Record<typeof outcome.reason, string> = {
-      budget:
-        'поднимите «Запросов к моделям в неделю» (Доход → Настройки) или подождите понедельника, затем «Придумать сейчас» на вкладке Идеи.',
-      anonymize:
-        'добавьте в словарь (Доход → Словарь) написание, которое осталось в профиле или правилах; проверьте вкладку Профиль → «Что увидит модель»; затем «Придумать сейчас».',
-      models:
-        'проверьте, что хотя бы один воркер онлайн и берёт чат (Worker → Worker’ы), и что в пуле моделей (Доход → Настройки) их несколько; затем «Придумать сейчас».',
-      owner:
-        'войдите в bridge под владельцем (переменная EMAILS) и нажмите «Придумать сейчас».',
-    };
-
     await this.notifier.send(
-      [
-        `⚠️ Доход: недельные идеи не получены — ${outcome.status}`,
-        '',
-        `ЧТО СДЕЛАТЬ: ${what[outcome.reason]}`,
-      ].join('\n'),
+      failureText('недельные идеи не получены', outcome),
     );
   }
 
-  private async run<T>(
-    trigger: string,
-    work: () => Promise<AskOutcome<T>>,
-  ): Promise<AskOutcome<T>> {
+  private async run(
+    trigger: RunReport['trigger'],
+    origin: RunOrigin,
+    work: () => Promise<{
+      outcome: AskOutcome<IdeaDraft[]>;
+      saved: IncomeIdea[];
+    }>,
+  ): Promise<AskOutcome<IdeaDraft[]>> {
     if (this.running)
       throw new ConflictException('Идеи уже придумываются — подождите');
 
     this.running = true;
 
+    let report: RunReport;
+
     try {
-      const outcome = await work();
+      const { outcome, saved } = await work();
       const settings = await this.income.settings();
 
       await this.settingsRepo.update(
@@ -278,8 +303,7 @@ export class IncomeIdeasService {
           lastIdeasStatus: `${trigger === 'develop' ? 'развитие' : trigger === 'schedule' ? 'по расписанию' : 'по кнопке'}: ${outcome.status}`,
         },
       );
-
-      return outcome;
+      report = { outcome, ideas: saved, trigger, origin };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
 
@@ -288,11 +312,27 @@ export class IncomeIdeasService {
         { id: (await this.income.settings()).id },
         { lastIdeasAt: new Date(), lastIdeasStatus: `ошибка: ${message}` },
       );
-
-      return { ok: false, reason: 'models', status: message };
+      report = {
+        outcome: { ok: false, reason: 'models', status: message },
+        ideas: [],
+        trigger,
+        origin,
+      };
     } finally {
       this.running = false;
     }
+
+    for (const listener of this.listeners) {
+      try {
+        await listener(report);
+      } catch (error) {
+        this.logger.warn(
+          `Income ideas listener failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+
+    return report.outcome;
   }
 
   private async noteTexts(): Promise<string[]> {
