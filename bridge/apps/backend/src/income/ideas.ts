@@ -20,6 +20,8 @@ export interface IdeasPromptInput {
   known: string[];
   count: number;
   hoursPerWeek: number;
+  /** Aggregates of the job boards (stage 6); empty = no data yet. */
+  market?: string;
 }
 
 const FORMAT = `Ответ — только JSON-массив, без текста до и после:
@@ -52,6 +54,13 @@ export function ideasPrompt(input: IdeasPromptInput): string {
   }
   if (input.known.length > 0)
     parts.push('', 'Уже предлагались (не повторяй):', list(input.known));
+  if (input.market) {
+    parts.push(
+      '',
+      'Что сейчас на рынке (учитывай как фон, не как цель):',
+      input.market,
+    );
+  }
 
   parts.push(
     '',

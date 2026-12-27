@@ -6441,6 +6441,51 @@
         ]
       }
     },
+    "/api/v1/income/market": {
+      "get": {
+        "operationId": "IncomeController_market",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncomeMarketDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Income"
+        ]
+      }
+    },
+    "/api/v1/income/market/check": {
+      "post": {
+        "operationId": "IncomeController_checkMarket",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MarketCheckDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Income"
+        ]
+      }
+    },
     "/api/v1/secrets": {
       "get": {
         "operationId": "SecretsController_list",
@@ -16303,6 +16348,147 @@
         },
         "required": [
           "mark"
+        ]
+      },
+      "MarketTermDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "countNow": {
+            "type": "number"
+          },
+          "shareNow": {
+            "type": "number"
+          },
+          "countBefore": {
+            "type": "number"
+          },
+          "shareBefore": {
+            "type": "number",
+            "nullable": true
+          },
+          "change": {
+            "type": "number",
+            "nullable": true,
+            "description": "In points of share; null = no trend yet"
+          },
+          "inProfile": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "countNow",
+          "shareNow",
+          "countBefore",
+          "shareBefore",
+          "change",
+          "inProfile"
+        ]
+      },
+      "MarketSourceDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "homepage": {
+            "type": "string"
+          },
+          "lastOkAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastError": {
+            "type": "string",
+            "nullable": true
+          },
+          "items": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "homepage",
+          "lastOkAt",
+          "lastError",
+          "items"
+        ]
+      },
+      "IncomeMarketDto": {
+        "type": "object",
+        "properties": {
+          "jobsNow": {
+            "type": "number"
+          },
+          "jobsBefore": {
+            "type": "number"
+          },
+          "worldwideShare": {
+            "type": "number",
+            "nullable": true
+          },
+          "hasTrend": {
+            "type": "boolean"
+          },
+          "terms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MarketTermDto"
+            }
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MarketSourceDto"
+            }
+          }
+        },
+        "required": [
+          "jobsNow",
+          "jobsBefore",
+          "worldwideShare",
+          "hasTrend",
+          "terms",
+          "sources"
+        ]
+      },
+      "MarketCheckDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "seen": {
+            "type": "number"
+          },
+          "added": {
+            "type": "number"
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "key",
+          "ok",
+          "seen",
+          "added",
+          "error"
         ]
       },
       "SecretResponseDto": {

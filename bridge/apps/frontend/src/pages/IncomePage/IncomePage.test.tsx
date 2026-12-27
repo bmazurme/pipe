@@ -18,6 +18,7 @@ let profile: Record<string, unknown>;
 let importAnswer: unknown;
 let ideasAnswer: Record<string, unknown>;
 let grantsAnswer: Record<string, unknown>;
+let marketAnswer: Record<string, unknown>;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -153,6 +154,21 @@ beforeEach(() => {
       },
     ],
   };
+  marketAnswer = {
+    jobsNow: 120,
+    jobsBefore: 90,
+    worldwideShare: 0.1,
+    hasTrend: true,
+    terms: [
+      { key: 'devops', label: 'DevOps / SRE', countNow: 25, shareNow: 0.21, countBefore: 20, shareBefore: 0.22, change: -0.01, inProfile: false },
+      { key: 'llm', label: 'LLM / GenAI', countNow: 18, shareNow: 0.15, countBefore: 6, shareBefore: 0.07, change: 0.08, inProfile: true },
+      { key: 'cobol', label: 'COBOL', countNow: 0, shareNow: 0, countBefore: 0, shareBefore: 0, change: 0, inProfile: false },
+    ],
+    sources: [
+      { key: 'remotive', name: 'Remotive', homepage: 'https://remotive.com/remote-jobs', lastOkAt: '2026-12-27T12:00:00.000Z', lastError: null, items: 11 },
+      { key: 'himalayas', name: 'Himalayas', homepage: 'https://himalayas.app/jobs', lastOkAt: null, lastError: 'напрямую: ответил 503', items: 0 },
+    ],
+  };
   importAnswer = [
     { login: 'bmazurme', added: 2, known: 1, error: null },
     { login: 'ghost', added: 0, known: 0, error: 'На GitHub нет аккаунта «ghost»' },
@@ -179,6 +195,7 @@ beforeEach(() => {
 
         if (path === 'income/check') return json(checkAnswer);
         if (path === 'income/assets/import-github') return json(importAnswer);
+        if (path === 'income/market/check') return json([{ key: 'remotive', ok: true, seen: 11, added: 3, error: null }]);
         if (path === 'income/grants/check') return json([{ key: 'nlnet', ok: true, items: 1, opened: 0, error: null }]);
         if (path === 'income/ideas/generate' || path.endsWith('/develop')) return new Response(null, { status: 202 });
         if (request.method === 'DELETE') return new Response(null, { status: 204 });
@@ -190,6 +207,7 @@ beforeEach(() => {
       if (path === 'income/profile') return json(profile);
       if (path === 'income/ideas') return json(ideasAnswer);
       if (path === 'income/grants') return json(grantsAnswer);
+      if (path === 'income/market') return json(marketAnswer);
 
       return json({ message: `unexpected ${path}` }, 404);
     }),
@@ -253,6 +271,29 @@ describe('IncomePage — ideas', () => {
 
     expect(await screen.findByText('Курсы по САПР')).toBeTruthy();
     expect(screen.getByText('не хочу преподавать')).toBeTruthy();
+  });
+});
+
+describe('IncomePage — market', () => {
+  it('shows the counts, each board’s state, the terms by share with their change, and marks the owner’s', async () => {
+    renderPage('market');
+
+    expect(await screen.findByText(/Новых вакансий за 4 недели: 120/)).toBeTruthy();
+    expect(screen.getByText('напрямую: ответил 503')).toBeTruthy();
+    expect(screen.getByText('LLM / GenAI ★')).toBeTruthy();
+    expect(screen.getByText('+8 п.п.')).toBeTruthy();
+    expect(screen.queryByText('COBOL')).toBeNull();
+  });
+
+  it('sorts by rising, and reads the boards on demand', async () => {
+    renderPage('market');
+
+    await userEvent.click(await screen.findByRole('radio', { name: 'растёт' }));
+    expect(screen.queryByText('DevOps / SRE')).toBeNull();
+    expect(screen.getByText('LLM / GenAI ★')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Прочитать сейчас' }));
+    expect(await screen.findByText(/remotive — 11, новых 3/)).toBeTruthy();
   });
 });
 

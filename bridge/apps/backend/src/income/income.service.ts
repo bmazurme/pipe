@@ -80,6 +80,7 @@ export class IncomeService {
         lastIdeasDate: null,
         lastIdeasAt: null,
         lastIdeasStatus: null,
+        lastMarketDate: null,
         githubLogins: [...DEFAULT_GITHUB_LOGINS],
       }),
     );

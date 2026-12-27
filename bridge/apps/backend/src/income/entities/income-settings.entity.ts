@@ -70,6 +70,10 @@ export class IncomeSettings {
   @Column({ type: 'text', nullable: true })
   lastIdeasStatus: string | null;
 
+  // The local date the weekly market message went out (marked before sending).
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  lastMarketDate: string | null;
+
   @UpdateDateColumn({ type: 'timestamp' })
   updatedAt: Date;
 }

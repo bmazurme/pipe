@@ -35,6 +35,7 @@ describe('Income API (e2e)', () => {
   async function clean(): Promise<void> {
     const db = app.get(DataSource);
 
+    await db.query('DELETE FROM "income_market_jobs"');
     await db.query('DELETE FROM "income_grants"');
     await db.query('DELETE FROM "income_sources"');
     await db.query('DELETE FROM "income_ideas"');
@@ -102,6 +103,8 @@ describe('Income API (e2e)', () => {
       ['get', '/api/v1/income/grants'],
       ['post', '/api/v1/income/grants/check'],
       ['patch', '/api/v1/income/grants/1'],
+      ['get', '/api/v1/income/market'],
+      ['post', '/api/v1/income/market/check'],
     ];
 
     process.env.EMAILS = ownerEmail;
@@ -374,5 +377,43 @@ describe('Income API (e2e)', () => {
     await as(http().patch('/api/v1/income/grants/999999'))
       .send({ mark: 'hidden' })
       .expect(404);
+  });
+
+  it('shows the market from what was stored — shares, the trend between two 4-week windows, the boards — without a read', async () => {
+    const db = app.get(DataSource);
+    const values = (daysAgo: number, n: number, withTs: number) =>
+      Array.from(
+        { length: n },
+        (_, i) =>
+          `('remotive', 'e2e-${daysAgo}-${i}', now() - interval '${daysAgo} days', '${JSON.stringify(i < withTs ? ['typescript'] : [])}', ${i < 4})`,
+      ).join(', ');
+
+    await db.query(
+      `INSERT INTO "income_market_jobs" ("source", "jobId", "firstSeenAt", "terms", "worldwide") VALUES ${values(40, 20, 5)}, ${values(3, 20, 10)}`,
+    );
+
+    const res = await as(http().get('/api/v1/income/market')).expect(200);
+    const ts = res.body.terms.find(
+      (t: { key: string }) => t.key === 'typescript',
+    );
+
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toMatchObject({
+      jobsNow: 20,
+      jobsBefore: 20,
+      hasTrend: true,
+      worldwideShare: 0.2,
+    });
+    expect(ts).toMatchObject({
+      countNow: 10,
+      shareNow: 0.5,
+      shareBefore: 0.25,
+    });
+    expect(ts.change).toBeCloseTo(0.25);
+    expect(res.body.sources.map((s: { key: string }) => s.key)).toEqual([
+      'remotive',
+      'remoteok',
+      'himalayas',
+    ]);
   });
 });
