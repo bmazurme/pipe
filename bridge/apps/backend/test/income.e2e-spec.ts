@@ -35,6 +35,7 @@ describe('Income API (e2e)', () => {
   async function clean(): Promise<void> {
     const db = app.get(DataSource);
 
+    await db.query('DELETE FROM "income_assets"');
     await db.query('DELETE FROM "income_notes"');
     await db.query('DELETE FROM "income_dictionary"');
     await db.query('DELETE FROM "income_settings"');
@@ -85,6 +86,11 @@ describe('Income API (e2e)', () => {
       ['post', '/api/v1/income/notes'],
       ['delete', '/api/v1/income/notes/1'],
       ['post', '/api/v1/income/check'],
+      ['get', '/api/v1/income/profile'],
+      ['post', '/api/v1/income/assets'],
+      ['patch', '/api/v1/income/assets/1'],
+      ['delete', '/api/v1/income/assets/1'],
+      ['post', '/api/v1/income/assets/import-github'],
     ];
 
     process.env.EMAILS = ownerEmail;
@@ -210,5 +216,65 @@ describe('Income API (e2e)', () => {
     await as(
       http().delete(`/api/v1/income/notes/${res.body.notes[0].id}`),
     ).expect(204);
+  });
+
+  it('builds the profile from the sources, the owner’s text and the assets, anonymised — and names every source', async () => {
+    await as(http().post('/api/v1/income/dictionary'))
+      .send({ term: 'bmazurme', placeholder: 'OWNER' })
+      .expect(201);
+    await as(http().patch('/api/v1/income/settings'))
+      .send({ profileText: 'Инженер, мой GitHub — bmazurme' })
+      .expect(200);
+
+    const asset = await as(http().post('/api/v1/income/assets'))
+      .send({
+        name: 'Proto 450',
+        kind: 'product',
+        url: 'https://github.com/bmazurme/proto',
+      })
+      .expect(201);
+
+    await as(http().post('/api/v1/income/assets'))
+      .send({ name: 'x', url: 'ftp://nope' })
+      .expect(400);
+
+    const res = await as(http().get('/api/v1/income/profile')).expect(200);
+
+    expect(res.headers['cache-control']).toBe('no-store');
+    // Vector registers itself; with nothing measured it is «empty», and the profile is the owner's part alone.
+    expect(res.body.sources).toEqual([
+      {
+        name: 'Vector',
+        state: res.body.usedSource ? 'ok' : 'empty',
+        error: null,
+      },
+    ]);
+    expect(res.body.preview.text).toContain('Инженер, мой GitHub — OWNER');
+    expect(res.body.preview.text).toContain('Proto 450 (продукт)');
+    expect(res.body.preview.text).toContain('https://github.com/OWNER/proto');
+    expect(res.body.preview.text).not.toContain('bmazurme');
+    expect(res.body.preview.leaks).toEqual([]);
+
+    await as(http().patch(`/api/v1/income/assets/${asset.body.id}`))
+      .send({ status: 'archived' })
+      .expect(200);
+
+    const archived = await as(http().get('/api/v1/income/profile')).expect(200);
+
+    expect(archived.body.preview.text).not.toContain('Proto 450');
+
+    const overview = await as(http().get('/api/v1/income/overview')).expect(
+      200,
+    );
+
+    expect(overview.body.settings.githubLogins).toEqual(['bmazurme']);
+    expect(overview.body.assets).toHaveLength(1);
+
+    await as(http().delete(`/api/v1/income/assets/${asset.body.id}`)).expect(
+      204,
+    );
+    await as(http().patch('/api/v1/income/settings'))
+      .send({ githubLogins: ['bad login!'] })
+      .expect(400);
   });
 });

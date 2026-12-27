@@ -9,6 +9,10 @@ export type IncomeSettingsPatch = Schemas['UpdateIncomeSettingsDto'];
 export type IncomeTerm = Schemas['IncomeDictionaryEntryDto'];
 export type IncomeNote = Schemas['IncomeNoteDto'];
 export type IncomeCheckResult = Schemas['IncomeCheckResultDto'];
+export type IncomeAsset = Schemas['IncomeAssetDto'];
+export type IncomeAssetInput = Schemas['CreateIncomeAssetDto'];
+export type IncomeImportResult = Schemas['IncomeImportResultDto'];
+export type IncomeProfile = Schemas['IncomeProfileDto'];
 
 const incomeApiEndpoints = incomeApi.injectEndpoints({
   endpoints: (builder) => ({
@@ -18,11 +22,11 @@ const incomeApiEndpoints = incomeApi.injectEndpoints({
     }),
     updateIncomeSettings: builder.mutation<IncomeSettings, IncomeSettingsPatch>({
       query: (body) => ({ url: 'income/settings', method: 'PATCH', body }),
-      invalidatesTags: ['IncomeOverview'],
+      invalidatesTags: ['IncomeOverview', 'IncomeProfile'],
     }),
     addIncomeTerm: builder.mutation<IncomeTerm, { term: string; placeholder?: string }>({
       query: (body) => ({ url: 'income/dictionary', method: 'POST', body }),
-      invalidatesTags: ['IncomeOverview'],
+      invalidatesTags: ['IncomeOverview', 'IncomeProfile'],
     }),
     updateIncomeTerm: builder.mutation<IncomeTerm, { id: number; term?: string; placeholder?: string; enabled?: boolean }>({
       query: ({ id, ...body }) => ({
@@ -30,11 +34,11 @@ const incomeApiEndpoints = incomeApi.injectEndpoints({
         method: 'PATCH',
         body,
       }),
-      invalidatesTags: ['IncomeOverview'],
+      invalidatesTags: ['IncomeOverview', 'IncomeProfile'],
     }),
     removeIncomeTerm: builder.mutation<void, number>({
       query: (id) => ({ url: `income/dictionary/${id}`, method: 'DELETE' }),
-      invalidatesTags: ['IncomeOverview'],
+      invalidatesTags: ['IncomeOverview', 'IncomeProfile'],
     }),
     addIncomeNote: builder.mutation<IncomeNote, string>({
       query: (text) => ({
@@ -42,11 +46,32 @@ const incomeApiEndpoints = incomeApi.injectEndpoints({
         method: 'POST',
         body: { text },
       }),
-      invalidatesTags: ['IncomeOverview'],
+      invalidatesTags: ['IncomeOverview', 'IncomeProfile'],
     }),
     removeIncomeNote: builder.mutation<void, number>({
       query: (id) => ({ url: `income/notes/${id}`, method: 'DELETE' }),
-      invalidatesTags: ['IncomeOverview'],
+      invalidatesTags: ['IncomeOverview', 'IncomeProfile'],
+    }),
+    // The profile the models will get (asks the sources: Vector first, the owner's own text last) and its anonymised preview.
+    getIncomeProfile: builder.query<IncomeProfile, void>({
+      query: () => 'income/profile',
+      providesTags: ['IncomeProfile'],
+    }),
+    addIncomeAsset: builder.mutation<IncomeAsset, IncomeAssetInput>({
+      query: (body) => ({ url: 'income/assets', method: 'POST', body }),
+      invalidatesTags: ['IncomeOverview', 'IncomeProfile'],
+    }),
+    updateIncomeAsset: builder.mutation<IncomeAsset, Partial<IncomeAssetInput> & { id: number }>({
+      query: ({ id, ...body }) => ({ url: `income/assets/${id}`, method: 'PATCH', body }),
+      invalidatesTags: ['IncomeOverview', 'IncomeProfile'],
+    }),
+    removeIncomeAsset: builder.mutation<void, number>({
+      query: (id) => ({ url: `income/assets/${id}`, method: 'DELETE' }),
+      invalidatesTags: ['IncomeOverview', 'IncomeProfile'],
+    }),
+    importIncomeAssets: builder.mutation<IncomeImportResult[], void>({
+      query: () => ({ url: 'income/assets/import-github', method: 'POST' }),
+      invalidatesTags: ['IncomeOverview', 'IncomeProfile'],
     }),
     // What a model would see of a text — nothing is sent anywhere.
     checkIncomeText: builder.mutation<IncomeCheckResult, string>({
@@ -68,4 +93,9 @@ export const {
   useAddIncomeNoteMutation,
   useRemoveIncomeNoteMutation,
   useCheckIncomeTextMutation,
+  useGetIncomeProfileQuery,
+  useAddIncomeAssetMutation,
+  useUpdateIncomeAssetMutation,
+  useRemoveIncomeAssetMutation,
+  useImportIncomeAssetsMutation,
 } = incomeApiEndpoints;

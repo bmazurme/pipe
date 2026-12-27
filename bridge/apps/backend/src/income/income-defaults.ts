@@ -17,6 +17,11 @@ export const MAX_DIGEST_SIZE = 20;
 // 1 = Monday … 7 = Sunday.
 export const DEFAULT_IDEAS_WEEKDAY = 1;
 export const DEFAULT_TIMEZONE = 'Europe/Moscow';
+// The owner named github.com/bmazurme as where his profile starts (2026-12-27).
+export const DEFAULT_GITHUB_LOGINS = ['bmazurme'];
+export const MAX_GITHUB_LOGINS = 5;
+export const MAX_PROFILE_TEXT_LENGTH = 5_000;
+export const MAX_ASSETS = 200;
 export const REMOTE_MODES = ['preferred', 'required', 'any'] as const;
 export type RemoteMode = (typeof REMOTE_MODES)[number];
 

@@ -11,12 +11,21 @@ import {
   Max,
   MaxLength,
   Min,
+  Matches,
   MinLength,
   ValidateIf,
 } from 'class-validator';
 
 import {
+  ASSET_KINDS,
+  ASSET_STATUSES,
+  type AssetKind,
+  type AssetStatus,
+} from '../entities/income-asset.entity';
+import {
   MAX_CHECK_TEXT_LENGTH,
+  MAX_GITHUB_LOGINS,
+  MAX_PROFILE_TEXT_LENGTH,
   MAX_DIGEST_SIZE,
   MAX_HOURS_PER_WEEK,
   MAX_NOTE_LENGTH,
@@ -61,6 +70,12 @@ export class IncomeSettingsDto {
 
   @ApiProperty()
   timezone: string;
+
+  @ApiProperty()
+  profileText: string;
+
+  @ApiProperty({ type: [String] })
+  githubLogins: string[];
 }
 
 export class IncomeDictionaryEntryDto {
@@ -100,6 +115,9 @@ export class IncomeOverviewDto {
 
   @ApiProperty({ type: [IncomeNoteDto] })
   notes: IncomeNoteDto[];
+
+  @ApiProperty({ type: () => [IncomeAssetDto] })
+  assets: IncomeAssetDto[];
 
   @ApiProperty({ type: [String] })
   modelChoices: string[];
@@ -177,6 +195,22 @@ export class UpdateIncomeSettingsDto {
   @Min(1)
   @Max(7)
   ideasWeekday?: number;
+
+  /** The owner's own words about himself (the profile's last member of the pool). */
+  @ApiPropertyOptional({ maxLength: MAX_PROFILE_TEXT_LENGTH })
+  @IsOptional()
+  @IsString()
+  @MaxLength(MAX_PROFILE_TEXT_LENGTH)
+  profileText?: string;
+
+  /** GitHub accounts whose public repositories can be imported as assets. */
+  @ApiPropertyOptional({ type: [String], maxItems: MAX_GITHUB_LOGINS })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @ArrayMaxSize(MAX_GITHUB_LOGINS)
+  @Matches(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/, { each: true })
+  githubLogins?: string[];
 }
 
 export class CreateIncomeTermDto {
@@ -250,4 +284,168 @@ export class IncomeCheckResultDto {
       'Dictionary words still in the text, masked; non-empty = it would not be sent',
   })
   leaks: string[];
+}
+
+export class IncomeAssetDto {
+  @ApiProperty()
+  id: number;
+
+  @ApiProperty()
+  name: string;
+
+  @ApiProperty({ enum: ASSET_KINDS })
+  kind: AssetKind;
+
+  @ApiProperty({ type: String, nullable: true })
+  url: string | null;
+
+  @ApiProperty()
+  description: string;
+
+  @ApiProperty({ enum: ASSET_STATUSES })
+  status: AssetStatus;
+
+  @ApiProperty({ enum: ['manual', 'github'] })
+  source: 'manual' | 'github';
+}
+
+export class CreateIncomeAssetDto {
+  @ApiProperty({ maxLength: 200 })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  name: string;
+
+  @ApiPropertyOptional({ enum: ASSET_KINDS })
+  @IsOptional()
+  @IsIn(ASSET_KINDS)
+  kind?: AssetKind;
+
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 500 })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  @MaxLength(500)
+  @Matches(/^https?:\/\//, { message: 'Ссылка должна начинаться с http(s)://' })
+  url?: string | null;
+
+  @ApiPropertyOptional({ maxLength: 2000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  description?: string;
+
+  @ApiPropertyOptional({ enum: ASSET_STATUSES })
+  @IsOptional()
+  @IsIn(ASSET_STATUSES)
+  status?: AssetStatus;
+}
+
+export class UpdateIncomeAssetDto {
+  @ApiPropertyOptional({ maxLength: 200 })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  name?: string;
+
+  @ApiPropertyOptional({ enum: ASSET_KINDS })
+  @IsOptional()
+  @IsIn(ASSET_KINDS)
+  kind?: AssetKind;
+
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 500 })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  @MaxLength(500)
+  @Matches(/^https?:\/\//, { message: 'Ссылка должна начинаться с http(s)://' })
+  url?: string | null;
+
+  @ApiPropertyOptional({ maxLength: 2000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  description?: string;
+
+  @ApiPropertyOptional({ enum: ASSET_STATUSES })
+  @IsOptional()
+  @IsIn(ASSET_STATUSES)
+  status?: AssetStatus;
+}
+
+export class IncomeImportResultDto {
+  @ApiProperty()
+  login: string;
+
+  @ApiProperty()
+  added: number;
+
+  @ApiProperty()
+  known: number;
+
+  @ApiProperty({ type: String, nullable: true })
+  error: string | null;
+}
+
+export class ProfileSkillDto {
+  @ApiProperty()
+  name: string;
+
+  @ApiProperty()
+  area: string;
+
+  @ApiProperty()
+  level: number;
+
+  @ApiProperty()
+  confidence: number;
+}
+
+export class ProfileDirectionDto {
+  @ApiProperty()
+  horizonYears: number;
+
+  @ApiProperty()
+  name: string;
+
+  @ApiProperty()
+  fit: number;
+
+  @ApiProperty({ type: Number, nullable: true })
+  demand: number | null;
+
+  @ApiProperty({ type: Number, nullable: true })
+  momentum: number | null;
+}
+
+export class ProfileSourceStatusDto {
+  @ApiProperty()
+  name: string;
+
+  @ApiProperty({ enum: ['ok', 'empty', 'failed', 'standby'] })
+  state: 'ok' | 'empty' | 'failed' | 'standby';
+
+  @ApiProperty({ type: String, nullable: true })
+  error: string | null;
+}
+
+export class IncomeProfileDto {
+  @ApiProperty({ type: String, nullable: true })
+  usedSource: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  updatedAt: string | null;
+
+  @ApiProperty({ type: [ProfileSkillDto] })
+  skills: ProfileSkillDto[];
+
+  @ApiProperty({ type: [ProfileDirectionDto] })
+  directions: ProfileDirectionDto[];
+
+  @ApiProperty({ type: [ProfileSourceStatusDto] })
+  sources: ProfileSourceStatusDto[];
+
+  @ApiProperty({ type: IncomeCheckResultDto })
+  preview: IncomeCheckResultDto;
 }

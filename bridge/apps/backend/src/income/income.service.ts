@@ -18,6 +18,7 @@ import {
 import {
   DEFAULT_DIGEST_HOUR,
   DEFAULT_DIGEST_SIZE,
+  DEFAULT_GITHUB_LOGINS,
   DEFAULT_HOURS_PER_WEEK,
   DEFAULT_IDEAS_WEEKDAY,
   DEFAULT_MODELS,
@@ -73,6 +74,8 @@ export class IncomeService {
         digestSize: DEFAULT_DIGEST_SIZE,
         ideasWeekday: DEFAULT_IDEAS_WEEKDAY,
         timezone: DEFAULT_TIMEZONE,
+        profileText: '',
+        githubLogins: [...DEFAULT_GITHUB_LOGINS],
       }),
     );
   }
