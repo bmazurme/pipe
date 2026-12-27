@@ -14,6 +14,7 @@ import { ContextModule } from './context/context.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { HabrModule } from './habr/habr.module';
 import { VectorModule } from './vector/vector.module';
+import { IncomeModule } from './income/income.module';
 import { ImproveModule } from './improve/improve.module';
 import { AlertRelayModule } from './alert-relay/alert-relay.module';
 import { BoardsModule } from './boards/boards.module';
@@ -70,6 +71,7 @@ import { TypeOrmModuleConfig } from './config/type-orm.config';
     ImproveModule,
     HabrModule,
     VectorModule,
+    IncomeModule,
     LabModule,
     AlertRelayModule,
     BoardsModule,

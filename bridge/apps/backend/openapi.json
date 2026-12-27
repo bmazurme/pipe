@@ -6900,6 +6900,235 @@
         ]
       }
     },
+    "/api/v1/income/overview": {
+      "get": {
+        "operationId": "IncomeController_overview",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncomeOverviewDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Income"
+        ]
+      }
+    },
+    "/api/v1/income/settings": {
+      "patch": {
+        "operationId": "IncomeController_updateSettings",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateIncomeSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncomeSettingsDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Income"
+        ]
+      }
+    },
+    "/api/v1/income/dictionary": {
+      "post": {
+        "operationId": "IncomeController_addTerm",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateIncomeTermDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncomeDictionaryEntryDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Income"
+        ]
+      }
+    },
+    "/api/v1/income/dictionary/{id}": {
+      "patch": {
+        "operationId": "IncomeController_updateTerm",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateIncomeTermDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncomeDictionaryEntryDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Income"
+        ]
+      },
+      "delete": {
+        "operationId": "IncomeController_removeTerm",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Income"
+        ]
+      }
+    },
+    "/api/v1/income/notes": {
+      "post": {
+        "operationId": "IncomeController_addNote",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateIncomeNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncomeNoteDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Income"
+        ]
+      }
+    },
+    "/api/v1/income/notes/{id}": {
+      "delete": {
+        "operationId": "IncomeController_removeNote",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Income"
+        ]
+      }
+    },
+    "/api/v1/income/check": {
+      "post": {
+        "operationId": "IncomeController_check",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncomeCheckDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncomeCheckResultDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Income"
+        ]
+      }
+    },
     "/api/v1/boards/agent/alert": {
       "post": {
         "operationId": "AlertRelayController_alert",
@@ -15498,6 +15727,305 @@
             }
           }
         }
+      },
+      "IncomeSettingsDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "hoursPerWeek": {
+            "type": "number"
+          },
+          "minHourlyRate": {
+            "type": "number",
+            "nullable": true
+          },
+          "minProjectBudget": {
+            "type": "number",
+            "nullable": true
+          },
+          "remote": {
+            "enum": [
+              "preferred",
+              "required",
+              "any"
+            ],
+            "type": "string"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "weeklyLlmLimit": {
+            "type": "number"
+          },
+          "digestHour": {
+            "type": "number"
+          },
+          "digestSize": {
+            "type": "number"
+          },
+          "ideasWeekday": {
+            "type": "number",
+            "description": "1 = понедельник … 7 = воскресенье"
+          },
+          "timezone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "hoursPerWeek",
+          "minHourlyRate",
+          "minProjectBudget",
+          "remote",
+          "models",
+          "weeklyLlmLimit",
+          "digestHour",
+          "digestSize",
+          "ideasWeekday",
+          "timezone"
+        ]
+      },
+      "IncomeDictionaryEntryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "term": {
+            "type": "string"
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "term",
+          "placeholder",
+          "enabled"
+        ]
+      },
+      "IncomeNoteDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "text": {
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "page",
+              "telegram"
+            ],
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "source",
+          "createdAt"
+        ]
+      },
+      "IncomeOverviewDto": {
+        "type": "object",
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/IncomeSettingsDto"
+          },
+          "dictionary": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncomeDictionaryEntryDto"
+            }
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncomeNoteDto"
+            }
+          },
+          "modelChoices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "settings",
+          "dictionary",
+          "notes",
+          "modelChoices"
+        ]
+      },
+      "UpdateIncomeSettingsDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "hoursPerWeek": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 80
+          },
+          "minHourlyRate": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 100000000
+          },
+          "minProjectBudget": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 100000000
+          },
+          "remote": {
+            "enum": [
+              "preferred",
+              "required",
+              "any"
+            ],
+            "type": "string"
+          },
+          "models": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "sonnet",
+                "opus",
+                "haiku",
+                "gpt",
+                "deepseek",
+                "qwen",
+                "codex"
+              ]
+            }
+          },
+          "weeklyLlmLimit": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "digestHour": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 23
+          },
+          "digestSize": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "ideasWeekday": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 7
+          }
+        }
+      },
+      "CreateIncomeTermDto": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 255
+          },
+          "placeholder": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "term"
+        ]
+      },
+      "UpdateIncomeTermDto": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 255
+          },
+          "placeholder": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CreateIncomeNoteDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "IncomeCheckDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 50000
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "IncomeCheckResultDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The text as a model would see it"
+          },
+          "replaced": {
+            "type": "number"
+          },
+          "leaks": {
+            "description": "Dictionary words still in the text, masked; non-empty = it would not be sent",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "text",
+          "replaced",
+          "leaks"
+        ]
       },
       "BoardAlertDto": {
         "type": "object",
