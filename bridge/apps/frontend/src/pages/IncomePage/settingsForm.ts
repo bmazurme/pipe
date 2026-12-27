@@ -12,6 +12,7 @@ export interface SettingsDraft {
   digestHour: string;
   digestSize: string;
   ideasWeekday: string;
+  ideasPerRun: string;
 }
 
 export const MAX_HOURS_PER_WEEK = 80;
@@ -32,6 +33,7 @@ export function draftOf(settings: IncomeSettings): SettingsDraft {
     digestHour: text(settings.digestHour),
     digestSize: text(settings.digestSize),
     ideasWeekday: text(settings.ideasWeekday),
+    ideasPerRun: text(settings.ideasPerRun),
   };
 }
 
@@ -52,6 +54,7 @@ export function problemsOf(draft: SettingsDraft): string[] {
   if (budget !== null && !inRange(budget, 0, 100_000_000)) problems.push('Бюджет — целое число рублей или пусто.');
   if (!inRange(whole(draft.weeklyLlmLimit), 0, MAX_WEEKLY_LLM_LIMIT)) problems.push(`Запросов в неделю — от 0 до ${MAX_WEEKLY_LLM_LIMIT}.`);
   if (!inRange(whole(draft.digestHour), 0, 23)) problems.push('Час подборки — от 0 до 23.');
+  if (!inRange(whole(draft.ideasPerRun), 3, 5)) problems.push('Идей за раз — от 3 до 5.');
   if (!inRange(whole(draft.digestSize), 1, MAX_DIGEST_SIZE)) problems.push(`В подборке — от 1 до ${MAX_DIGEST_SIZE}.`);
 
   return problems;
@@ -70,6 +73,7 @@ export function changesOf(saved: IncomeSettings, draft: SettingsDraft): IncomeSe
     digestHour: whole(draft.digestHour),
     digestSize: whole(draft.digestSize),
     ideasWeekday: whole(draft.ideasWeekday),
+    ideasPerRun: whole(draft.ideasPerRun),
   };
   const changes: Record<string, unknown> = {};
 

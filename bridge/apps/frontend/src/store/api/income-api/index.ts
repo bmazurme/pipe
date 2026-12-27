@@ -5,7 +5,7 @@ import baseQuery from '../../base-query-with-reauth';
 const incomeApi = createApi({
   reducerPath: 'incomeApi',
   baseQuery,
-  tagTypes: ['IncomeOverview', 'IncomeProfile'],
+  tagTypes: ['IncomeOverview', 'IncomeProfile', 'IncomeIdeas'],
   endpoints: () => ({}),
 });
 

@@ -16,6 +16,7 @@ let overview: Record<string, unknown>;
 let checkAnswer: Record<string, unknown>;
 let profile: Record<string, unknown>;
 let importAnswer: unknown;
+let ideasAnswer: Record<string, unknown>;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -37,6 +38,7 @@ const settings = () => ({
   timezone: 'Europe/Moscow',
   profileText: 'Инженер',
   githubLogins: ['bmazurme'],
+  ideasPerRun: 4,
 });
 
 beforeEach(() => {
@@ -56,6 +58,50 @@ beforeEach(() => {
     modelChoices: ['sonnet', 'opus', 'haiku', 'gpt', 'deepseek', 'qwen', 'codex'],
   };
   checkAnswer = { text: 'профиль ANON_1', replaced: 1, leaks: [] };
+  ideasAnswer = {
+    ideas: [
+      {
+        id: 11,
+        title: 'Корпуса под заказ',
+        problem: 'Малым сериям нужны корпуса',
+        audience: 'Мастерские',
+        whyOwner: 'Voron и Fusion',
+        firstStep: 'Три образца',
+        validation: 'Написать 10 мастерским',
+        revenue: 'от 3000 ₽',
+        effortHours: 20,
+        status: 'new',
+        feedbackNote: null,
+        parentId: null,
+        iteration: 1,
+        model: 'haiku',
+        trigger: 'schedule',
+        createdAt: '2026-12-28T08:00:00.000Z',
+      },
+      {
+        id: 12,
+        title: 'Курсы по САПР',
+        problem: 'p',
+        audience: '',
+        whyOwner: '',
+        firstStep: '',
+        validation: '',
+        revenue: '',
+        effortHours: null,
+        status: 'disliked',
+        feedbackNote: 'не хочу преподавать',
+        parentId: null,
+        iteration: 1,
+        model: 'haiku',
+        trigger: 'schedule',
+        createdAt: '2026-12-28T08:00:00.000Z',
+      },
+    ],
+    running: false,
+    lastAt: '2026-12-28T08:01:00.000Z',
+    lastStatus: 'по расписанию: ответила haiku',
+    budget: { week: '2026-12-28', used: 3, limit: 300 },
+  };
   importAnswer = [
     { login: 'bmazurme', added: 2, known: 1, error: null },
     { login: 'ghost', added: 0, known: 0, error: 'На GitHub нет аккаунта «ghost»' },
@@ -82,6 +128,7 @@ beforeEach(() => {
 
         if (path === 'income/check') return json(checkAnswer);
         if (path === 'income/assets/import-github') return json(importAnswer);
+        if (path === 'income/ideas/generate' || path.endsWith('/develop')) return new Response(null, { status: 202 });
         if (request.method === 'DELETE') return new Response(null, { status: 204 });
 
         return json({}, request.method === 'POST' ? 201 : 200);
@@ -89,6 +136,7 @@ beforeEach(() => {
 
       if (path === 'income/overview') return json(overview);
       if (path === 'income/profile') return json(profile);
+      if (path === 'income/ideas') return json(ideasAnswer);
 
       return json({ message: `unexpected ${path}` }, 404);
     }),
@@ -107,9 +155,57 @@ function renderPage(tab = '') {
   );
 }
 
-describe('IncomePage — profile', () => {
-  it('opens on the profile: where it came from, the skills, the owner’s words and what a model will see', async () => {
+describe('IncomePage — ideas', () => {
+  it('opens on the ideas: new and 👍 ones, the last run and the week’s budget', async () => {
     renderPage();
+
+    expect(await screen.findByText('Корпуса под заказ')).toBeTruthy();
+    expect(screen.queryByText('Курсы по САПР')).toBeNull();
+    expect(screen.getByText(/по расписанию: ответила haiku/)).toBeTruthy();
+    expect(screen.getByText('Запросов к моделям на этой неделе: 3 из 300')).toBeTruthy();
+    expect(screen.getByText('≈ 20 ч')).toBeTruthy();
+  });
+
+  it('marks 👎 with the owner’s word why, and develops an idea with a request', async () => {
+    renderPage();
+
+    const note = await screen.findByRole('textbox', { name: 'Корпуса под заказ: комментарий' });
+
+    await userEvent.type(note, 'дорого');
+    await userEvent.click(screen.getByRole('button', { name: 'Корпуса под заказ: не нравится' }));
+
+    await waitFor(() => expect(sent).toContainEqual({ method: 'PATCH', path: 'income/ideas/11', body: { status: 'disliked', note: 'дорого' } }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Развить' }));
+
+    await waitFor(() => expect(sent).toContainEqual({ method: 'POST', path: 'income/ideas/11/develop', body: { note: 'дорого' } }));
+  });
+
+  it('starts a run by the button and says a model is working while it runs', async () => {
+    renderPage();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Придумать сейчас' }));
+    await waitFor(() => expect(sent).toContainEqual({ method: 'POST', path: 'income/ideas/generate', body: null }));
+
+    ideasAnswer = { ...ideasAnswer, running: true };
+    store.dispatch(incomeApi.util.invalidateTags(['IncomeIdeas']));
+
+    expect(await screen.findByText(/Модель придумывает идеи/)).toBeTruthy();
+  });
+
+  it('shows the 👎 ones with the owner’s reason under their filter', async () => {
+    renderPage();
+
+    await userEvent.click(await screen.findByRole('radio', { name: '👎' }));
+
+    expect(await screen.findByText('Курсы по САПР')).toBeTruthy();
+    expect(screen.getByText('не хочу преподавать')).toBeTruthy();
+  });
+});
+
+describe('IncomePage — profile', () => {
+  it('shows where the profile came from, the skills, the owner’s words and what a model will see', async () => {
+    renderPage('profile');
 
     expect(await screen.findByText('Железо и САПР')).toBeTruthy();
     expect(screen.getByText('используется')).toBeTruthy();

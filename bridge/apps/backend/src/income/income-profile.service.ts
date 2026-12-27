@@ -75,17 +75,20 @@ export class IncomeProfileService {
     };
   }
 
-  // What later stages put into a prompt: the profile text after the dictionary. Throws NotAnonymizedError when a dictionary word survived.
-  async forLlm(): Promise<string> {
+  // The profile text with the real words, for a prompt that IncomeLlmService anonymises as a whole before it leaves.
+  async profileText(): Promise<string> {
     const view = await this.view();
 
-    return (await this.income.anonymizer()).toLlm(
-      await this.text(
-        view.usedSource && view.profile
-          ? { name: view.usedSource, profile: view.profile }
-          : null,
-      ),
+    return this.text(
+      view.usedSource && view.profile
+        ? { name: view.usedSource, profile: view.profile }
+        : null,
     );
+  }
+
+  // The same text after the dictionary. Throws NotAnonymizedError when a dictionary word survived.
+  async forLlm(): Promise<string> {
+    return (await this.income.anonymizer()).toLlm(await this.profileText());
   }
 
   private async text(

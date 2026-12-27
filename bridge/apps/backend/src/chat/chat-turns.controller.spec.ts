@@ -160,6 +160,8 @@ describe('ChatTurnsController claim', () => {
 
   it.each([
     ['habr', true],
+    ['vector', true],
+    ['income', true],
     ['something-else', false],
   ])(
     'a chat with the purpose %s is toolless: %s',

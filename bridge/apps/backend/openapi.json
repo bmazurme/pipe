@@ -6248,6 +6248,114 @@
         ]
       }
     },
+    "/api/v1/income/ideas": {
+      "get": {
+        "operationId": "IncomeController_ideas",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncomeIdeasDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Income"
+        ]
+      }
+    },
+    "/api/v1/income/ideas/generate": {
+      "post": {
+        "operationId": "IncomeController_generateIdeas",
+        "parameters": [],
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Income"
+        ]
+      }
+    },
+    "/api/v1/income/ideas/{id}": {
+      "patch": {
+        "operationId": "IncomeController_ideaFeedback",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdeaFeedbackDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncomeIdeaDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Income"
+        ]
+      }
+    },
+    "/api/v1/income/ideas/{id}/develop": {
+      "post": {
+        "operationId": "IncomeController_developIdea",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevelopIdeaDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Income"
+        ]
+      }
+    },
     "/api/v1/secrets": {
       "get": {
         "operationId": "SecretsController_list",
@@ -15219,6 +15327,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "ideasPerRun": {
+            "type": "number"
           }
         },
         "required": [
@@ -15234,7 +15345,8 @@
           "ideasWeekday",
           "timezone",
           "profileText",
-          "githubLogins"
+          "githubLogins",
+          "ideasPerRun"
         ]
       },
       "IncomeDictionaryEntryDto": {
@@ -15458,6 +15570,11 @@
               "type": "string",
               "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$"
             }
+          },
+          "ideasPerRun": {
+            "type": "number",
+            "minimum": 3,
+            "maximum": 5
           }
         }
       },
@@ -15771,6 +15888,175 @@
           "known",
           "error"
         ]
+      },
+      "IncomeIdeaDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "title": {
+            "type": "string"
+          },
+          "problem": {
+            "type": "string"
+          },
+          "audience": {
+            "type": "string"
+          },
+          "whyOwner": {
+            "type": "string"
+          },
+          "firstStep": {
+            "type": "string"
+          },
+          "validation": {
+            "type": "string"
+          },
+          "revenue": {
+            "type": "string"
+          },
+          "effortHours": {
+            "type": "number",
+            "nullable": true
+          },
+          "status": {
+            "enum": [
+              "new",
+              "liked",
+              "disliked",
+              "hidden"
+            ],
+            "type": "string"
+          },
+          "feedbackNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "parentId": {
+            "type": "number",
+            "nullable": true
+          },
+          "iteration": {
+            "type": "number"
+          },
+          "model": {
+            "type": "string"
+          },
+          "trigger": {
+            "enum": [
+              "schedule",
+              "manual",
+              "develop"
+            ],
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "problem",
+          "audience",
+          "whyOwner",
+          "firstStep",
+          "validation",
+          "revenue",
+          "effortHours",
+          "status",
+          "feedbackNote",
+          "parentId",
+          "iteration",
+          "model",
+          "trigger",
+          "createdAt"
+        ]
+      },
+      "IncomeBudgetDto": {
+        "type": "object",
+        "properties": {
+          "week": {
+            "type": "string",
+            "description": "Monday of the week, YYYY-MM-DD"
+          },
+          "used": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "week",
+          "used",
+          "limit"
+        ]
+      },
+      "IncomeIdeasDto": {
+        "type": "object",
+        "properties": {
+          "ideas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncomeIdeaDto"
+            }
+          },
+          "running": {
+            "type": "boolean",
+            "description": "A model is working on ideas right now"
+          },
+          "lastAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastStatus": {
+            "type": "string",
+            "nullable": true
+          },
+          "budget": {
+            "$ref": "#/components/schemas/IncomeBudgetDto"
+          }
+        },
+        "required": [
+          "ideas",
+          "running",
+          "lastAt",
+          "lastStatus",
+          "budget"
+        ]
+      },
+      "IdeaFeedbackDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "enum": [
+              "new",
+              "liked",
+              "disliked",
+              "hidden"
+            ],
+            "type": "string"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "DevelopIdeaDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        }
       },
       "SecretResponseDto": {
         "type": "object",

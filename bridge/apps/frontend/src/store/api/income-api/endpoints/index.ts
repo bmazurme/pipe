@@ -13,6 +13,8 @@ export type IncomeAsset = Schemas['IncomeAssetDto'];
 export type IncomeAssetInput = Schemas['CreateIncomeAssetDto'];
 export type IncomeImportResult = Schemas['IncomeImportResultDto'];
 export type IncomeProfile = Schemas['IncomeProfileDto'];
+export type IncomeIdeas = Schemas['IncomeIdeasDto'];
+export type IncomeIdea = Schemas['IncomeIdeaDto'];
 
 const incomeApiEndpoints = incomeApi.injectEndpoints({
   endpoints: (builder) => ({
@@ -73,6 +75,24 @@ const incomeApiEndpoints = incomeApi.injectEndpoints({
       query: () => ({ url: 'income/assets/import-github', method: 'POST' }),
       invalidatesTags: ['IncomeOverview', 'IncomeProfile'],
     }),
+    // The ideas, whether a model works on them now, the last run and the week's budget.
+    getIncomeIdeas: builder.query<IncomeIdeas, void>({
+      query: () => 'income/ideas',
+      providesTags: ['IncomeIdeas'],
+    }),
+    // Starts in the background; the page polls getIncomeIdeas while `running`.
+    generateIncomeIdeas: builder.mutation<void, void>({
+      query: () => ({ url: 'income/ideas/generate', method: 'POST' }),
+      invalidatesTags: ['IncomeIdeas'],
+    }),
+    markIncomeIdea: builder.mutation<IncomeIdea, { id: number; status: IncomeIdea['status']; note?: string | null }>({
+      query: ({ id, ...body }) => ({ url: `income/ideas/${id}`, method: 'PATCH', body }),
+      invalidatesTags: ['IncomeIdeas'],
+    }),
+    developIncomeIdea: builder.mutation<void, { id: number; note?: string }>({
+      query: ({ id, ...body }) => ({ url: `income/ideas/${id}/develop`, method: 'POST', body }),
+      invalidatesTags: ['IncomeIdeas'],
+    }),
     // What a model would see of a text — nothing is sent anywhere.
     checkIncomeText: builder.mutation<IncomeCheckResult, string>({
       query: (text) => ({
@@ -98,4 +118,8 @@ export const {
   useUpdateIncomeAssetMutation,
   useRemoveIncomeAssetMutation,
   useImportIncomeAssetsMutation,
+  useGetIncomeIdeasQuery,
+  useGenerateIncomeIdeasMutation,
+  useMarkIncomeIdeaMutation,
+  useDevelopIncomeIdeaMutation,
 } = incomeApiEndpoints;

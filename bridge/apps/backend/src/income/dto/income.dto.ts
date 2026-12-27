@@ -25,6 +25,9 @@ import {
 import {
   MAX_CHECK_TEXT_LENGTH,
   MAX_GITHUB_LOGINS,
+  MAX_IDEAS_PER_RUN,
+  MAX_IDEA_NOTE_LENGTH,
+  MIN_IDEAS_PER_RUN,
   MAX_PROFILE_TEXT_LENGTH,
   MAX_DIGEST_SIZE,
   MAX_HOURS_PER_WEEK,
@@ -76,6 +79,9 @@ export class IncomeSettingsDto {
 
   @ApiProperty({ type: [String] })
   githubLogins: string[];
+
+  @ApiProperty()
+  ideasPerRun: number;
 }
 
 export class IncomeDictionaryEntryDto {
@@ -211,6 +217,16 @@ export class UpdateIncomeSettingsDto {
   @ArrayMaxSize(MAX_GITHUB_LOGINS)
   @Matches(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/, { each: true })
   githubLogins?: string[];
+
+  @ApiPropertyOptional({
+    minimum: MIN_IDEAS_PER_RUN,
+    maximum: MAX_IDEAS_PER_RUN,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(MIN_IDEAS_PER_RUN)
+  @Max(MAX_IDEAS_PER_RUN)
+  ideasPerRun?: number;
 }
 
 export class CreateIncomeTermDto {
@@ -448,4 +464,109 @@ export class IncomeProfileDto {
 
   @ApiProperty({ type: IncomeCheckResultDto })
   preview: IncomeCheckResultDto;
+}
+
+export class IncomeIdeaDto {
+  @ApiProperty()
+  id: number;
+
+  @ApiProperty()
+  title: string;
+
+  @ApiProperty()
+  problem: string;
+
+  @ApiProperty()
+  audience: string;
+
+  @ApiProperty()
+  whyOwner: string;
+
+  @ApiProperty()
+  firstStep: string;
+
+  @ApiProperty()
+  validation: string;
+
+  @ApiProperty()
+  revenue: string;
+
+  @ApiProperty({ type: Number, nullable: true })
+  effortHours: number | null;
+
+  @ApiProperty({ enum: ['new', 'liked', 'disliked', 'hidden'] })
+  status: 'new' | 'liked' | 'disliked' | 'hidden';
+
+  @ApiProperty({ type: String, nullable: true })
+  feedbackNote: string | null;
+
+  @ApiProperty({ type: Number, nullable: true })
+  parentId: number | null;
+
+  @ApiProperty()
+  iteration: number;
+
+  @ApiProperty()
+  model: string;
+
+  @ApiProperty({ enum: ['schedule', 'manual', 'develop'] })
+  trigger: 'schedule' | 'manual' | 'develop';
+
+  @ApiProperty()
+  createdAt: string;
+}
+
+export class IncomeBudgetDto {
+  @ApiProperty({ description: 'Monday of the week, YYYY-MM-DD' })
+  week: string;
+
+  @ApiProperty()
+  used: number;
+
+  @ApiProperty()
+  limit: number;
+}
+
+export class IncomeIdeasDto {
+  @ApiProperty({ type: [IncomeIdeaDto] })
+  ideas: IncomeIdeaDto[];
+
+  @ApiProperty({ description: 'A model is working on ideas right now' })
+  running: boolean;
+
+  @ApiProperty({ type: String, nullable: true })
+  lastAt: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  lastStatus: string | null;
+
+  @ApiProperty({ type: IncomeBudgetDto })
+  budget: IncomeBudgetDto;
+}
+
+export class IdeaFeedbackDto {
+  @ApiProperty({ enum: ['new', 'liked', 'disliked', 'hidden'] })
+  @IsIn(['new', 'liked', 'disliked', 'hidden'])
+  status: 'new' | 'liked' | 'disliked' | 'hidden';
+
+  /** Why — goes into the next question to the model. */
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    maxLength: MAX_IDEA_NOTE_LENGTH,
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  @MaxLength(MAX_IDEA_NOTE_LENGTH)
+  note?: string | null;
+}
+
+export class DevelopIdeaDto {
+  /** What to change in the next version. */
+  @ApiPropertyOptional({ maxLength: MAX_IDEA_NOTE_LENGTH })
+  @IsOptional()
+  @IsString()
+  @MaxLength(MAX_IDEA_NOTE_LENGTH)
+  note?: string;
 }
