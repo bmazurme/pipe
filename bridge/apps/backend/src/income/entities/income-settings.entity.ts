@@ -45,6 +45,14 @@ export class IncomeSettings {
   @Column({ type: 'smallint', default: 1 })
   ideasWeekday: number;
 
+  // The owner's own words about himself — the pool's last member of the profile, there even when no source answers. Anonymised like any other text.
+  @Column({ type: 'text', default: '' })
+  profileText: string;
+
+  // The GitHub accounts whose PUBLIC repositories can be imported as assets.
+  @Column({ type: 'jsonb', default: () => `'["bmazurme"]'` })
+  githubLogins: string[];
+
   @Column({ type: 'varchar', length: 64, default: 'Europe/Moscow' })
   timezone: string;
 

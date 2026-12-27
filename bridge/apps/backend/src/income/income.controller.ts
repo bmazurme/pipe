@@ -17,21 +17,29 @@ import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { JwtGuard } from '../auth/guards/jwt.guard';
 import { OwnerGuard } from '../auth/guards/owner.guard';
 import {
+  CreateIncomeAssetDto,
   CreateIncomeNoteDto,
   CreateIncomeTermDto,
+  IncomeAssetDto,
   IncomeCheckDto,
   IncomeCheckResultDto,
   IncomeDictionaryEntryDto,
+  IncomeImportResultDto,
   IncomeNoteDto,
   IncomeOverviewDto,
+  IncomeProfileDto,
   IncomeSettingsDto,
+  UpdateIncomeAssetDto,
   UpdateIncomeSettingsDto,
   UpdateIncomeTermDto,
 } from './dto/income.dto';
+import type { IncomeAsset } from './entities/income-asset.entity';
 import type { IncomeDictionaryEntry } from './entities/income-dictionary-entry.entity';
 import type { IncomeNote } from './entities/income-note.entity';
 import type { IncomeSettings } from './entities/income-settings.entity';
 import { MODEL_CHOICES } from './income-defaults';
+import { IncomeAssetsService } from './income-assets.service';
+import { IncomeProfileService } from './income-profile.service';
 import { IncomeService } from './income.service';
 
 const settingsView = (s: IncomeSettings): IncomeSettingsDto => ({
@@ -46,6 +54,8 @@ const settingsView = (s: IncomeSettings): IncomeSettingsDto => ({
   digestSize: s.digestSize,
   ideasWeekday: s.ideasWeekday,
   timezone: s.timezone,
+  profileText: s.profileText,
+  githubLogins: s.githubLogins,
 });
 
 const termView = (e: IncomeDictionaryEntry): IncomeDictionaryEntryDto => ({
@@ -53,6 +63,16 @@ const termView = (e: IncomeDictionaryEntry): IncomeDictionaryEntryDto => ({
   term: e.term,
   placeholder: e.placeholder,
   enabled: e.enabled,
+});
+
+const assetView = (a: IncomeAsset): IncomeAssetDto => ({
+  id: a.id,
+  name: a.name,
+  kind: a.kind,
+  url: a.url,
+  description: a.description,
+  status: a.status,
+  source: a.source,
 });
 
 const noteView = (n: IncomeNote): IncomeNoteDto => ({
@@ -67,22 +87,28 @@ const noteView = (n: IncomeNote): IncomeNoteDto => ({
 @Controller('api/v1/income')
 @UseGuards(JwtGuard, OwnerGuard)
 export class IncomeController {
-  constructor(private readonly income: IncomeService) {}
+  constructor(
+    private readonly income: IncomeService,
+    private readonly profiles: IncomeProfileService,
+    private readonly assetsService: IncomeAssetsService,
+  ) {}
 
   @Get('overview')
   @Header('Cache-Control', 'no-store')
   @ApiOkResponse({ type: IncomeOverviewDto })
   async overview(): Promise<IncomeOverviewDto> {
-    const [settings, dictionary, notes] = await Promise.all([
+    const [settings, dictionary, notes, assets] = await Promise.all([
       this.income.settings(),
       this.income.dictionary(),
       this.income.notes(),
+      this.assetsService.list(),
     ]);
 
     return {
       settings: settingsView(settings),
       dictionary: dictionary.map(termView),
       notes: notes.map(noteView),
+      assets: assets.map(assetView),
       modelChoices: MODEL_CHOICES,
     };
   }
@@ -136,5 +162,52 @@ export class IncomeController {
   @ApiOkResponse({ type: IncomeCheckResultDto })
   check(@Body() dto: IncomeCheckDto): Promise<IncomeCheckResultDto> {
     return this.income.check(dto.text);
+  }
+
+  // The profile the models will get: the first source of the pool that answered (Vector), the owner's own text and the assets — and the same text
+  // after the dictionary, with what would block it. Reading it asks the sources; nothing is sent to a model.
+  @Get('profile')
+  @Header('Cache-Control', 'no-store')
+  @ApiOkResponse({ type: IncomeProfileDto })
+  async profile(): Promise<IncomeProfileDto> {
+    const view = await this.profiles.view();
+
+    return {
+      usedSource: view.usedSource,
+      updatedAt: view.profile?.updatedAt?.toISOString() ?? null,
+      skills: view.profile?.skills ?? [],
+      directions: view.profile?.directions ?? [],
+      sources: view.sources,
+      preview: view.preview,
+    };
+  }
+
+  @Post('assets')
+  @ApiOkResponse({ type: IncomeAssetDto })
+  async addAsset(@Body() dto: CreateIncomeAssetDto): Promise<IncomeAssetDto> {
+    return assetView(await this.assetsService.add(dto));
+  }
+
+  @Patch('assets/:id')
+  @ApiOkResponse({ type: IncomeAssetDto })
+  async updateAsset(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateIncomeAssetDto,
+  ): Promise<IncomeAssetDto> {
+    return assetView(await this.assetsService.update(id, dto));
+  }
+
+  @Delete('assets/:id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async removeAsset(@Param('id', ParseIntPipe) id: number): Promise<void> {
+    await this.assetsService.remove(id);
+  }
+
+  // Adds the public repositories of the accounts in the settings that are not in the catalog yet. Each account answers on its own.
+  @Post('assets/import-github')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: [IncomeImportResultDto] })
+  importGithub(): Promise<IncomeImportResultDto[]> {
+    return this.assetsService.importGithub();
   }
 }

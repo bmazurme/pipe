@@ -2,25 +2,37 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { AuthModule } from '../auth/auth.module';
+import { IncomeAsset } from './entities/income-asset.entity';
 import { IncomeDictionaryEntry } from './entities/income-dictionary-entry.entity';
 import { IncomeNote } from './entities/income-note.entity';
 import { IncomeSettings } from './entities/income-settings.entity';
 import { IncomeController } from './income.controller';
+import { IncomeAssetsService } from './income-assets.service';
+import { IncomeProfileService } from './income-profile.service';
 import { IncomeService } from './income.service';
+import { IncomeProfileSources } from './profile-sources';
 
 // Income (INCOME-PLAN.md): ways to earn that fit the owner's profile — startup ideas and selling what he already has first, market dynamics and grants
-// as data. A satellite: it imports only the core, and no module imports it. Stage 1: settings, the module's own dictionary (everything sent to a model
-// is anonymised by it), the owner's notes (the module's context) and the page. No model is asked yet.
+// as data. A satellite: it imports only the core; the one thing it exports is the registry of profile sources, which a module with a profile (Vector) fills. Stage 1: settings, the module's own dictionary (everything sent to a model
+// is anonymised by it), the owner's notes (the module's context) and the page. No model is asked yet. Stage 2: the profile from the registered sources (a pool, the owner's own text last) and the catalog of assets.
 @Module({
   imports: [
     TypeOrmModule.forFeature([
       IncomeSettings,
       IncomeDictionaryEntry,
       IncomeNote,
+      IncomeAsset,
     ]),
     AuthModule,
   ],
   controllers: [IncomeController],
-  providers: [IncomeService],
+  providers: [
+    IncomeService,
+    IncomeProfileSources,
+    IncomeProfileService,
+    IncomeAssetsService,
+  ],
+  // Only the registry: a module with a profile registers itself in it (Vector does). Nothing else of Income is reachable from outside.
+  exports: [IncomeProfileSources],
 })
 export class IncomeModule {}

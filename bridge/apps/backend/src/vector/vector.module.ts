@@ -9,6 +9,7 @@ import { LoopModule } from '../loop/loop.module';
 import { SecretsModule } from '../secrets/secrets.module';
 import { TelegramModule } from '../telegram/telegram.module';
 import { HabrArticle } from '../habr/entities/habr-article.entity';
+import { IncomeModule } from '../income/income.module';
 import { VectorEvidence } from './entities/vector-evidence.entity';
 import { VectorForecast } from './entities/vector-forecast.entity';
 import { VectorRepoProposal } from './entities/vector-repo-proposal.entity';
@@ -35,9 +36,10 @@ import { VectorManualService } from './vector-manual.service';
 import { VectorOverviewService } from './vector-overview.service';
 import { VectorUploadService } from './vector-upload.service';
 import { VectorService } from './vector.service';
+import { VectorIncomeProfile } from './vector-income-profile';
 
 // The owner's skills profile, directions and sprints (VECTOR-PLAN.md). Stage 0: settings, the skills list, /vector… commands. Stage 1: the profile from
-// GitHub. Stage 2: the interview in Telegram. Stage 3: directions for 1/2/3 years. Stage 4: weekly sprints. Stage 5: practice repositories. Stage 6: uploads (CV, LinkedIn), the page's API (owner-only, step-up on export and forget), the quarterly backtest. Stage 7: the owner's manual level of a skill and the settings on the page.
+// GitHub. Stage 2: the interview in Telegram. Stage 3: directions for 1/2/3 years. Stage 4: weekly sprints. Stage 5: practice repositories. Stage 6: uploads (CV, LinkedIn), the page's API (owner-only, step-up on export and forget), the quarterly backtest. Stage 7: the owner's manual level of a skill and the settings on the page. Also a profile source for Income (registered in its registry, VectorIncomeProfile).
 @Module({
   controllers: [VectorController],
   imports: [
@@ -58,6 +60,7 @@ import { VectorService } from './vector.service';
     ]),
     TelegramModule,
     LoopModule,
+    IncomeModule,
     LeaderModule,
     AuthModule,
     ChatModule,
@@ -78,6 +81,7 @@ import { VectorService } from './vector.service';
     VectorOverviewService,
     VectorDataService,
     VectorManualService,
+    VectorIncomeProfile,
   ],
   exports: [VectorService],
 })

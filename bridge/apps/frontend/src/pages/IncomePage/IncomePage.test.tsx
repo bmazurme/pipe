@@ -14,6 +14,8 @@ type Sent = { method: string; path: string; body: unknown };
 let sent: Sent[];
 let overview: Record<string, unknown>;
 let checkAnswer: Record<string, unknown>;
+let profile: Record<string, unknown>;
+let importAnswer: unknown;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -33,6 +35,8 @@ const settings = () => ({
   digestSize: 5,
   ideasWeekday: 1,
   timezone: 'Europe/Moscow',
+  profileText: 'Инженер',
+  githubLogins: ['bmazurme'],
 });
 
 beforeEach(() => {
@@ -48,9 +52,22 @@ beforeEach(() => {
         createdAt: '2026-12-27T10:00:00.000Z',
       },
     ],
+    assets: [{ id: 7, name: 'pipe', kind: 'project', url: 'https://github.com/bmazurme/pipe', description: 'конвейер', status: 'active', source: 'github' }],
     modelChoices: ['sonnet', 'opus', 'haiku', 'gpt', 'deepseek', 'qwen', 'codex'],
   };
   checkAnswer = { text: 'профиль ANON_1', replaced: 1, leaks: [] };
+  importAnswer = [
+    { login: 'bmazurme', added: 2, known: 1, error: null },
+    { login: 'ghost', added: 0, known: 0, error: 'На GitHub нет аккаунта «ghost»' },
+  ];
+  profile = {
+    usedSource: 'Vector',
+    updatedAt: '2026-12-20T00:00:00.000Z',
+    skills: [{ name: 'Железо и САПР', area: 'Техническая компетенция', level: 4, confidence: 0.5 }],
+    directions: [{ horizonYears: 1, name: 'IoT / embedded', fit: 0.62, demand: 0.4, momentum: 0.1 }],
+    sources: [{ name: 'Vector', state: 'ok', error: null }],
+    preview: { text: 'Навыки…\nО себе: Инженер, ANON_1', replaced: 1, leaks: [] },
+  };
   store.dispatch(incomeApi.util.resetApiState());
   vi.stubGlobal(
     'fetch',
@@ -64,12 +81,14 @@ beforeEach(() => {
         sent.push({ method: request.method, path, body });
 
         if (path === 'income/check') return json(checkAnswer);
+        if (path === 'income/assets/import-github') return json(importAnswer);
         if (request.method === 'DELETE') return new Response(null, { status: 204 });
 
         return json({}, request.method === 'POST' ? 201 : 200);
       }
 
       if (path === 'income/overview') return json(overview);
+      if (path === 'income/profile') return json(profile);
 
       return json({ message: `unexpected ${path}` }, 404);
     }),
@@ -88,9 +107,72 @@ function renderPage(tab = '') {
   );
 }
 
+describe('IncomePage — profile', () => {
+  it('opens on the profile: where it came from, the skills, the owner’s words and what a model will see', async () => {
+    renderPage();
+
+    expect(await screen.findByText('Железо и САПР')).toBeTruthy();
+    expect(screen.getByText('используется')).toBeTruthy();
+    expect(screen.getByText('через 1 г.: IoT / embedded')).toBeTruthy();
+    expect(screen.getByLabelText('Профиль для модели').textContent).toContain('ANON_1');
+
+    const own = screen.getByRole('textbox', { name: 'О себе' });
+
+    await userEvent.type(own, ', 17 лет');
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => expect(sent).toContainEqual({ method: 'PATCH', path: 'income/settings', body: { profileText: 'Инженер, 17 лет' } }));
+  });
+
+  it('says which source failed, and that the owner’s text is what is left', async () => {
+    profile = {
+      ...profile,
+      usedSource: null,
+      skills: [],
+      directions: [],
+      sources: [{ name: 'Vector', state: 'failed', error: 'db down' }],
+      preview: { text: 'bmazurme_x', replaced: 0, leaks: ['b…e (8)'] },
+    };
+    renderPage('profile');
+
+    expect(await screen.findByText('не отвечает')).toBeTruthy();
+    expect(screen.getByText('db down')).toBeTruthy();
+    expect(screen.getByText(/модели получат ваш текст и активы/)).toBeTruthy();
+    expect(screen.getByText('Профиль не будет отправлен')).toBeTruthy();
+  });
+});
+
+describe('IncomePage — assets', () => {
+  it('lists the assets, adds one by hand and imports from GitHub, reporting each account', async () => {
+    renderPage('assets');
+
+    expect(await screen.findByRole('link', { name: 'pipe' })).toBeTruthy();
+
+    await userEvent.type(screen.getByRole('textbox', { name: 'Название' }), 'Proto 450');
+    await userEvent.click(screen.getByRole('button', { name: 'Добавить' }));
+
+    await waitFor(() =>
+      expect(sent).toContainEqual({ method: 'POST', path: 'income/assets', body: { name: 'Proto 450', kind: 'product', url: null, description: '' } }),
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Импортировать' }));
+
+    expect(await screen.findByText('bmazurme: добавлено 2, уже было 1')).toBeTruthy();
+    expect(screen.getByText('ghost: На GitHub нет аккаунта «ghost»')).toBeTruthy();
+  });
+
+  it('removes an asset', async () => {
+    renderPage('assets');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Удалить pipe' }));
+
+    await waitFor(() => expect(sent).toContainEqual({ method: 'DELETE', path: 'income/assets/7', body: null }));
+  });
+});
+
 describe('IncomePage — context', () => {
   it('lists the owner’s rules and adds a new one', async () => {
-    renderPage();
+    renderPage('context');
 
     expect(await screen.findByText('не предлагать 1С')).toBeTruthy();
 
@@ -107,7 +189,7 @@ describe('IncomePage — context', () => {
   });
 
   it('removes a rule', async () => {
-    renderPage();
+    renderPage('context');
 
     await userEvent.click(
       await screen.findByRole('button', {
