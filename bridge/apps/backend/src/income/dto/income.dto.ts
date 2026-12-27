@@ -659,3 +659,90 @@ export class MarkGrantDto {
   @IsIn(['new', 'interesting', 'hidden'])
   mark: 'new' | 'interesting' | 'hidden';
 }
+
+export class MarketTermDto {
+  @ApiProperty()
+  key: string;
+
+  @ApiProperty()
+  label: string;
+
+  @ApiProperty()
+  countNow: number;
+
+  @ApiProperty()
+  shareNow: number;
+
+  @ApiProperty()
+  countBefore: number;
+
+  @ApiProperty({ type: Number, nullable: true })
+  shareBefore: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'In points of share; null = no trend yet',
+  })
+  change: number | null;
+
+  @ApiProperty()
+  inProfile: boolean;
+}
+
+export class MarketSourceDto {
+  @ApiProperty()
+  key: string;
+
+  @ApiProperty()
+  name: string;
+
+  @ApiProperty()
+  homepage: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  lastOkAt: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  lastError: string | null;
+
+  @ApiProperty()
+  items: number;
+}
+
+export class IncomeMarketDto {
+  @ApiProperty()
+  jobsNow: number;
+
+  @ApiProperty()
+  jobsBefore: number;
+
+  @ApiProperty({ type: Number, nullable: true })
+  worldwideShare: number | null;
+
+  @ApiProperty()
+  hasTrend: boolean;
+
+  @ApiProperty({ type: [MarketTermDto] })
+  terms: MarketTermDto[];
+
+  @ApiProperty({ type: [MarketSourceDto] })
+  sources: MarketSourceDto[];
+}
+
+export class MarketCheckDto {
+  @ApiProperty()
+  key: string;
+
+  @ApiProperty()
+  ok: boolean;
+
+  @ApiProperty()
+  seen: number;
+
+  @ApiProperty()
+  added: number;
+
+  @ApiProperty({ type: String, nullable: true })
+  error: string | null;
+}

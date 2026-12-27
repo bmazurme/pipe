@@ -3161,6 +3161,38 @@ export interface paths {
         patch: operations["IncomeController_markGrant"];
         trace?: never;
     };
+    "/api/v1/income/market": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["IncomeController_market"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/income/market/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["IncomeController_checkMarket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/secrets": {
         parameters: {
             query?: never;
@@ -6146,6 +6178,40 @@ export interface components {
         MarkGrantDto: {
             /** @enum {string} */
             mark: "new" | "interesting" | "hidden";
+        };
+        MarketTermDto: {
+            key: string;
+            label: string;
+            countNow: number;
+            shareNow: number;
+            countBefore: number;
+            shareBefore: number | null;
+            /** @description In points of share; null = no trend yet */
+            change: number | null;
+            inProfile: boolean;
+        };
+        MarketSourceDto: {
+            key: string;
+            name: string;
+            homepage: string;
+            lastOkAt: string | null;
+            lastError: string | null;
+            items: number;
+        };
+        IncomeMarketDto: {
+            jobsNow: number;
+            jobsBefore: number;
+            worldwideShare: number | null;
+            hasTrend: boolean;
+            terms: components["schemas"]["MarketTermDto"][];
+            sources: components["schemas"]["MarketSourceDto"][];
+        };
+        MarketCheckDto: {
+            key: string;
+            ok: boolean;
+            seen: number;
+            added: number;
+            error: string | null;
         };
         SecretResponseDto: {
             id: number;
@@ -11480,6 +11546,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IncomeGrantDto"];
+                };
+            };
+        };
+    };
+    IncomeController_market: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeMarketDto"];
+                };
+            };
+        };
+    };
+    IncomeController_checkMarket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketCheckDto"][];
                 };
             };
         };

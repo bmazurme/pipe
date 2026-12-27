@@ -18,6 +18,9 @@ export type IncomeIdea = Schemas['IncomeIdeaDto'];
 export type IncomeGrants = Schemas['IncomeGrantsDto'];
 export type IncomeGrant = Schemas['IncomeGrantDto'];
 export type IncomeGrantCheck = Schemas['IncomeGrantCheckDto'];
+export type IncomeMarket = Schemas['IncomeMarketDto'];
+export type IncomeMarketTerm = Schemas['MarketTermDto'];
+export type IncomeMarketCheck = Schemas['MarketCheckDto'];
 
 const incomeApiEndpoints = incomeApi.injectEndpoints({
   endpoints: (builder) => ({
@@ -109,6 +112,15 @@ const incomeApiEndpoints = incomeApi.injectEndpoints({
       query: ({ id, ...body }) => ({ url: `income/grants/${id}`, method: 'PATCH', body }),
       invalidatesTags: ['IncomeGrants'],
     }),
+    // Where the market goes (job boards as data only) and each board's state.
+    getIncomeMarket: builder.query<IncomeMarket, void>({
+      query: () => 'income/market',
+      providesTags: ['IncomeMarket'],
+    }),
+    checkIncomeMarket: builder.mutation<IncomeMarketCheck[], void>({
+      query: () => ({ url: 'income/market/check', method: 'POST' }),
+      invalidatesTags: ['IncomeMarket'],
+    }),
     // What a model would see of a text — nothing is sent anywhere.
     checkIncomeText: builder.mutation<IncomeCheckResult, string>({
       query: (text) => ({
@@ -141,4 +153,6 @@ export const {
   useGetIncomeGrantsQuery,
   useCheckIncomeGrantsMutation,
   useMarkIncomeGrantMutation,
+  useGetIncomeMarketQuery,
+  useCheckIncomeMarketMutation,
 } = incomeApiEndpoints;

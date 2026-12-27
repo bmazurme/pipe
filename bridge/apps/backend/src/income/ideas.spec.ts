@@ -33,6 +33,23 @@ describe('ideas prompts', () => {
     expect(text).toContain('JSON-массив');
   });
 
+  it('adds the market as background when there is one', () => {
+    const text = ideasPrompt({
+      profile: 'p',
+      notes: [],
+      liked: [],
+      disliked: [],
+      known: [],
+      count: 3,
+      hoursPerWeek: 5,
+      market: 'Рынок: TypeScript 50%',
+    });
+
+    expect(text).toContain(
+      'Что сейчас на рынке (учитывай как фон, не как цель):\nРынок: TypeScript 50%',
+    );
+  });
+
   it('leaves out empty sections', () => {
     const text = ideasPrompt({
       profile: 'p',
@@ -46,6 +63,7 @@ describe('ideas prompts', () => {
 
     expect(text).not.toContain('правила');
     expect(text).not.toContain('понравились');
+    expect(text).not.toContain('на рынке');
   });
 
   it('develops one idea with the owner’s request', () => {

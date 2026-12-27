@@ -8,14 +8,15 @@ import { ContextTab } from './ContextTab';
 import { DictionaryTab } from './DictionaryTab';
 import { GrantsTab } from './GrantsTab';
 import { IdeasTab } from './IdeasTab';
+import { MarketTab } from './MarketTab';
 import { ProfileTab } from './ProfileTab';
 import { SettingsTab } from './SettingsTab';
 import styles from './IncomePage.module.css';
 
-const TABS = ['ideas', 'grants', 'profile', 'assets', 'context', 'dictionary', 'settings'] as const;
+const TABS = ['ideas', 'market', 'grants', 'profile', 'assets', 'context', 'dictionary', 'settings'] as const;
 
 // Income (INCOME-PLAN.md): ways to earn by the owner's profile. Stage 1 — the module's context (rules), its own dictionary for anonymising everything sent
-// to a model, and the settings. Stage 2 — the profile (from Vector, the owner's own words last) and the catalog of assets. Stage 3 — startup ideas. Stage 5 — grants, collected only. Ideas, the market and grants come with the next stages.
+// to a model, and the settings. Stage 2 — the profile (from Vector, the owner's own words last) and the catalog of assets. Stage 3 — startup ideas. Stage 5 — grants, collected only. Stage 6 — the market as data. Ideas, the market and grants come with the next stages.
 export function IncomePage() {
   const [activeTab, setActiveTab] = useTabParam(TABS, 'ideas');
   const overview = useGetIncomeOverviewQuery();
@@ -30,6 +31,7 @@ export function IncomePage() {
       <TabProvider value={activeTab} onUpdate={setActiveTab}>
         <TabList>
           <Tab value="ideas">Идеи</Tab>
+          <Tab value="market">Рынок</Tab>
           <Tab value="grants">Гранты</Tab>
           <Tab value="profile">Профиль</Tab>
           <Tab value="assets">Активы</Tab>
@@ -46,6 +48,7 @@ export function IncomePage() {
         {overview.data && (
           <>
             <TabPanel value="ideas">{activeTab === 'ideas' && <IdeasTab />}</TabPanel>
+            <TabPanel value="market">{activeTab === 'market' && <MarketTab />}</TabPanel>
             <TabPanel value="grants">{activeTab === 'grants' && <GrantsTab />}</TabPanel>
             <TabPanel value="profile">{activeTab === 'profile' && <ProfileTab ownText={overview.data.settings.profileText} />}</TabPanel>
             <TabPanel value="assets">

@@ -20,6 +20,7 @@ import {
   parseIdeas,
 } from './ideas';
 import { type AskOutcome, IncomeLlmService } from './income-llm.service';
+import { IncomeMarketService } from './income-market.service';
 import { IncomeProfileService } from './income-profile.service';
 import { IncomeService } from './income.service';
 import { localTime } from './local-time';
@@ -71,6 +72,8 @@ export class IncomeIdeasService {
     private readonly profiles: IncomeProfileService,
     private readonly llm: IncomeLlmService,
     @Optional() private readonly notifier?: NotifyService,
+    // The market as background for the ideas (stage 6); without it the ideas are asked without the market.
+    @Optional() private readonly market?: IncomeMarketService,
   ) {}
 
   onRun(listener: RunListener): void {
@@ -199,6 +202,7 @@ export class IncomeIdeasService {
           known: recent.slice(0, KNOWN_TITLES).map((idea) => idea.title),
           count,
           hoursPerWeek: settings.hoursPerWeek,
+          market: (await this.market?.forPrompt()) ?? '',
         }),
         (answer) => parseIdeas(answer, count),
         ASK_TIMEOUT_MS,

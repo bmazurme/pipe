@@ -18,6 +18,8 @@ import { JwtGuard } from '../auth/guards/jwt.guard';
 import { OwnerGuard } from '../auth/guards/owner.guard';
 import {
   CreateIncomeAssetDto,
+  IncomeMarketDto,
+  MarketCheckDto,
   IncomeGrantCheckDto,
   IncomeGrantDto,
   IncomeGrantsDto,
@@ -50,6 +52,7 @@ import type { IncomeSettings } from './entities/income-settings.entity';
 import { MODEL_CHOICES } from './income-defaults';
 import { IncomeAssetsService } from './income-assets.service';
 import { IncomeGrantsService } from './income-grants.service';
+import { IncomeMarketService } from './income-market.service';
 import { IncomeIdeasService } from './income-ideas.service';
 import { IncomeLlmService } from './income-llm.service';
 import { IncomeProfileService } from './income-profile.service';
@@ -141,6 +144,7 @@ export class IncomeController {
     private readonly ideasService: IncomeIdeasService,
     private readonly llm: IncomeLlmService,
     private readonly grantsService: IncomeGrantsService,
+    private readonly marketService: IncomeMarketService,
   ) {}
 
   @Get('overview')
@@ -344,5 +348,32 @@ export class IncomeController {
     @Body() dto: MarkGrantDto,
   ): Promise<IncomeGrantDto> {
     return grantView(await this.grantsService.mark(id, dto.mark));
+  }
+
+  // Where the market goes: shares of the vocabulary's terms among the postings of the last 4 weeks against the 4 before, and each board's state.
+  @Get('market')
+  @Header('Cache-Control', 'no-store')
+  @ApiOkResponse({ type: IncomeMarketDto })
+  async market(): Promise<IncomeMarketDto> {
+    const [trends, sources] = await Promise.all([
+      this.marketService.trends(),
+      this.marketService.sourceViews(),
+    ]);
+
+    return {
+      ...trends,
+      sources: sources.map((s) => ({
+        ...s,
+        lastOkAt: s.lastOkAt?.toISOString() ?? null,
+      })),
+    };
+  }
+
+  // «Прочитать сейчас»: reads every board once (each answers on its own).
+  @Post('market/check')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: [MarketCheckDto] })
+  checkMarket(): Promise<MarketCheckDto[]> {
+    return this.marketService.check();
   }
 }
