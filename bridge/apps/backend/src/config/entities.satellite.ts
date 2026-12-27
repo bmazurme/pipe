@@ -55,6 +55,8 @@ import { IncomeAsset } from '../income/entities/income-asset.entity';
 import { IncomeIdea } from '../income/entities/income-idea.entity';
 import { IncomeLlmUsage } from '../income/entities/income-llm-usage.entity';
 import { IncomeTelegramMessage } from '../income/entities/income-telegram-message.entity';
+import { IncomeGrant } from '../income/entities/income-grant.entity';
+import { IncomeSource } from '../income/entities/income-source.entity';
 import { IncomeDictionaryEntry } from '../income/entities/income-dictionary-entry.entity';
 import { IncomeNote } from '../income/entities/income-note.entity';
 import { IncomeSettings } from '../income/entities/income-settings.entity';
@@ -129,4 +131,6 @@ export const SATELLITE_ENTITIES = [
   IncomeIdea,
   IncomeLlmUsage,
   IncomeTelegramMessage,
+  IncomeGrant,
+  IncomeSource,
 ];
