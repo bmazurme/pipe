@@ -44,6 +44,7 @@ export const MODULE_RINGS: Record<string, Ring> = {
   facts: 'satellite',
   habr: 'satellite',
   improve: 'satellite',
+  income: 'satellite', // ways to earn (INCOME-PLAN.md): imports only the core, nothing imports it
   inbox: 'satellite',
   lab: 'satellite',
   links: 'satellite',

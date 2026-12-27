@@ -51,6 +51,9 @@ import { PromoAsset } from '../promo/entities/promo-asset.entity';
 import { PromoLandingRelease } from '../promo/entities/promo-landing-release.entity';
 import { PromoLandingHit } from '../promo/entities/promo-landing-hit.entity';
 import { PromoPost } from '../promo/entities/promo-post.entity';
+import { IncomeDictionaryEntry } from '../income/entities/income-dictionary-entry.entity';
+import { IncomeNote } from '../income/entities/income-note.entity';
+import { IncomeSettings } from '../income/entities/income-settings.entity';
 import { LinkProbe } from '../links/entities/link-probe.entity';
 import { SystemSettings } from '../dashboard/entities/system-settings.entity';
 import { ReminderMarker } from '../reports-release/entities/reminder-marker.entity';
@@ -115,4 +118,7 @@ export const SATELLITE_ENTITIES = [
   VectorSprint,
   VectorSprintItem,
   VectorRepoProposal,
+  IncomeSettings,
+  IncomeDictionaryEntry,
+  IncomeNote,
 ];

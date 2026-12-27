@@ -3257,6 +3257,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/income/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["IncomeController_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/income/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["IncomeController_updateSettings"];
+        trace?: never;
+    };
+    "/api/v1/income/dictionary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["IncomeController_addTerm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/income/dictionary/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["IncomeController_removeTerm"];
+        options?: never;
+        head?: never;
+        patch: operations["IncomeController_updateTerm"];
+        trace?: never;
+    };
+    "/api/v1/income/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["IncomeController_addNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/income/notes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["IncomeController_removeNote"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/income/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["IncomeController_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/boards/agent/alert": {
         parameters: {
             query?: never;
@@ -5805,6 +5917,76 @@ export interface components {
             preview?: string;
             content?: string;
             tags?: string[];
+        };
+        IncomeSettingsDto: {
+            enabled: boolean;
+            hoursPerWeek: number;
+            minHourlyRate: number | null;
+            minProjectBudget: number | null;
+            /** @enum {string} */
+            remote: "preferred" | "required" | "any";
+            models: string[];
+            weeklyLlmLimit: number;
+            digestHour: number;
+            digestSize: number;
+            /** @description 1 = понедельник … 7 = воскресенье */
+            ideasWeekday: number;
+            timezone: string;
+        };
+        IncomeDictionaryEntryDto: {
+            id: number;
+            term: string;
+            placeholder: string;
+            enabled: boolean;
+        };
+        IncomeNoteDto: {
+            id: number;
+            text: string;
+            /** @enum {string} */
+            source: "page" | "telegram";
+            createdAt: string;
+        };
+        IncomeOverviewDto: {
+            settings: components["schemas"]["IncomeSettingsDto"];
+            dictionary: components["schemas"]["IncomeDictionaryEntryDto"][];
+            notes: components["schemas"]["IncomeNoteDto"][];
+            modelChoices: string[];
+        };
+        UpdateIncomeSettingsDto: {
+            enabled?: boolean;
+            hoursPerWeek?: number;
+            minHourlyRate?: number | null;
+            minProjectBudget?: number | null;
+            /** @enum {string} */
+            remote?: "preferred" | "required" | "any";
+            models?: ("sonnet" | "opus" | "haiku" | "gpt" | "deepseek" | "qwen" | "codex")[];
+            weeklyLlmLimit?: number;
+            digestHour?: number;
+            digestSize?: number;
+            ideasWeekday?: number;
+        };
+        CreateIncomeTermDto: {
+            term: string;
+            placeholder?: string;
+            enabled?: boolean;
+        };
+        UpdateIncomeTermDto: {
+            term?: string;
+            placeholder?: string;
+            enabled?: boolean;
+        };
+        CreateIncomeNoteDto: {
+            text: string;
+        };
+        IncomeCheckDto: {
+            text: string;
+        };
+        IncomeCheckResultDto: {
+            /** @description The text as a model would see it */
+            text: string;
+            replaced: number;
+            /** @description Dictionary words still in the text, masked; non-empty = it would not be sent */
+            leaks: string[];
         };
         BoardAlertDto: {
             host: string;
@@ -11290,6 +11472,180 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LabDigest"];
+                };
+            };
+        };
+    };
+    IncomeController_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeOverviewDto"];
+                };
+            };
+        };
+    };
+    IncomeController_updateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateIncomeSettingsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeSettingsDto"];
+                };
+            };
+        };
+    };
+    IncomeController_addTerm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateIncomeTermDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeDictionaryEntryDto"];
+                };
+            };
+        };
+    };
+    IncomeController_removeTerm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    IncomeController_updateTerm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateIncomeTermDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeDictionaryEntryDto"];
+                };
+            };
+        };
+    };
+    IncomeController_addNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateIncomeNoteDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeNoteDto"];
+                };
+            };
+        };
+    };
+    IncomeController_removeNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    IncomeController_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncomeCheckDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeCheckResultDto"];
                 };
             };
         };
