@@ -16,7 +16,9 @@ export type InboxKind =
   | 'jobs_failed'
   | 'results_waiting'
   | 'loop_paused'
-  | 'source_unavailable';
+  | 'source_unavailable'
+  // An item another module registered (InboxSources): Income's ideas, grants and sources.
+  | 'module';
 
 export interface InboxItem {
   // Stable per subject, so the page can keep a row while its text changes.
@@ -319,7 +321,11 @@ export function buildInbox(facts: InboxFacts): InboxItem[] {
     });
   }
 
-  // Most urgent first; inside a level the older problem first (it has waited longest), items without a time last.
+  return sortInbox(items);
+}
+
+// Most urgent first; inside a level the older problem first (it has waited longest), items without a time last.
+export function sortInbox(items: InboxItem[]): InboxItem[] {
   return items.sort(
     (a, b) =>
       SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] ||

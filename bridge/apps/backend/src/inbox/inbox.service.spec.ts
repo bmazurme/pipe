@@ -1,3 +1,4 @@
+import { InboxSources } from './inbox-sources';
 import { InboxService } from './inbox.service';
 
 const NOW = new Date('2026-10-30T12:00:00Z');
@@ -471,5 +472,88 @@ describe('InboxService, stale-while-revalidate', () => {
     await jest.advanceTimersByTimeAsync(1);
 
     expect(items).toBeDefined();
+  });
+});
+
+describe('InboxService, items other modules registered', () => {
+  const withRegistry = (register: (sources: InboxSources) => void) => {
+    const base = setup();
+    const registry = new InboxSources();
+
+    register(registry);
+
+    const service = new InboxService(
+      base.runs as never,
+      base.jobs as never,
+      base.workers as never,
+      base.questions as never,
+      base.boards as never,
+      base.github as never,
+      undefined,
+      undefined,
+      registry,
+    );
+
+    return { service };
+  };
+
+  it('adds a registered source’s items with kind «module» and ids prefixed by the source, sorted with the rest', async () => {
+    const { service } = withRegistry((r) =>
+      r.register({
+        name: 'income',
+        items: async () => [
+          {
+            id: 'ideas',
+            severity: 'low',
+            title: 'Доход: 2 новые идеи ждут 👍/👎',
+            link: '/income?tab=ideas',
+          },
+          {
+            id: 'sources',
+            severity: 'medium',
+            title: 'Доход: не читаются источники — NGI',
+            link: '/income?tab=grants',
+          },
+        ],
+      }),
+    );
+    const items = await service.list(7, NOW);
+    const mine = items.filter((i) => i.kind === 'module');
+
+    expect(mine.map((i) => i.id)).toEqual(['income:sources', 'income:ideas']);
+    expect(items.indexOf(mine[0])).toBeLessThan(items.indexOf(mine[1]));
+  });
+
+  it('a source that throws costs only its own items and is named as not checked', async () => {
+    const { service } = withRegistry((r) => {
+      r.register({
+        name: 'broken',
+        items: async () => {
+          throw new Error('db down');
+        },
+      });
+      r.register({
+        name: 'income',
+        items: async () => [
+          { id: 'x', severity: 'low', title: 't', link: '/' },
+        ],
+      });
+    });
+    const items = await service.list(7, NOW);
+
+    expect(items.some((i) => i.id === 'income:x')).toBe(true);
+    expect(items.find((i) => i.kind === 'source_unavailable')?.title).toContain(
+      'broken',
+    );
+  });
+
+  it('registers a source once', () => {
+    const registry = new InboxSources();
+    const source = { name: 'income', items: async () => [] };
+
+    registry.register(source);
+    registry.register(source);
+
+    expect(registry.list()).toHaveLength(1);
   });
 });
