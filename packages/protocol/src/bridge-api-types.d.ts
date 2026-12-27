@@ -3049,6 +3049,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/income/ideas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["IncomeController_ideas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/income/ideas/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["IncomeController_generateIdeas"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/income/ideas/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["IncomeController_ideaFeedback"];
+        trace?: never;
+    };
+    "/api/v1/income/ideas/{id}/develop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["IncomeController_developIdea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/secrets": {
         parameters: {
             query?: never;
@@ -5830,6 +5894,7 @@ export interface components {
             timezone: string;
             profileText: string;
             githubLogins: string[];
+            ideasPerRun: number;
         };
         IncomeDictionaryEntryDto: {
             id: number;
@@ -5877,6 +5942,7 @@ export interface components {
             ideasWeekday?: number;
             profileText?: string;
             githubLogins?: string[];
+            ideasPerRun?: number;
         };
         CreateIncomeTermDto: {
             term: string;
@@ -5951,6 +6017,48 @@ export interface components {
             added: number;
             known: number;
             error: string | null;
+        };
+        IncomeIdeaDto: {
+            id: number;
+            title: string;
+            problem: string;
+            audience: string;
+            whyOwner: string;
+            firstStep: string;
+            validation: string;
+            revenue: string;
+            effortHours: number | null;
+            /** @enum {string} */
+            status: "new" | "liked" | "disliked" | "hidden";
+            feedbackNote: string | null;
+            parentId: number | null;
+            iteration: number;
+            model: string;
+            /** @enum {string} */
+            trigger: "schedule" | "manual" | "develop";
+            createdAt: string;
+        };
+        IncomeBudgetDto: {
+            /** @description Monday of the week, YYYY-MM-DD */
+            week: string;
+            used: number;
+            limit: number;
+        };
+        IncomeIdeasDto: {
+            ideas: components["schemas"]["IncomeIdeaDto"][];
+            /** @description A model is working on ideas right now */
+            running: boolean;
+            lastAt: string | null;
+            lastStatus: string | null;
+            budget: components["schemas"]["IncomeBudgetDto"];
+        };
+        IdeaFeedbackDto: {
+            /** @enum {string} */
+            status: "new" | "liked" | "disliked" | "hidden";
+            note?: string | null;
+        };
+        DevelopIdeaDto: {
+            note?: string;
         };
         SecretResponseDto: {
             id: number;
@@ -11139,6 +11247,90 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["IncomeImportResultDto"][];
                 };
+            };
+        };
+    };
+    IncomeController_ideas: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeIdeasDto"];
+                };
+            };
+        };
+    };
+    IncomeController_generateIdeas: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    IncomeController_ideaFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdeaFeedbackDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeIdeaDto"];
+                };
+            };
+        };
+    };
+    IncomeController_developIdea: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DevelopIdeaDto"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

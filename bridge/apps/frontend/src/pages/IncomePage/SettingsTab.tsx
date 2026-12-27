@@ -152,6 +152,7 @@ export function SettingsTab({ overview }: { overview: IncomeOverview }) {
           onChange={(digestHour) => set({ digestHour })}
           hint={`Часовой пояс: ${overview.settings.timezone}.`}
         />
+        <NumberField label="Идей за раз (3–5)" value={draft.ideasPerRun} onChange={(ideasPerRun) => set({ ideasPerRun })} />
         <NumberField label="Сколько в подборке" value={draft.digestSize} onChange={(digestSize) => set({ digestSize })} />
         <div className={styles.field}>
           <Text variant="body-2">День идей</Text>

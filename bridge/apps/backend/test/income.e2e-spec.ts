@@ -35,6 +35,8 @@ describe('Income API (e2e)', () => {
   async function clean(): Promise<void> {
     const db = app.get(DataSource);
 
+    await db.query('DELETE FROM "income_ideas"');
+    await db.query('DELETE FROM "income_llm_usage"');
     await db.query('DELETE FROM "income_assets"');
     await db.query('DELETE FROM "income_notes"');
     await db.query('DELETE FROM "income_dictionary"');
@@ -91,6 +93,10 @@ describe('Income API (e2e)', () => {
       ['patch', '/api/v1/income/assets/1'],
       ['delete', '/api/v1/income/assets/1'],
       ['post', '/api/v1/income/assets/import-github'],
+      ['get', '/api/v1/income/ideas'],
+      ['post', '/api/v1/income/ideas/generate'],
+      ['patch', '/api/v1/income/ideas/1'],
+      ['post', '/api/v1/income/ideas/1/develop'],
     ];
 
     process.env.EMAILS = ownerEmail;
@@ -276,5 +282,54 @@ describe('Income API (e2e)', () => {
     await as(http().patch('/api/v1/income/settings'))
       .send({ githubLogins: ['bad login!'] })
       .expect(400);
+  });
+
+  it('runs «Придумать сейчас» in the background and reports honestly why no idea came (no model in the pool), spending no budget', async () => {
+    await as(http().patch('/api/v1/income/settings'))
+      .send({ models: [] })
+      .expect(200);
+    await as(http().post('/api/v1/income/ideas/generate')).expect(202);
+
+    let state = await as(http().get('/api/v1/income/ideas')).expect(200);
+
+    for (let i = 0; i < 50 && state.body.running; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      state = await as(http().get('/api/v1/income/ideas')).expect(200);
+    }
+
+    expect(state.headers['cache-control']).toBe('no-store');
+    expect(state.body.running).toBe(false);
+    expect(state.body.lastStatus).toBe(
+      'по кнопке: в настройках не задано ни одной модели',
+    );
+    expect(state.body.ideas).toEqual([]);
+    expect(state.body.budget).toMatchObject({ used: 0, limit: 150 });
+  });
+
+  it('keeps the owner’s mark on an idea and refuses one that does not exist', async () => {
+    const [row] = await app
+      .get(DataSource)
+      .query(
+        `INSERT INTO "income_ideas" ("title", "problem", "model") VALUES ('Корпуса', 'нужны корпуса', 'haiku') RETURNING "id"`,
+      );
+
+    const marked = await as(http().patch(`/api/v1/income/ideas/${row.id}`))
+      .send({ status: 'disliked', note: 'не моё' })
+      .expect(200);
+
+    expect(marked.body).toMatchObject({
+      status: 'disliked',
+      feedbackNote: 'не моё',
+      iteration: 1,
+    });
+    await as(http().patch(`/api/v1/income/ideas/${row.id}`))
+      .send({ status: 'maybe' })
+      .expect(400);
+    await as(http().patch('/api/v1/income/ideas/999999'))
+      .send({ status: 'liked' })
+      .expect(404);
+    await as(http().post('/api/v1/income/ideas/999999/develop'))
+      .send({})
+      .expect(404);
   });
 });

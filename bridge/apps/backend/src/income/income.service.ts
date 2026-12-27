@@ -20,6 +20,7 @@ import {
   DEFAULT_DIGEST_SIZE,
   DEFAULT_GITHUB_LOGINS,
   DEFAULT_HOURS_PER_WEEK,
+  DEFAULT_IDEAS_PER_RUN,
   DEFAULT_IDEAS_WEEKDAY,
   DEFAULT_MODELS,
   DEFAULT_TIMEZONE,
@@ -75,6 +76,10 @@ export class IncomeService {
         ideasWeekday: DEFAULT_IDEAS_WEEKDAY,
         timezone: DEFAULT_TIMEZONE,
         profileText: '',
+        ideasPerRun: DEFAULT_IDEAS_PER_RUN,
+        lastIdeasDate: null,
+        lastIdeasAt: null,
+        lastIdeasStatus: null,
         githubLogins: [...DEFAULT_GITHUB_LOGINS],
       }),
     );

@@ -56,6 +56,20 @@ export class IncomeSettings {
   @Column({ type: 'varchar', length: 64, default: 'Europe/Moscow' })
   timezone: string;
 
+  // How many ideas a run asks for (3–5 by the plan).
+  @Column({ type: 'smallint', default: 4 })
+  ideasPerRun: number;
+
+  // The weekly run: the local date it ran (marked before it starts, so it never runs twice a day), and how the last run of any kind went.
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  lastIdeasDate: string | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  lastIdeasAt: Date | null;
+
+  @Column({ type: 'text', nullable: true })
+  lastIdeasStatus: string | null;
+
   @UpdateDateColumn({ type: 'timestamp' })
   updatedAt: Date;
 }

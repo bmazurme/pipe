@@ -16,6 +16,10 @@ export const DEFAULT_DIGEST_SIZE = 5;
 export const MAX_DIGEST_SIZE = 20;
 // 1 = Monday … 7 = Sunday.
 export const DEFAULT_IDEAS_WEEKDAY = 1;
+export const DEFAULT_IDEAS_PER_RUN = 4;
+export const MIN_IDEAS_PER_RUN = 3;
+export const MAX_IDEAS_PER_RUN = 5;
+export const MAX_IDEA_NOTE_LENGTH = 1_000;
 export const DEFAULT_TIMEZONE = 'Europe/Moscow';
 // The owner named github.com/bmazurme as where his profile starts (2026-12-27).
 export const DEFAULT_GITHUB_LOGINS = ['bmazurme'];

@@ -18,6 +18,10 @@ import { JwtGuard } from '../auth/guards/jwt.guard';
 import { OwnerGuard } from '../auth/guards/owner.guard';
 import {
   CreateIncomeAssetDto,
+  DevelopIdeaDto,
+  IdeaFeedbackDto,
+  IncomeIdeaDto,
+  IncomeIdeasDto,
   CreateIncomeNoteDto,
   CreateIncomeTermDto,
   IncomeAssetDto,
@@ -34,11 +38,14 @@ import {
   UpdateIncomeTermDto,
 } from './dto/income.dto';
 import type { IncomeAsset } from './entities/income-asset.entity';
+import type { IncomeIdea } from './entities/income-idea.entity';
 import type { IncomeDictionaryEntry } from './entities/income-dictionary-entry.entity';
 import type { IncomeNote } from './entities/income-note.entity';
 import type { IncomeSettings } from './entities/income-settings.entity';
 import { MODEL_CHOICES } from './income-defaults';
 import { IncomeAssetsService } from './income-assets.service';
+import { IncomeIdeasService } from './income-ideas.service';
+import { IncomeLlmService } from './income-llm.service';
 import { IncomeProfileService } from './income-profile.service';
 import { IncomeService } from './income.service';
 
@@ -56,6 +63,7 @@ const settingsView = (s: IncomeSettings): IncomeSettingsDto => ({
   timezone: s.timezone,
   profileText: s.profileText,
   githubLogins: s.githubLogins,
+  ideasPerRun: s.ideasPerRun,
 });
 
 const termView = (e: IncomeDictionaryEntry): IncomeDictionaryEntryDto => ({
@@ -75,6 +83,25 @@ const assetView = (a: IncomeAsset): IncomeAssetDto => ({
   source: a.source,
 });
 
+const ideaView = (i: IncomeIdea): IncomeIdeaDto => ({
+  id: i.id,
+  title: i.title,
+  problem: i.problem,
+  audience: i.audience,
+  whyOwner: i.whyOwner,
+  firstStep: i.firstStep,
+  validation: i.validation,
+  revenue: i.revenue,
+  effortHours: i.effortHours,
+  status: i.status,
+  feedbackNote: i.feedbackNote,
+  parentId: i.parentId,
+  iteration: i.iteration,
+  model: i.model,
+  trigger: i.trigger,
+  createdAt: i.createdAt.toISOString(),
+});
+
 const noteView = (n: IncomeNote): IncomeNoteDto => ({
   id: n.id,
   text: n.text,
@@ -91,6 +118,8 @@ export class IncomeController {
     private readonly income: IncomeService,
     private readonly profiles: IncomeProfileService,
     private readonly assetsService: IncomeAssetsService,
+    private readonly ideasService: IncomeIdeasService,
+    private readonly llm: IncomeLlmService,
   ) {}
 
   @Get('overview')
@@ -209,5 +238,52 @@ export class IncomeController {
   @ApiOkResponse({ type: [IncomeImportResultDto] })
   importGithub(): Promise<IncomeImportResultDto[]> {
     return this.assetsService.importGithub();
+  }
+
+  // The ideas, whether a model is working on them now, how the last run went and the week's budget of questions.
+  @Get('ideas')
+  @Header('Cache-Control', 'no-store')
+  @ApiOkResponse({ type: IncomeIdeasDto })
+  async ideas(): Promise<IncomeIdeasDto> {
+    const [ideas, state, budget] = await Promise.all([
+      this.ideasService.list(),
+      this.ideasService.state(),
+      this.llm.budget(),
+    ]);
+
+    return {
+      ideas: ideas.map(ideaView),
+      running: state.running,
+      lastAt: state.lastAt?.toISOString() ?? null,
+      lastStatus: state.lastStatus,
+      budget,
+    };
+  }
+
+  // «Придумать сейчас»: starts in the background (a model may take minutes) and answers at once; the page polls GET ideas. 409 while one runs.
+  @Post('ideas/generate')
+  @HttpCode(HttpStatus.ACCEPTED)
+  generateIdeas(): void {
+    this.ideasService.startManual();
+  }
+
+  // 👍 / 👎 / hidden / back to new, with the owner's word why (it goes into the next question).
+  @Patch('ideas/:id')
+  @ApiOkResponse({ type: IncomeIdeaDto })
+  async ideaFeedback(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: IdeaFeedbackDto,
+  ): Promise<IncomeIdeaDto> {
+    return ideaView(await this.ideasService.feedback(id, dto.status, dto.note));
+  }
+
+  // «Развить»: the next, more concrete version of one idea, in the background.
+  @Post('ideas/:id/develop')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async developIdea(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: DevelopIdeaDto,
+  ): Promise<void> {
+    await this.ideasService.develop(id, dto.note ?? null);
   }
 }
