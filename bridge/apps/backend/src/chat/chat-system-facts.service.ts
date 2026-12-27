@@ -57,7 +57,8 @@ export class ChatSystemFactsService {
   async forMessage(userId: number, text: string): Promise<string | null> {
     const intent = detectIntent(text);
 
-    if (!intent || !(await this.isOwner(userId))) return null;
+    if (!intent) return this.forTopic(userId, text);
+    if (!(await this.isOwner(userId))) return null;
 
     try {
       return await this.render(userId, intent);
@@ -65,6 +66,23 @@ export class ChatSystemFactsService {
       // A snapshot that could not be taken must not fail the turn: the model answers without it.
       this.logger.warn(
         `System facts for a chat turn failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+
+      return null;
+    }
+  }
+
+  // A message about a topic a satellite registered (Income): its facts, for the owner only. A topic that fails costs only itself.
+  private async forTopic(userId: number, text: string): Promise<string | null> {
+    const topic = this.sources.topics.find((source) => source.matches(text));
+
+    if (!topic || !(await this.isOwner(userId))) return null;
+
+    try {
+      return await topic.render(userId, new Date());
+    } catch (error) {
+      this.logger.warn(
+        `Topic facts «${topic.name}» for a chat turn failed: ${error instanceof Error ? error.message : String(error)}`,
       );
 
       return null;

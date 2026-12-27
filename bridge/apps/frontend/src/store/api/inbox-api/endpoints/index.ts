@@ -15,7 +15,9 @@ export type InboxKind =
   | 'jobs_failed'
   | 'results_waiting'
   | 'loop_paused'
-  | 'source_unavailable';
+  | 'source_unavailable'
+  // An item another module registered (Income's ideas, grants, sources).
+  | 'module';
 
 /** One thing that needs the owner's attention, already ordered by the server (most urgent first). */
 export interface InboxItem {

@@ -38,8 +38,28 @@ export interface DriftFactsSource {
   view(userId: number, now: Date): Promise<DriftFacts | null>;
 }
 
+/** A topic a satellite can answer about in the chat (Income: «что по доходу / грантам / идеям»): facts put in front of the model when the owner's
+ * message is about it. Read-only; the text is the satellite's to word (and to anonymise, when its rules say so). */
+export interface TopicFactsSource {
+  readonly name: string;
+  matches(text: string): boolean;
+  /** The facts, or null when there is nothing to say. Must not throw for «nothing»; a throw is logged and the turn goes on without it. */
+  render(userId: number, now: Date): Promise<string | null>;
+}
+
 @Injectable()
 export class SystemFactsSources {
+  private readonly topicSources: TopicFactsSource[] = [];
+
+  registerTopic(source: TopicFactsSource): void {
+    if (!this.topicSources.some((known) => known.name === source.name))
+      this.topicSources.push(source);
+  }
+
+  get topics(): readonly TopicFactsSource[] {
+    return this.topicSources;
+  }
+
   private improveSource: ImproveFactsSource | null = null;
   private driftSource: DriftFactsSource | null = null;
 

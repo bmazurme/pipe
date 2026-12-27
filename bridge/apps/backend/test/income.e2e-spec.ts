@@ -416,4 +416,24 @@ describe('Income API (e2e)', () => {
       'himalayas',
     ]);
   });
+
+  it('shows the owner Income’s items in the Inbox, and nothing of them to anyone else', async () => {
+    await app
+      .get(DataSource)
+      .query(
+        `INSERT INTO "income_ideas" ("title", "problem", "model", "status") VALUES ('Идея для Inbox', 'p', 'haiku', 'new')`,
+      );
+
+    const mine = await as(http().get('/api/v1/inbox')).expect(200);
+    const item = mine.body.find((i: { id: string }) => i.id === 'income:ideas');
+
+    expect(item).toMatchObject({ kind: 'module', link: '/income?tab=ideas' });
+    expect(item.title).toMatch(/^Доход: \d+ нов/);
+
+    const theirs = await as(http().get('/api/v1/inbox'), stranger).expect(200);
+
+    expect(theirs.body.some((i: { kind: string }) => i.kind === 'module')).toBe(
+      false,
+    );
+  });
 });

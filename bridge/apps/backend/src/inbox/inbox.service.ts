@@ -16,12 +16,14 @@ import { Worker } from '../worker/entities/worker.entity';
 import { isWorkerOnline } from '../worker/worker-online';
 import {
   buildInbox,
+  sortInbox,
   InboxFacts,
   InboxItem,
   InboxPull,
   InboxUnpulledResult,
   InboxWorker,
 } from './inbox';
+import { InboxSources } from './inbox-sources';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_PULLS = 10;
@@ -95,11 +97,14 @@ export class InboxService {
     @Optional()
     @InjectRepository(StoredFile)
     private readonly files?: Repository<StoredFile>,
+    // Items other modules registered (Income); the Inbox imports none of them.
+    @Optional() private readonly registered?: InboxSources,
   ) {}
 
   async list(userId: number, now = new Date()): Promise<InboxItem[]> {
     const unavailable: string[] = [];
     // Each source fails on its own: a GitHub outage must not hide the unanswered questions.
+    const moduleItems = this.moduleItems(userId, now, unavailable);
     const [pulls, cards, boards, workers, failedJobs, pause, unpulledResults] =
       await Promise.all([
         this.safe(unavailable, 'pulls', () => this.pulls(userId, now), []),
@@ -130,6 +135,8 @@ export class InboxService {
           [],
         ),
       ]);
+    // Before the facts are built: a module that failed is named in «unavailable».
+    const fromModules = await moduleItems;
     const open = cards.filter((card) => card.openCount > 0);
     const facts: InboxFacts = {
       loopPause: pause?.paused
@@ -161,7 +168,38 @@ export class InboxService {
       now,
     };
 
-    return buildInbox(facts);
+    return fromModules.length > 0
+      ? sortInbox([...buildInbox(facts), ...fromModules])
+      : buildInbox(facts);
+  }
+
+  // Each registered source on its own: one that throws is named among the unavailable ones and costs only its own items.
+  private async moduleItems(
+    userId: number,
+    now: Date,
+    unavailable: string[],
+  ): Promise<InboxItem[]> {
+    const sources = this.registered?.list() ?? [];
+    const lists = await Promise.all(
+      sources.map(async (source) => {
+        try {
+          return (await source.items(userId, now)).map((item): InboxItem => ({
+            ...item,
+            id: `${source.name}:${item.id}`,
+            kind: 'module',
+          }));
+        } catch (error) {
+          this.logger.warn(
+            `Inbox source «${source.name}» failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+          unavailable.push(source.name);
+
+          return [];
+        }
+      }),
+    );
+
+    return lists.flat();
   }
 
   private async safe<T>(

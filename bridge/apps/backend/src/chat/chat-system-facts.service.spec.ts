@@ -368,3 +368,45 @@ describe('lastUserMessage', () => {
     expect(lastUserMessage([])).toBe('');
   });
 });
+
+describe('ChatSystemFactsService, topics the satellites registered', () => {
+  const withTopic = (owner: boolean, render: jest.Mock) => {
+    const sources = new SystemFactsSources();
+
+    sources.registerTopic({
+      name: 'income',
+      matches: (text) => /доход/i.test(text),
+      render,
+    });
+
+    return new ChatSystemFactsService(
+      { find: jest.fn() } as never,
+      { find: jest.fn() } as never,
+      {} as never,
+      { list: jest.fn() } as never,
+      { isOwner: jest.fn().mockResolvedValue(owner) } as never,
+      sources,
+    );
+  };
+
+  it('gives the owner the facts of a topic his message is about', async () => {
+    const render = jest.fn().mockResolvedValue('Данные модуля «Доход»…');
+
+    expect(await withTopic(true, render).forMessage(1, 'что по доходу?')).toBe(
+      'Данные модуля «Доход»…',
+    );
+    expect(render).toHaveBeenCalledWith(1, expect.any(Date));
+  });
+
+  it('nothing for another person, for another topic, and nothing (not a failed turn) when the topic throws', async () => {
+    const render = jest.fn().mockRejectedValue(new Error('db down'));
+
+    expect(
+      await withTopic(false, jest.fn()).forMessage(2, 'что по доходу?'),
+    ).toBeNull();
+    expect(await withTopic(true, jest.fn()).forMessage(1, 'привет')).toBeNull();
+    expect(
+      await withTopic(true, render).forMessage(1, 'что по доходу?'),
+    ).toBeNull();
+  });
+});

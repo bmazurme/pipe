@@ -11,6 +11,7 @@ import { Job } from '../worker/entities/job.entity';
 import { Worker } from '../worker/entities/worker.entity';
 import { InboxController } from './inbox.controller';
 import { InboxService } from './inbox.service';
+import { InboxSources } from './inbox-sources';
 
 @Module({
   imports: [
@@ -21,6 +22,8 @@ import { InboxService } from './inbox.service';
     QuestionsModule,
   ],
   controllers: [InboxController],
-  providers: [InboxService],
+  providers: [InboxService, InboxSources],
+  // Only the registry: a module with something for the owner registers there (Income does); the Inbox imports none of them.
+  exports: [InboxSources],
 })
 export class InboxModule {}
