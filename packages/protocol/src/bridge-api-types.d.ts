@@ -3113,6 +3113,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/income/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["IncomeController_grants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/income/grants/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["IncomeController_checkGrants"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/income/grants/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["IncomeController_markGrant"];
+        trace?: never;
+    };
     "/api/v1/secrets": {
         parameters: {
             query?: never;
@@ -6059,6 +6107,45 @@ export interface components {
         };
         DevelopIdeaDto: {
             note?: string;
+        };
+        IncomeGrantDto: {
+            id: number;
+            source: string;
+            title: string;
+            url: string;
+            summary: string;
+            status: string;
+            isOpen: boolean;
+            /** @description YYYY-MM-DD */
+            deadline: string | null;
+            seenAt: string;
+            openedAt: string | null;
+            /** @enum {string} */
+            mark: "new" | "interesting" | "hidden";
+        };
+        IncomeSourceDto: {
+            key: string;
+            name: string;
+            homepage: string;
+            lastAttemptAt: string | null;
+            lastOkAt: string | null;
+            lastError: string | null;
+            items: number;
+        };
+        IncomeGrantsDto: {
+            grants: components["schemas"]["IncomeGrantDto"][];
+            sources: components["schemas"]["IncomeSourceDto"][];
+        };
+        IncomeGrantCheckDto: {
+            key: string;
+            ok: boolean;
+            items: number;
+            opened: number;
+            error: string | null;
+        };
+        MarkGrantDto: {
+            /** @enum {string} */
+            mark: "new" | "interesting" | "hidden";
         };
         SecretResponseDto: {
             id: number;
@@ -11331,6 +11418,69 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    IncomeController_grants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeGrantsDto"];
+                };
+            };
+        };
+    };
+    IncomeController_checkGrants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeGrantCheckDto"][];
+                };
+            };
+        };
+    };
+    IncomeController_markGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkGrantDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomeGrantDto"];
+                };
             };
         };
     };

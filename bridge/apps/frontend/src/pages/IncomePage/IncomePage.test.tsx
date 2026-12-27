@@ -17,6 +17,7 @@ let checkAnswer: Record<string, unknown>;
 let profile: Record<string, unknown>;
 let importAnswer: unknown;
 let ideasAnswer: Record<string, unknown>;
+let grantsAnswer: Record<string, unknown>;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -102,6 +103,56 @@ beforeEach(() => {
     lastStatus: 'по расписанию: ответила haiku',
     budget: { week: '2026-12-28', used: 3, limit: 300 },
   };
+  grantsAnswer = {
+    grants: [
+      {
+        id: 1,
+        source: 'nlnet',
+        title: 'NLnet: приём заявок до 3 января 2027 г.',
+        url: 'https://nlnet.nl/propose/',
+        summary: 'Фонды: Restack Fund, CodeSupply Fund.',
+        status: 'January 3, 2027',
+        isOpen: true,
+        deadline: '2027-01-03',
+        seenAt: '2026-12-27T12:00:00.000Z',
+        openedAt: '2026-12-27T12:00:00.000Z',
+        mark: 'new',
+      },
+      {
+        id: 2,
+        source: 'fasie',
+        title: 'ФАСИЕ — Старт-1',
+        url: 'https://fasie.ru/programs/programma-start/',
+        summary: 'до 5 млн рублей',
+        status: 'Приём заявок завершён.',
+        isOpen: false,
+        deadline: null,
+        seenAt: '2026-12-27T12:00:00.000Z',
+        openedAt: null,
+        mark: 'new',
+      },
+    ],
+    sources: [
+      {
+        key: 'nlnet',
+        name: 'NLnet',
+        homepage: 'https://nlnet.nl/propose/',
+        lastAttemptAt: '2026-12-27T12:00:00.000Z',
+        lastOkAt: '2026-12-27T12:00:00.000Z',
+        lastError: null,
+        items: 1,
+      },
+      {
+        key: 'ngi',
+        name: 'NGI (EU)',
+        homepage: 'https://ngi.eu/opencalls/',
+        lastAttemptAt: '2026-12-27T12:00:00.000Z',
+        lastOkAt: null,
+        lastError: 'напрямую: fetch failed',
+        items: 0,
+      },
+    ],
+  };
   importAnswer = [
     { login: 'bmazurme', added: 2, known: 1, error: null },
     { login: 'ghost', added: 0, known: 0, error: 'На GitHub нет аккаунта «ghost»' },
@@ -128,6 +179,7 @@ beforeEach(() => {
 
         if (path === 'income/check') return json(checkAnswer);
         if (path === 'income/assets/import-github') return json(importAnswer);
+        if (path === 'income/grants/check') return json([{ key: 'nlnet', ok: true, items: 1, opened: 0, error: null }]);
         if (path === 'income/ideas/generate' || path.endsWith('/develop')) return new Response(null, { status: 202 });
         if (request.method === 'DELETE') return new Response(null, { status: 204 });
 
@@ -137,6 +189,7 @@ beforeEach(() => {
       if (path === 'income/overview') return json(overview);
       if (path === 'income/profile') return json(profile);
       if (path === 'income/ideas') return json(ideasAnswer);
+      if (path === 'income/grants') return json(grantsAnswer);
 
       return json({ message: `unexpected ${path}` }, 404);
     }),
@@ -200,6 +253,37 @@ describe('IncomePage — ideas', () => {
 
     expect(await screen.findByText('Курсы по САПР')).toBeTruthy();
     expect(screen.getByText('не хочу преподавать')).toBeTruthy();
+  });
+});
+
+describe('IncomePage — grants', () => {
+  it('shows the open calls with their deadline, and each source with its state — a broken one with its reason', async () => {
+    renderPage('grants');
+
+    expect(await screen.findByRole('link', { name: 'NLnet: приём заявок до 3 января 2027 г.' })).toBeTruthy();
+    expect(screen.queryByText('ФАСИЕ — Старт-1')).toBeNull();
+    expect(screen.getByText('до 3 января 2027 г.')).toBeTruthy();
+    expect(screen.getByText('не читается')).toBeTruthy();
+    expect(screen.getByText('напрямую: fetch failed')).toBeTruthy();
+  });
+
+  it('marks a call as interesting and checks the sources on demand', async () => {
+    renderPage('grants');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Интересно' }));
+    await waitFor(() => expect(sent).toContainEqual({ method: 'PATCH', path: 'income/grants/1', body: { mark: 'interesting' } }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Проверить сейчас' }));
+    expect(await screen.findByText(/nlnet — 1, открылось 0/)).toBeTruthy();
+  });
+
+  it('shows closed calls under «все»', async () => {
+    renderPage('grants');
+
+    await userEvent.click(await screen.findByRole('radio', { name: 'все' }));
+
+    expect(await screen.findByText('ФАСИЕ — Старт-1')).toBeTruthy();
+    expect(screen.getByText('Источник говорит: Приём заявок завершён.')).toBeTruthy();
   });
 });
 

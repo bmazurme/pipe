@@ -15,6 +15,9 @@ export type IncomeImportResult = Schemas['IncomeImportResultDto'];
 export type IncomeProfile = Schemas['IncomeProfileDto'];
 export type IncomeIdeas = Schemas['IncomeIdeasDto'];
 export type IncomeIdea = Schemas['IncomeIdeaDto'];
+export type IncomeGrants = Schemas['IncomeGrantsDto'];
+export type IncomeGrant = Schemas['IncomeGrantDto'];
+export type IncomeGrantCheck = Schemas['IncomeGrantCheckDto'];
 
 const incomeApiEndpoints = incomeApi.injectEndpoints({
   endpoints: (builder) => ({
@@ -93,6 +96,19 @@ const incomeApiEndpoints = incomeApi.injectEndpoints({
       query: ({ id, ...body }) => ({ url: `income/ideas/${id}/develop`, method: 'POST', body }),
       invalidatesTags: ['IncomeIdeas'],
     }),
+    // Grant calls as the sources show them, and each source's state. Collected only — the owner decides.
+    getIncomeGrants: builder.query<IncomeGrants, void>({
+      query: () => 'income/grants',
+      providesTags: ['IncomeGrants'],
+    }),
+    checkIncomeGrants: builder.mutation<IncomeGrantCheck[], void>({
+      query: () => ({ url: 'income/grants/check', method: 'POST' }),
+      invalidatesTags: ['IncomeGrants'],
+    }),
+    markIncomeGrant: builder.mutation<IncomeGrant, { id: number; mark: IncomeGrant['mark'] }>({
+      query: ({ id, ...body }) => ({ url: `income/grants/${id}`, method: 'PATCH', body }),
+      invalidatesTags: ['IncomeGrants'],
+    }),
     // What a model would see of a text — nothing is sent anywhere.
     checkIncomeText: builder.mutation<IncomeCheckResult, string>({
       query: (text) => ({
@@ -122,4 +138,7 @@ export const {
   useGenerateIncomeIdeasMutation,
   useMarkIncomeIdeaMutation,
   useDevelopIncomeIdeaMutation,
+  useGetIncomeGrantsQuery,
+  useCheckIncomeGrantsMutation,
+  useMarkIncomeGrantMutation,
 } = incomeApiEndpoints;

@@ -570,3 +570,92 @@ export class DevelopIdeaDto {
   @MaxLength(MAX_IDEA_NOTE_LENGTH)
   note?: string;
 }
+
+export class IncomeGrantDto {
+  @ApiProperty()
+  id: number;
+
+  @ApiProperty()
+  source: string;
+
+  @ApiProperty()
+  title: string;
+
+  @ApiProperty()
+  url: string;
+
+  @ApiProperty()
+  summary: string;
+
+  @ApiProperty()
+  status: string;
+
+  @ApiProperty()
+  isOpen: boolean;
+
+  @ApiProperty({ type: String, nullable: true, description: 'YYYY-MM-DD' })
+  deadline: string | null;
+
+  @ApiProperty()
+  seenAt: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  openedAt: string | null;
+
+  @ApiProperty({ enum: ['new', 'interesting', 'hidden'] })
+  mark: 'new' | 'interesting' | 'hidden';
+}
+
+export class IncomeSourceDto {
+  @ApiProperty()
+  key: string;
+
+  @ApiProperty()
+  name: string;
+
+  @ApiProperty()
+  homepage: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  lastAttemptAt: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  lastOkAt: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  lastError: string | null;
+
+  @ApiProperty()
+  items: number;
+}
+
+export class IncomeGrantsDto {
+  @ApiProperty({ type: [IncomeGrantDto] })
+  grants: IncomeGrantDto[];
+
+  @ApiProperty({ type: [IncomeSourceDto] })
+  sources: IncomeSourceDto[];
+}
+
+export class IncomeGrantCheckDto {
+  @ApiProperty()
+  key: string;
+
+  @ApiProperty()
+  ok: boolean;
+
+  @ApiProperty()
+  items: number;
+
+  @ApiProperty()
+  opened: number;
+
+  @ApiProperty({ type: String, nullable: true })
+  error: string | null;
+}
+
+export class MarkGrantDto {
+  @ApiProperty({ enum: ['new', 'interesting', 'hidden'] })
+  @IsIn(['new', 'interesting', 'hidden'])
+  mark: 'new' | 'interesting' | 'hidden';
+}

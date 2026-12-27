@@ -18,6 +18,10 @@ import { JwtGuard } from '../auth/guards/jwt.guard';
 import { OwnerGuard } from '../auth/guards/owner.guard';
 import {
   CreateIncomeAssetDto,
+  IncomeGrantCheckDto,
+  IncomeGrantDto,
+  IncomeGrantsDto,
+  MarkGrantDto,
   DevelopIdeaDto,
   IdeaFeedbackDto,
   IncomeIdeaDto,
@@ -38,12 +42,14 @@ import {
   UpdateIncomeTermDto,
 } from './dto/income.dto';
 import type { IncomeAsset } from './entities/income-asset.entity';
+import type { IncomeGrant } from './entities/income-grant.entity';
 import type { IncomeIdea } from './entities/income-idea.entity';
 import type { IncomeDictionaryEntry } from './entities/income-dictionary-entry.entity';
 import type { IncomeNote } from './entities/income-note.entity';
 import type { IncomeSettings } from './entities/income-settings.entity';
 import { MODEL_CHOICES } from './income-defaults';
 import { IncomeAssetsService } from './income-assets.service';
+import { IncomeGrantsService } from './income-grants.service';
 import { IncomeIdeasService } from './income-ideas.service';
 import { IncomeLlmService } from './income-llm.service';
 import { IncomeProfileService } from './income-profile.service';
@@ -102,6 +108,20 @@ const ideaView = (i: IncomeIdea): IncomeIdeaDto => ({
   createdAt: i.createdAt.toISOString(),
 });
 
+const grantView = (g: IncomeGrant): IncomeGrantDto => ({
+  id: g.id,
+  source: g.source,
+  title: g.title,
+  url: g.url,
+  summary: g.summary,
+  status: g.status,
+  isOpen: g.isOpen,
+  deadline: g.deadline,
+  seenAt: g.seenAt.toISOString(),
+  openedAt: g.openedAt?.toISOString() ?? null,
+  mark: g.mark,
+});
+
 const noteView = (n: IncomeNote): IncomeNoteDto => ({
   id: n.id,
   text: n.text,
@@ -120,6 +140,7 @@ export class IncomeController {
     private readonly assetsService: IncomeAssetsService,
     private readonly ideasService: IncomeIdeasService,
     private readonly llm: IncomeLlmService,
+    private readonly grantsService: IncomeGrantsService,
   ) {}
 
   @Get('overview')
@@ -285,5 +306,43 @@ export class IncomeController {
     @Body() dto: DevelopIdeaDto,
   ): Promise<void> {
     await this.ideasService.develop(id, dto.note ?? null);
+  }
+
+  // Grant calls as the sources show them, and the state of each source. Collected only — the owner decides.
+  @Get('grants')
+  @Header('Cache-Control', 'no-store')
+  @ApiOkResponse({ type: IncomeGrantsDto })
+  async grants(): Promise<IncomeGrantsDto> {
+    const [grants, sources] = await Promise.all([
+      this.grantsService.list(),
+      this.grantsService.sourceViews(),
+    ]);
+
+    return {
+      grants: grants.map(grantView),
+      sources: sources.map((s) => ({
+        ...s,
+        lastAttemptAt: s.lastAttemptAt?.toISOString() ?? null,
+        lastOkAt: s.lastOkAt?.toISOString() ?? null,
+      })),
+    };
+  }
+
+  // «Проверить сейчас»: reads every source (a few pages, under a minute) and says how each went.
+  @Post('grants/check')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: [IncomeGrantCheckDto] })
+  checkGrants(): Promise<IncomeGrantCheckDto[]> {
+    return this.grantsService.check();
+  }
+
+  // The owner's mark: «Интересно» (reminders before the deadline), hidden, or back to new.
+  @Patch('grants/:id')
+  @ApiOkResponse({ type: IncomeGrantDto })
+  async markGrant(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: MarkGrantDto,
+  ): Promise<IncomeGrantDto> {
+    return grantView(await this.grantsService.mark(id, dto.mark));
   }
 }

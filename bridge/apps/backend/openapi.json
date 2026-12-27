@@ -6356,6 +6356,91 @@
         ]
       }
     },
+    "/api/v1/income/grants": {
+      "get": {
+        "operationId": "IncomeController_grants",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncomeGrantsDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Income"
+        ]
+      }
+    },
+    "/api/v1/income/grants/check": {
+      "post": {
+        "operationId": "IncomeController_checkGrants",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/IncomeGrantCheckDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Income"
+        ]
+      }
+    },
+    "/api/v1/income/grants/{id}": {
+      "patch": {
+        "operationId": "IncomeController_markGrant",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkGrantDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncomeGrantDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Income"
+        ]
+      }
+    },
     "/api/v1/secrets": {
       "get": {
         "operationId": "SecretsController_list",
@@ -16057,6 +16142,168 @@
             "maxLength": 1000
           }
         }
+      },
+      "IncomeGrantDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "source": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "isOpen": {
+            "type": "boolean"
+          },
+          "deadline": {
+            "type": "string",
+            "nullable": true,
+            "description": "YYYY-MM-DD"
+          },
+          "seenAt": {
+            "type": "string"
+          },
+          "openedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "mark": {
+            "enum": [
+              "new",
+              "interesting",
+              "hidden"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "title",
+          "url",
+          "summary",
+          "status",
+          "isOpen",
+          "deadline",
+          "seenAt",
+          "openedAt",
+          "mark"
+        ]
+      },
+      "IncomeSourceDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "homepage": {
+            "type": "string"
+          },
+          "lastAttemptAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastOkAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastError": {
+            "type": "string",
+            "nullable": true
+          },
+          "items": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "homepage",
+          "lastAttemptAt",
+          "lastOkAt",
+          "lastError",
+          "items"
+        ]
+      },
+      "IncomeGrantsDto": {
+        "type": "object",
+        "properties": {
+          "grants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncomeGrantDto"
+            }
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncomeSourceDto"
+            }
+          }
+        },
+        "required": [
+          "grants",
+          "sources"
+        ]
+      },
+      "IncomeGrantCheckDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "number"
+          },
+          "opened": {
+            "type": "number"
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "key",
+          "ok",
+          "items",
+          "opened",
+          "error"
+        ]
+      },
+      "MarkGrantDto": {
+        "type": "object",
+        "properties": {
+          "mark": {
+            "enum": [
+              "new",
+              "interesting",
+              "hidden"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mark"
+        ]
       },
       "SecretResponseDto": {
         "type": "object",

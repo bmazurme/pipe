@@ -35,6 +35,8 @@ describe('Income API (e2e)', () => {
   async function clean(): Promise<void> {
     const db = app.get(DataSource);
 
+    await db.query('DELETE FROM "income_grants"');
+    await db.query('DELETE FROM "income_sources"');
     await db.query('DELETE FROM "income_ideas"');
     await db.query('DELETE FROM "income_llm_usage"');
     await db.query('DELETE FROM "income_assets"');
@@ -97,6 +99,9 @@ describe('Income API (e2e)', () => {
       ['post', '/api/v1/income/ideas/generate'],
       ['patch', '/api/v1/income/ideas/1'],
       ['post', '/api/v1/income/ideas/1/develop'],
+      ['get', '/api/v1/income/grants'],
+      ['post', '/api/v1/income/grants/check'],
+      ['patch', '/api/v1/income/grants/1'],
     ];
 
     process.env.EMAILS = ownerEmail;
@@ -330,6 +335,44 @@ describe('Income API (e2e)', () => {
       .expect(404);
     await as(http().post('/api/v1/income/ideas/999999/develop'))
       .send({})
+      .expect(404);
+  });
+
+  it('lists the grant sources before any read, keeps the owner’s mark on a call and refuses a bad one', async () => {
+    const empty = await as(http().get('/api/v1/income/grants')).expect(200);
+
+    expect(empty.headers['cache-control']).toBe('no-store');
+    expect(empty.body.grants).toEqual([]);
+    expect(empty.body.sources.map((s: { key: string }) => s.key)).toEqual([
+      'nlnet',
+      'ngi',
+      'fasie',
+    ]);
+    expect(empty.body.sources[0]).toMatchObject({
+      lastOkAt: null,
+      lastError: null,
+      items: 0,
+    });
+
+    const [row] = await app.get(DataSource).query(
+      `INSERT INTO "income_grants" ("source", "externalId", "title", "url", "isOpen", "deadline", "seenAt")
+         VALUES ('nlnet', 'call:2027-01-03', 'NLnet: приём заявок', 'https://nlnet.nl/propose/', true, '2027-01-03', now()) RETURNING "id"`,
+    );
+
+    const marked = await as(http().patch(`/api/v1/income/grants/${row.id}`))
+      .send({ mark: 'interesting' })
+      .expect(200);
+
+    expect(marked.body).toMatchObject({
+      mark: 'interesting',
+      isOpen: true,
+      deadline: '2027-01-03',
+    });
+    await as(http().patch(`/api/v1/income/grants/${row.id}`))
+      .send({ mark: 'maybe' })
+      .expect(400);
+    await as(http().patch('/api/v1/income/grants/999999'))
+      .send({ mark: 'hidden' })
       .expect(404);
   });
 });
