@@ -71,6 +71,10 @@ describe('grant parsers', () => {
       new Date('2027-01-03T00:00:00Z'),
     );
     expect(textOf('a&nbsp;b<br/>c')).toBe('a b\nc');
+    // No markup survives, whatever the page throws at it.
+    expect(textOf('x<script>alert(1)</script >y')).toBe('x y');
+    expect(textOf('<scr<script>ipt>bad</script>ok')).not.toMatch(/[<>]/);
+    expect(textOf('a &lt;b&gt; c')).not.toMatch(/[<>]/);
   });
 
   it('NLnet: the call of the proposal page with its funds', () => {

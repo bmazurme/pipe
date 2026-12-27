@@ -37,21 +37,22 @@ const ENTITIES: Record<string, string> = {
   '&#039;': "'",
   '&laquo;': '«',
   '&raquo;': '»',
-  '&lt;': '<',
-  '&gt;': '>',
   '&ndash;': '–',
   '&mdash;': '—',
 };
 
+// Plain text of a piece of a page — for reading facts out of it, never shown as HTML. Whatever is left of markup after stripping (a script block
+// with an odd end tag, an entity that decodes to a bracket) cannot survive: every «<» and «>» is dropped at the end, so the result holds no tag.
 export function textOf(html: string): string {
   return html
-    .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, ' ')
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
+    .replace(/<[^>]*>/g, ' ')
     .replace(
       /&[a-z#0-9]+;/gi,
       (entity) => ENTITIES[entity.toLowerCase()] ?? ' ',
     )
+    .replace(/[<>]/g, ' ')
     .replace(/\u00a0/g, ' ')
     .replace(/[ \t]+/g, ' ')
     .replace(/ *\n */g, '\n')
