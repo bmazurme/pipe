@@ -42,7 +42,18 @@ export interface PushedIssueParcel {
   storedSize: number;
   encrypted: boolean;
   // Set when `run` was requested: the worker job queued for this parcel.
-  job?: { id: number; status: string; model: string; withHistory?: boolean; contextId?: number; timeoutSec?: number; startAt?: Date; fallbackModels?: string[] };
+  job?: {
+    id: number;
+    status: string;
+    model: string;
+    withHistory?: boolean;
+    contextId?: number;
+    timeoutSec?: number;
+    startAt?: Date;
+    fallbackModels?: string[];
+    reviewModel?: string;
+    reviewMaxRounds?: number;
+  };
 }
 
 export const RUN_MODELS = ['sonnet', 'opus', 'haiku', 'gpt', 'deepseek', 'qwen'] as const;
@@ -65,6 +76,25 @@ export function parseFallback(raw: string, run: string): string[] {
     throw new Error(`--fallback: at most ${MAX_FALLBACK_MODELS} spare models, got ${models.length}.`);
   }
   return models;
+}
+
+// --review: one named model checks the main model's result (bridge's reviewModel); it must be another model than --run,
+// as bridge requires. `custom` needs a stored credential id, so it stays on the Worker page.
+export function parseReview(raw: string, run: string): string {
+  if (!(RUN_MODELS as readonly string[]).includes(raw)) {
+    throw new Error(`--review: unknown model "${raw}" — expected one of ${RUN_MODELS.join('|')}.`);
+  }
+  if (raw === run) throw new Error(`--review: "${raw}" is already the main model (--run); the reviewer must be another model.`);
+  return raw;
+}
+
+// --review-rounds: how many times the main model may redo the work after the reviewer's remarks (bridge: 0–3).
+export const MAX_REVIEW_ROUNDS = 3;
+export function parseReviewRounds(raw: string): number {
+  if (!/^[0-9]+$/.test(raw) || Number(raw) > MAX_REVIEW_ROUNDS) {
+    throw new Error(`--review-rounds expects a whole number from 0 to ${MAX_REVIEW_ROUNDS}, got "${raw}".`);
+  }
+  return Number(raw);
 }
 
 // --timeout is in minutes; bridge takes seconds and accepts 300–14400, i.e. 5–240 minutes.
@@ -122,6 +152,8 @@ export function assertRunOptions(
     timeout?: string;
     at?: string;
     fallback?: string;
+    review?: string;
+    reviewRounds?: string;
   },
 ): void {
   if (options.fallback !== undefined) {
@@ -130,6 +162,16 @@ export function assertRunOptions(
     }
     parseFallback(options.fallback, options.run);
   }
+  if (options.reviewRounds !== undefined && options.review === undefined) {
+    throw new Error('--review-rounds only applies together with --review <model>.');
+  }
+  if (options.review !== undefined) {
+    if (options.run === undefined) {
+      throw new Error('--review only applies to a queued job: add --run <model>.');
+    }
+    parseReview(options.review, options.run);
+  }
+  if (options.reviewRounds !== undefined) parseReviewRounds(options.reviewRounds);
   if (options.context !== undefined) {
     if (options.run === undefined) {
       throw new Error('--context only applies to a queued job: add --run <model>.');
@@ -201,7 +243,7 @@ export async function buildAndUploadIssueParcel(
   issue: GitlabIssue,
   branch: string,
   gitlabToken: string,
-  options: { strict?: boolean; dryRun?: boolean; note?: string; run?: string; withHistory?: boolean; wait?: string; context?: string; timeout?: string; at?: string; fallback?: string } = {},
+  options: { strict?: boolean; dryRun?: boolean; note?: string; run?: string; withHistory?: boolean; wait?: string; context?: string; timeout?: string; at?: string; fallback?: string; review?: string; reviewRounds?: string } = {},
 ): Promise<PushedIssueParcel | null> {
   assertRunOptions(project, options);
   const dictionary = loadOptionalDictionary(project.dictionary);
@@ -324,6 +366,8 @@ export async function buildAndUploadIssueParcel(
   const timeoutSec = options.timeout !== undefined ? Number(options.timeout) * 60 : undefined;
   const startAt = options.at !== undefined ? parseStartAt(options.at, new Date()) : undefined;
   const fallbackModels = options.fallback !== undefined && options.run ? parseFallback(options.fallback, options.run) : undefined;
+  const reviewModel = options.review !== undefined && options.run ? parseReview(options.review, options.run) : undefined;
+  const reviewMaxRounds = options.reviewRounds !== undefined ? parseReviewRounds(options.reviewRounds) : undefined;
   const job = options.run
     ? {
         ...(await createJobOrCleanUp(client, stored.id, options.run, {
@@ -332,6 +376,8 @@ export async function buildAndUploadIssueParcel(
           ...(timeoutSec !== undefined ? { timeoutSec } : {}),
           ...(startAt !== undefined ? { notBefore: startAt } : {}),
           ...(fallbackModels ? { fallbackModels } : {}),
+          ...(reviewModel ? { reviewModel } : {}),
+          ...(reviewMaxRounds !== undefined ? { reviewMaxRounds } : {}),
         })),
         model: options.run,
         ...(options.context !== undefined ? { contextId: Number(options.context) } : {}),
@@ -339,6 +385,8 @@ export async function buildAndUploadIssueParcel(
         ...(timeoutSec !== undefined ? { timeoutSec } : {}),
         ...(startAt !== undefined ? { startAt } : {}),
         ...(fallbackModels ? { fallbackModels } : {}),
+        ...(reviewModel ? { reviewModel } : {}),
+        ...(reviewMaxRounds !== undefined ? { reviewMaxRounds } : {}),
       }
     : undefined;
 
@@ -396,6 +444,8 @@ export async function pushIssueCommand(
     timeout?: string;
     at?: string;
     fallback?: string;
+    review?: string;
+    reviewRounds?: string;
   } = {},
 ): Promise<void> {
   const config = loadConfig();
@@ -426,7 +476,7 @@ export async function pushIssueCommand(
   );
   if (result.job) {
     log.info(
-      `Queued worker job #${result.job.id} (${result.job.model}${result.job.fallbackModels?.length ? ` → ${result.job.fallbackModels.join(' → ')}` : ''}${result.job.withHistory ? ', with history' : ''}${result.job.contextId !== undefined ? `, context #${result.job.contextId}` : ''}${result.job.timeoutSec !== undefined ? `, time limit ${result.job.timeoutSec / 60} min` : ''}${result.job.startAt !== undefined ? `, starts after ${formatStartAt(result.job.startAt, new Date())}` : ''}) — pull the result with: ` +
+      `Queued worker job #${result.job.id} (${result.job.model}${result.job.fallbackModels?.length ? ` → ${result.job.fallbackModels.join(' → ')}` : ''}${result.job.reviewModel ? `, review ${result.job.reviewModel}${result.job.reviewMaxRounds !== undefined ? ` ×${result.job.reviewMaxRounds}` : ''}` : ''}${result.job.withHistory ? ', with history' : ''}${result.job.contextId !== undefined ? `, context #${result.job.contextId}` : ''}${result.job.timeoutSec !== undefined ? `, time limit ${result.job.timeoutSec / 60} min` : ''}${result.job.startAt !== undefined ? `, starts after ${formatStartAt(result.job.startAt, new Date())}` : ''}) — pull the result with: ` +
         `sync-cli pull-issue ${name} ${projectId} ${iid}; stop it with: sync-cli cancel-job ${result.job.id}`,
     );
 
