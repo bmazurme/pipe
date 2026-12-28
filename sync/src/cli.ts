@@ -16,6 +16,7 @@ import { inboxCommand } from './commands/inbox.js';
 import { recallCommand } from './commands/recall.js';
 import { jobsCommand } from './commands/jobs.js';
 import { cancelJobCommand } from './commands/cancelJob.js';
+import { retryJobCommand } from './commands/retryJob.js';
 import { doctorCommand } from './commands/doctor.js';
 import { log, setVerbose } from './log.js';
 import { setupProxy } from '@pipe/protocol/proxy';
@@ -188,6 +189,13 @@ program
   .option('--force', 'ask bridge to force-stop a running job')
   .option('-y, --yes', 'do not ask for confirmation')
   .action((jobId, options) => cancelJobCommand(jobId, options));
+
+program
+  .command('retry-job <jobId>')
+  .description('Run a finished worker job again from its stored source parcel, optionally with another model or time limit')
+  .option('--model <model>', 'run the new job with this model')
+  .option('--timeout <min>', 'time limit in whole minutes, 5-240')
+  .action((jobId, options) => retryJobCommand(jobId, options));
 
 program
   .command('generate-keys <name>')
