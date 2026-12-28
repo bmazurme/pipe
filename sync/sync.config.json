@@ -1,0 +1,14 @@
+{
+  "bridge": {
+    "apiUrl": "https://bridge.example.com"
+  },
+  "projects": [
+    {
+      "name": "push-test-project",
+      "path": "/tmp/sync-cli-push-test-kiBLDO",
+      "include": [
+        "**/*.ts"
+      ]
+    }
+  ]
+}

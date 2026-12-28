@@ -331,6 +331,47 @@ export class BridgeClient {
     return (await response.json()) as { id: number; status: string };
   }
 
+  // Queues a finished worker job again (POST /worker/jobs/:id/retry); only the fields that are set are sent.
+  // A 409 means the job is not finished yet, or its source parcel was already consumed.
+  async retryJob(
+    id: number,
+    options: { model?: string; timeoutSec?: number } = {},
+  ): Promise<{ id: number; status: string; model?: string | null }> {
+    const body: { model?: string; timeoutSec?: number } = {};
+    if (options.model !== undefined) body.model = options.model;
+    if (options.timeoutSec !== undefined) body.timeoutSec = options.timeoutSec;
+
+    const response = await this.request(
+      `${this.apiUrl}/api/v1/worker/jobs/${id}/retry`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+      API_TIMEOUT_MS,
+    );
+
+    if (response.status === 409) {
+      let message = '';
+      try {
+        const parsed = (await response.json()) as { message?: unknown };
+        if (typeof parsed.message === 'string') message = parsed.message;
+      } catch {
+        // keep the generic wording
+      }
+      const unfinished = /\b(queued|running)\b/.exec(message);
+      if (unfinished) throw new Error(`Worker job #${id} is still ${unfinished[1]}.`);
+      throw new Error(
+        `Worker job #${id} cannot be retried: its source parcel was already consumed.${message ? ` (${message})` : ''}`,
+      );
+    }
+    if (!response.ok) {
+      throw new Error(`Retrying worker job #${id} failed (${response.status}): ${await response.text()}`);
+    }
+
+    return (await response.json()) as { id: number; status: string; model?: string | null };
+  }
+
   // Note: bridge deletes the stored file server-side once this download
   // succeeds (mailbox semantics — see storage.controller.ts) so this can
   // only be consumed once.
