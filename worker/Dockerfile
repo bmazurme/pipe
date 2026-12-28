@@ -5,7 +5,7 @@
 #   docker build -f worker/Dockerfile -t pipe-worker .
 # The Xray binary: one pin for the whole repository (bridge/apps/backend/Dockerfile carries the same line; scripts/xray-config-check.mjs fails if they
 # differ and validates the configs both builders emit against exactly this image). Bump tag and digest together; Dependabot's docker updater does.
-FROM ghcr.io/xtls/xray-core:26.11.9@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab AS xray
+FROM ghcr.io/xtls/xray-core:26.12.22@sha256:79bff179bca033e4ffd65b44ff194561330e1514ebf55a9da44aadd6a195afb7 AS xray
 
 FROM node:26-alpine AS builder
 WORKDIR /app
