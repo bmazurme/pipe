@@ -18185,14 +18185,17 @@
         "type": "object",
         "properties": {
           "taskName": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 500
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 100
           },
           "hours": {
             "type": "number",
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 744
           }
         },
         "required": [
