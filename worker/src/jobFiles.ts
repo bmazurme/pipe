@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import type { PackedAsset, PackedFile } from '@pipe/protocol';
@@ -6,6 +6,27 @@ import type { PackedAsset, PackedFile } from '@pipe/protocol';
 import { EXCLUDED_RESULT_DIRS, isCredentialFileName, listFilesRecursively } from './fsWalk.js';
 import type { ExtractedParcel } from './parcel.js';
 import { resolveInDir } from '@pipe/protocol/resolveInDir';
+
+// Same as bridge's WORKER_RESULT_MAX_BYTES (bridge/apps/backend/src/worker/config/result-upload.config.ts): bridge refuses a bigger result.
+export const MAX_RESULT_BYTES = 200 * 1024 * 1024;
+const LARGEST_NAMED = 5;
+
+function formatMb(bytes: number): string {
+  return `${Math.round(bytes / (1024 * 1024))} MB`;
+}
+
+export class ResultTooLargeError extends Error {
+  constructor(
+    readonly totalBytes: number,
+    readonly limitBytes: number,
+    readonly largest: { relPath: string; size: number }[],
+  ) {
+    super(
+      `result is ${formatMb(totalBytes)} (limit ${formatMb(limitBytes)}): ${largest.map((f) => `${f.relPath} ${formatMb(f.size)}`).join(', ')}`,
+    );
+    this.name = 'ResultTooLargeError';
+  }
+}
 
 function isExcludedResultPath(relPath: string): boolean {
   return relPath.split(/[\\/]/).some((segment) => EXCLUDED_RESULT_DIRS.has(segment));
@@ -55,19 +76,34 @@ export function collectResult(
   redact?: (text: string) => string,
   log?: (message: string) => void,
   source?: Pick<ExtractedParcel, 'files' | 'assets'>,
+  maxBytes: number = MAX_RESULT_BYTES,
 ): { files: PackedFile[]; assets: PackedAsset[]; skipped: string[] } {
   const files: PackedFile[] = [];
   const assets: PackedAsset[] = [];
   const skipped: string[] = [];
-  for (const relPath of listFilesRecursively(dir, dir, EXCLUDED_RESULT_DIRS)) {
-    if (isExcludedResultPath(relPath)) continue;
+  // Size budget first: nothing is read into memory when the result would be refused by bridge anyway.
+  const sizes: { relPath: string; size: number }[] = [];
+  const candidates = listFilesRecursively(dir, dir, EXCLUDED_RESULT_DIRS).filter((relPath) => {
+    if (isExcludedResultPath(relPath)) return false;
+    if (isCredentialFileName(path.basename(relPath)) && !(source && sourceHasPath(source, relPath))) {
+      log?.(`Left out a credential file: ${relPath}\n`);
+      return false;
+    }
+    try {
+      sizes.push({ relPath, size: lstatSync(path.join(dir, relPath)).size });
+    } catch {
+      // vanished: the read below reports it as skipped
+    }
+    return true;
+  });
+  const total = sizes.reduce((sum, f) => sum + f.size, 0);
+  if (total > maxBytes) {
+    throw new ResultTooLargeError(total, maxBytes, sizes.sort((a, b) => b.size - a.size).slice(0, LARGEST_NAMED));
+  }
+  for (const relPath of candidates) {
     // A credential-named file the run created is left out before it is read; one the parcel brought is kept if unchanged.
     const credentialName = isCredentialFileName(path.basename(relPath));
     const inSource = credentialName && source ? sourceHasPath(source, relPath) : false;
-    if (credentialName && !inSource) {
-      log?.(`Left out a credential file: ${relPath}\n`);
-      continue;
-    }
     let bytes: Buffer;
     try {
       bytes = readFileSync(path.join(dir, relPath));
