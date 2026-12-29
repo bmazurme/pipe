@@ -15,6 +15,7 @@ import { gitlabWorkerCommand } from './commands/gitlabWorker.js';
 import { inboxCommand } from './commands/inbox.js';
 import { recallCommand } from './commands/recall.js';
 import { jobsCommand } from './commands/jobs.js';
+import { questionsCommand } from './commands/questions.js';
 import { cancelJobCommand } from './commands/cancelJob.js';
 import { retryJobCommand } from './commands/retryJob.js';
 import { doctorCommand } from './commands/doctor.js';
@@ -182,6 +183,13 @@ program
   .option('--limit <n>', 'how many of the newest jobs to fetch (default 20, max 200)')
   .option('--json', 'print the list as JSON')
   .action((options) => jobsCommand(options));
+
+program
+  .command('questions')
+  .description('List the open questions worker runs asked (what the Questions page shows)')
+  .option('--all', 'also list archived cards (every question resolved)')
+  .option('--json', 'print the raw list as JSON')
+  .action((options) => questionsCommand(options));
 
 program
   .command('cancel-job <jobId>')
