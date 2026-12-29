@@ -11,7 +11,7 @@ import type { SettingsType } from '@reports/shared';
 const getSettingsMock = vi.fn<() => SettingsType>();
 vi.mock('../settings/props', () => ({ getSettings: () => getSettingsMock() }));
 
-const { getIssueImages, addIssueNote, setIssueTimeEstimate, getCurrentUsername } = await import('./gitlab-client');
+const { getIssueImages, addIssueNote, setIssueTimeEstimate, getCurrentUsername, openMergeRequest } = await import('./gitlab-client');
 
 function stubSettings(overrides: Partial<SettingsType> = {}) {
   getSettingsMock.mockReturnValue({
@@ -169,5 +169,50 @@ describe('getCurrentUsername — cache keyed by the Settings credentials', () =>
     expect(fetchMock.mock.calls[1][1]).toEqual(
       expect.objectContaining({ headers: expect.objectContaining({ 'Private-Token': 'token-bob' }) }),
     );
+  });
+});
+
+describe('openMergeRequest', () => {
+  it('returns an already opened merge request without a POST', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json([{ iid: 5, title: 't', state: 'opened', web_url: 'https://gitlab.example.com/mr/5', pipeline: null }]));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await openMergeRequest(173, 'task/173-6', 'main', 'Title', 'Closes #6');
+
+    expect(result).toEqual({ opened: { url: 'https://gitlab.example.com/mr/5', iid: 5, created: false } });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true);
+  });
+
+  it('creates a merge request that closes the issue', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json([{ iid: 4, title: 'old', state: 'merged', web_url: 'x', pipeline: null }]))
+      .mockResolvedValueOnce(Response.json({ iid: 9, web_url: 'https://gitlab.example.com/mr/9' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await openMergeRequest(173, 'task/173-6', 'main', 'Title', 'Closes #6');
+
+    expect(result).toEqual({ opened: { url: 'https://gitlab.example.com/mr/9', iid: 9, created: true } });
+    const [url, init] = fetchMock.mock.calls[1];
+    expect(url).toContain('/projects/173/merge_requests');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({
+      source_branch: 'task/173-6',
+      target_branch: 'main',
+      title: 'Title',
+      description: 'Closes #6',
+      remove_source_branch: true,
+    });
+  });
+
+  it('reports a 4xx (source branch does not exist) as not opened instead of throwing', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(new Response('{"message":["Source branch does not exist"]}', { status: 400 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await openMergeRequest(173, 'task/173-6', 'main', 'Title', 'Closes #6');
+
+    expect(result.opened).toBeNull();
   });
 });

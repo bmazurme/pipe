@@ -1505,3 +1505,61 @@ describe('migration task', () => {
     expect(deleted).toBe(true);
   });
 });
+
+describe('handlePublishSubscriptionIssue with openMergeRequest', () => {
+  function stubGitlab(mrPost: (init: RequestInit) => globalThis.Response) {
+    const calls: string[] = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? 'GET'} ${url}`);
+      if (url.includes('/notes')) return Response.json({});
+      if (url.includes('/merge_requests') && init?.method === 'POST') return mrPost(init);
+      if (url.includes('/merge_requests')) return Response.json([]);
+      if (/\/issues\/6$/.test(url)) return Response.json({ id: 1, iid: 6, project_id: 173, title: 'Fix it', description: '' });
+      throw new Error(`unexpected URL: ${url}`);
+    }) as typeof fetch;
+    return calls;
+  }
+
+  it('opens the merge request for a GitLab task and still posts the note', async () => {
+    initTrackedProject('173');
+    setIssueState('173', '6', { step: 'pulled', branch: 'task/173-6' });
+    let mrBody: Record<string, unknown> = {};
+    const calls = stubGitlab((init) => {
+      mrBody = JSON.parse(init.body as string);
+      return Response.json({ iid: 2, web_url: 'https://gitlab.example.com/mr/2' });
+    });
+
+    const { res, events } = makeRes();
+    await handlePublishSubscriptionIssue(makeReq({ projectId: '173', iid: '6' }, { comment: 'Done', openMergeRequest: true }), res);
+
+    expect(events()[0].type).toBe('message');
+    expect(mrBody).toMatchObject({ source_branch: 'task/173-6', title: 'Fix it', description: 'Closes #6' });
+    expect(calls.some((call) => call.startsWith('POST') && call.includes('/notes'))).toBe(true);
+    expect(getIssueState('173', '6')).toMatchObject({ step: 'published', mergeRequestUrl: 'https://gitlab.example.com/mr/2' });
+  });
+
+  it('does not fail when the branch is not on the remote: still posts the note', async () => {
+    initTrackedProject('173');
+    setIssueState('173', '6', { step: 'pulled', branch: 'task/173-6' });
+    const calls = stubGitlab(() => new Response('Source branch does not exist', { status: 400 }));
+
+    const { res, events } = makeRes();
+    await handlePublishSubscriptionIssue(makeReq({ projectId: '173', iid: '6' }, { comment: 'Done', openMergeRequest: true }), res);
+
+    expect(events()[0].type).toBe('message');
+    expect(JSON.stringify(events()[0])).toContain('MR не открыт');
+    expect(calls.some((call) => call.includes('/notes'))).toBe(true);
+    expect(getIssueState('173', '6')?.step).toBe('published');
+  });
+
+  it('ignores the flag for a manual task', async () => {
+    setIssueState('173', 'm-abc', { step: 'pulled', branch: 'task/173-m-abc', manual: true });
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const { res } = makeRes();
+    await handlePublishSubscriptionIssue(makeReq({ projectId: '173', iid: 'm-abc' }, { openMergeRequest: true }), res);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

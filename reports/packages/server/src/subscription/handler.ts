@@ -16,7 +16,7 @@ import { getSubscriptionConfig, findMigration, findTrackedProject } from './conf
 import { requireTrackedProject, workTreeFor } from './work-tree';
 import { getAllIssueStates, getIssueState, setIssueState, removeIssueState, issueKey } from './state-props';
 import { countMigrationFiles, migrationTitle, requireMigration } from './migration';
-import { listAssignedOpenIssues, getCurrentUsername, getIssue, addIssueNote, getIssueTimeStats, setIssueTimeEstimate } from './gitlab-client';
+import { listAssignedOpenIssues, getCurrentUsername, getIssue, addIssueNote, getIssueTimeStats, setIssueTimeEstimate, openMergeRequest } from './gitlab-client';
 import { openPullRequestForTask } from './pull-request';
 import { listIssues as listGithubIssues, getIssue as getGithubIssue, addComment as addGithubComment, getLogin as getGithubLogin } from './github-client';
 import { buildBranchName, createBranch } from './git';
@@ -321,7 +321,7 @@ export async function handlePublishSubscriptionIssue(req: Request<Record<string,
   if (rejectBadIssueParams(req, res)) return;
 
   const { projectId, iid } = req.params;
-  const { templateId, comment, timeEstimate } = req.body as SubscriptionPublishPayload;
+  const { templateId, comment, timeEstimate, openMergeRequest: wantMergeRequest } = req.body as SubscriptionPublishPayload;
 
   await withStream(res, 'Publish subscription issue', async () => {
     const state = getIssueState(projectId, iid);
@@ -340,6 +340,24 @@ export async function handlePublishSubscriptionIssue(req: Request<Record<string,
       await openPullRequestForTask(projectId, iid);
     }
 
+    // GitLab task: open (or find) the merge request «Closes #iid». A refusal
+    // (branch not on the remote yet) is reported, never fails the publish.
+    let mergeRequestUrl: string | undefined;
+    let mergeRequestNote: string | undefined;
+
+    if (wantMergeRequest && !github && !state?.manual && state?.branch) {
+      const baseBranch = findTrackedProject(projectId)?.baseBranch || 'main';
+      const issue = await getIssue(projectId, iid);
+      const result = await openMergeRequest(projectId, state.branch, baseBranch, issue.title, `Closes #${iid}`);
+
+      if (result.opened) {
+        mergeRequestUrl = result.opened.url;
+      } else {
+        mergeRequestNote = 'ветка не запушена — MR не открыт';
+        console.warn(`Merge request not opened for ${projectId}:${iid}: ${result.reason}`);
+      }
+    }
+
     if (!state?.manual) {
       if (body.trim()) {
         await (github ? addGithubComment(github.githubRepo, iid, body) : addIssueNote(projectId, iid, body));
@@ -351,7 +369,13 @@ export async function handlePublishSubscriptionIssue(req: Request<Record<string,
       }
     }
 
-    return setIssueState(projectId, iid, { step: 'published', publishedAt: new Date().toISOString() });
+    const next = setIssueState(projectId, iid, {
+      step: 'published',
+      publishedAt: new Date().toISOString(),
+      ...(mergeRequestUrl ? { mergeRequestUrl } : {}),
+    });
+
+    return mergeRequestNote ? { ...next, mergeRequestNote } : next;
   });
 }
 
