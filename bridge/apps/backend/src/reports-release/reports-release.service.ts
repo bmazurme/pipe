@@ -91,7 +91,11 @@ export class ReportsReleaseService {
   private lastBuilt: BuiltRelease | null = null;
   // The last build that failed: until the cooldown passes nobody retries that sha.
   private failedBuild: { sha: string; error: Error; at: number } | null = null;
-  private resolvedSha: { promise: Promise<string>; at: number } | null = null;
+  private resolvedSha: {
+    promise: Promise<string>;
+    at: number;
+    value?: string;
+  } | null = null;
 
   // Which release the owner's running reports said it has, at its last check — in memory, the next check refills it.
   private checkIn: { releaseId: string; at: Date } | null = null;
@@ -160,18 +164,44 @@ export class ReportsReleaseService {
   async getInfo(): Promise<ReportsReleaseInfo> {
     this.assertConfigured();
 
-    const sha = await this.resolveSha();
     const last = this.lastBuilt;
 
     if (!last) {
+      const sha = await this.resolveSha();
+
       this.assertNotCoolingDown(sha);
 
       return (await this.buildFor(sha)).info;
     }
-    if (last.sha === sha) return last.info;
-    if (this.isCoolingDown(sha)) return last.info;
 
-    // main moved: build the new release in the background and answer with the previous one.
+    // Stale-while-revalidate: a good release is in memory, so never make the caller wait on GitHub for the head of main.
+    const cached = this.resolvedSha;
+
+    if (cached && Date.now() - cached.at < SHA_TTL_MS) {
+      // Fresh and already known: use it. Still in flight: the call that started it acts on the result.
+      if (cached.value !== undefined) this.reconcile(cached.value, last);
+
+      return last.info;
+    }
+
+    this.resolveSha().then(
+      (sha) => this.reconcile(sha, this.lastBuilt ?? last),
+      (err: unknown) => {
+        this.logger.warn(
+          `Фоновая проверка головы ${BASE_BRANCH} не удалась, отдаётся последний релиз: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      },
+    );
+
+    return last.info;
+  }
+
+  // main may have moved: build the new release in the background; callers keep getting the previous one meanwhile.
+  private reconcile(sha: string, last: BuiltRelease): void {
+    if (last.sha === sha || this.isCoolingDown(sha)) return;
+
     this.buildFor(sha).catch((err: unknown) => {
       this.logger.warn(
         `Фоновая сборка reports-release для ${sha.slice(0, 7)} не удалась: ${
@@ -179,8 +209,6 @@ export class ReportsReleaseService {
         }`,
       );
     });
-
-    return last.info;
   }
 
   private resolveSha(): Promise<string> {
@@ -189,12 +217,20 @@ export class ReportsReleaseService {
     if (cached && Date.now() - cached.at < SHA_TTL_MS) return cached.promise;
 
     const promise = this.githubApi.getBranchSha(BASE_BRANCH);
-    const entry = { promise, at: Date.now() };
+    const entry: { promise: Promise<string>; at: number; value?: string } = {
+      promise,
+      at: Date.now(),
+    };
 
     this.resolvedSha = entry;
-    promise.catch(() => {
-      if (this.resolvedSha === entry) this.resolvedSha = null;
-    });
+    promise.then(
+      (value) => {
+        entry.value = value;
+      },
+      () => {
+        if (this.resolvedSha === entry) this.resolvedSha = null;
+      },
+    );
 
     return promise;
   }

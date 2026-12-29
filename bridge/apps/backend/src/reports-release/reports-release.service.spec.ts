@@ -422,6 +422,7 @@ describe('ReportsReleaseService', () => {
       moveClock(120_000);
 
       await expect(service.getInfo()).resolves.toBe(old);
+      await new Promise((resolve) => setImmediate(resolve));
       expect(downloadZipball).toHaveBeenCalledTimes(2);
 
       finish(second);
@@ -445,6 +446,67 @@ describe('ReportsReleaseService', () => {
       await service.getInfo();
 
       expect(getBranchSha).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not wait for an expired sha check: answers at once, the next call sees the new release', async () => {
+      const first = await zipballWith('one');
+      const second = await zipballWith('two');
+      let resolveSha!: (sha: string) => void;
+      const getBranchSha = jest
+        .fn<Promise<string>, []>()
+        .mockResolvedValueOnce('sha-1')
+        .mockImplementationOnce(
+          () => new Promise<string>((resolve) => (resolveSha = resolve)),
+        );
+      const downloadZipball = jest
+        .fn()
+        .mockResolvedValueOnce(first)
+        .mockResolvedValueOnce(second);
+      const service = new ReportsReleaseService(
+        fakeGithubApi({ getBranchSha, downloadZipball }),
+      );
+
+      const old = await service.getInfo();
+
+      moveClock(120_000);
+
+      // getBranchSha is still pending, yet getInfo resolves with the previous info.
+      await expect(service.getInfo()).resolves.toBe(old);
+      await expect(service.getInfo()).resolves.toBe(old);
+      expect(getBranchSha).toHaveBeenCalledTimes(2);
+
+      resolveSha('sha-2');
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+
+      const fresh = await service.getInfo();
+
+      expect(fresh.sha).toBe('sha-2');
+      expect(fresh.releaseId).not.toBe(old.releaseId);
+    });
+
+    it('serves the last good info when the sha check fails after the ttl', async () => {
+      const zipball = await zipballWith('one');
+      const getBranchSha = jest
+        .fn<Promise<string>, []>()
+        .mockResolvedValueOnce('sha-1')
+        .mockRejectedValueOnce(new Error('github down'))
+        .mockResolvedValue('sha-1');
+      const service = new ReportsReleaseService(
+        fakeGithubApi({ getBranchSha, downloadZipball: async () => zipball }),
+      );
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      const old = await service.getInfo();
+
+      moveClock(120_000);
+
+      await expect(service.getInfo()).resolves.toBe(old);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(warn).toHaveBeenCalled();
+      await expect(service.getInfo()).resolves.toBe(old);
     });
 
     it('keeps answering with the last good info when the background build fails', async () => {
