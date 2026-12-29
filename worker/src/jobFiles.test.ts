@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { changedFiles, collectResult, describeChangedFiles, writeParcelToDir } from './jobFiles.js';
+import { changedFiles, collectResult, describeChangedFiles, MAX_RESULT_BYTES, ResultTooLargeError, writeParcelToDir } from './jobFiles.js';
 import type { ExtractedParcel } from './parcel.js';
 
 function parcel(): ExtractedParcel {
@@ -203,5 +203,46 @@ describe('collectResult unreadable files', () => {
   it('reports nothing skipped when every file is readable', () => {
     writeFileSync(join(dir, 'ok.txt'), 'ok');
     assert.deepEqual(collectResult(dir).skipped, []);
+  });
+});
+
+describe('collectResult size budget', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'jobfiles-size-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('throws before reading anything, naming the largest files (even if one is unreadable)', { skip: process.getuid?.() === 0 }, () => {
+    writeFileSync(join(dir, 'small.txt'), 'x'.repeat(10));
+    writeFileSync(join(dir, 'big.bin'), '');
+    truncateSync(join(dir, 'big.bin'), 3 * 1024 * 1024);
+    chmodSync(join(dir, 'big.bin'), 0o000);
+    writeFileSync(join(dir, 'mid.bin'), '');
+    truncateSync(join(dir, 'mid.bin'), 2 * 1024 * 1024);
+    assert.throws(
+      () => collectResult(dir, undefined, undefined, undefined, 1024 * 1024),
+      (error: unknown) => {
+        assert.ok(error instanceof ResultTooLargeError);
+        assert.match(error.message, /result is 5 MB \(limit 1 MB\): big\.bin 3 MB, mid\.bin 2 MB, small\.txt 0 MB/);
+        return true;
+      },
+    );
+  });
+
+  it('names at most 5 files', () => {
+    for (let i = 0; i < 7; i++) writeFileSync(join(dir, `f${i}.txt`), 'x'.repeat(100 + i));
+    assert.throws(
+      () => collectResult(dir, undefined, undefined, undefined, 10),
+      (error: unknown) => error instanceof ResultTooLargeError && error.largest.length === 5 && error.largest[0].relPath === 'f6.txt',
+    );
+  });
+
+  it('behaves as before under the limit, and the default is bridge\'s 200 MB', () => {
+    writeFileSync(join(dir, 'a.txt'), 'hello');
+    assert.deepEqual(collectResult(dir, undefined, undefined, undefined, 1024).files, [{ relPath: 'a.txt', content: 'hello' }]);
+    assert.equal(MAX_RESULT_BYTES, 200 * 1024 * 1024);
   });
 });

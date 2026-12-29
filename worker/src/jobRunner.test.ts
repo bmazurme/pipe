@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -1226,3 +1226,31 @@ describe('processJob check before the result leaves the worker', () => {
   });
 });
 
+
+describe('processJob oversized result', () => {
+  it('fails the job naming the largest files, and never uploads', async () => {
+    const workDir = mkdtempSync(path.join(tmpdir(), 'worker-index-test-big-'));
+    let wrote = false;
+    globalThis.fetch = (async () => {
+      if (!wrote) {
+        wrote = true;
+        const jobDir = path.join(workDir, readdirSync(workDir).find((name) => name.startsWith('job-'))!);
+        mkdirSync(path.join(jobDir, 'dist'), { recursive: true });
+        writeFileSync(path.join(jobDir, 'dist', 'app.bin'), '');
+        truncateSync(path.join(jobDir, 'dist', 'app.bin'), 201 * 1024 * 1024); // sparse: no real disk or memory use
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'done' } }] }), { status: 200 });
+    }) as typeof fetch;
+
+    const client = fakeClient(fakeParcel());
+    const job: RemoteJob = { id: 9, sourceFileId: 19, resultFileId: null, model: 'deepseek', status: 'claimed' };
+    await processJob(client as never, job, fakeConfig(workDir));
+
+    const failed = client.updateStatus.calls.find((call) => call[1] === 'failed');
+    assert.ok(failed);
+    assert.match(String(failed[2]), /result is 201 MB \(limit 200 MB\): dist\/app\.bin 201 MB/);
+    assert.equal(client.uploadResult.calls.length, 0);
+
+    rmSync(workDir, { recursive: true, force: true });
+  });
+});

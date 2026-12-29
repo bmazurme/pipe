@@ -13,7 +13,7 @@ import { ClaudeRunError, makeRunDir, runClaude, shareRunDir, type RunDeadline, t
 import { CodexRunError, runCodex, type CodexHandBack } from './modelRunners/codexRunner.js';
 import { runOpenAiCompatible } from './modelRunners/openAiCompatibleRunner.js';
 import { HEARTBEAT_INTERVAL_MS } from './heartbeat.js';
-import { changedFiles, collectResult, describeChangedFiles, writeParcelToDir } from './jobFiles.js';
+import { changedFiles, collectResult, describeChangedFiles, ResultTooLargeError, writeParcelToDir } from './jobFiles.js';
 import { jobLogger } from './logger.js';
 import { splitLogChunk } from './logChunks.js';
 import { buildResultParcel, describeTask, extractParcel, type ExtractedParcel } from './parcel.js';
@@ -521,6 +521,7 @@ export async function processJob(
             log('Partial result saved.\n');
           }
         } catch (collectError) {
+          if (collectError instanceof ResultTooLargeError) log(redact(`Partial result not saved: ${collectError.message}\n`));
           jlog.warn({ err: collectError }, 'could not list or save the files changed before the time limit');
         }
       }
