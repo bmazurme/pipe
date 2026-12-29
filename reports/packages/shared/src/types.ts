@@ -323,6 +323,8 @@ export type SubscriptionPublishPayload = {
   templateId?: string;
   comment?: string;
   timeEstimate?: string;
+  /** GitLab task with a branch: open (or find) a merge request "Closes #iid". Ignored for GitHub and manual tasks. */
+  openMergeRequest?: boolean;
 };
 
 // Mirrors @pipe/protocol's LeakFinding structurally, declared independently

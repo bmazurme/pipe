@@ -9,6 +9,7 @@ import {
   type IssueImage,
   listAssignedOpenIssues as sharedListAssignedOpenIssues,
   listIssueNotes as sharedListIssueNotes,
+  listMergeRequestsForBranch,
 } from '@pipe/protocol';
 
 import { describeFetchError } from '../utils/describe-fetch-error';
@@ -143,4 +144,51 @@ export async function getIssueImages(description: string, projectId?: string | n
       console.warn(`Не удалось скачать изображение из описания issue (${url}):`, translateGitlabError(warning.error, url));
     },
   });
+}
+
+export type OpenedMergeRequest = { url: string; iid: number; created: boolean };
+export type OpenMergeRequestResult = { opened: OpenedMergeRequest } | { opened: null; reason: string };
+
+// Finds the opened merge request of the branch, or creates one. Never merges.
+// A 4xx from GitLab (e.g. the source branch is not on the remote yet) is
+// reported as «not opened» instead of thrown, so publish can go on.
+export async function openMergeRequest(
+  projectId: number | string,
+  sourceBranch: string,
+  targetBranch: string,
+  title: string,
+  description: string,
+): Promise<OpenMergeRequestResult> {
+  const { gitlabUrl, privateToken } = getSettings();
+  const base = `${gitlabUrl}/projects/${encodeURIComponent(String(projectId))}/merge_requests`;
+
+  try {
+    const existing = await listMergeRequestsForBranch(gitlabUrl, privateToken, projectId, sourceBranch);
+    const open = existing.find((mr) => mr.state === 'opened');
+
+    if (open) {
+      return { opened: { url: open.web_url, iid: open.iid, created: false } };
+    }
+
+    const response = await sharedGitlabFetch(base, privateToken, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source_branch: sourceBranch,
+        target_branch: targetBranch,
+        title,
+        description,
+        remove_source_branch: true,
+      }),
+    });
+    const created = (await response.json()) as { iid: number; web_url: string };
+
+    return { opened: { url: created.web_url, iid: created.iid, created: true } };
+  } catch (error) {
+    if (error instanceof GitlabApiError && error.status >= 400 && error.status < 500) {
+      return { opened: null, reason: error.body || `GitLab API вернул ошибку ${error.status}` };
+    }
+
+    throw translateGitlabError(error, base);
+  }
 }

@@ -77,6 +77,8 @@ export const subscriptionStateEntrySchema = z.object({
   pushedAt: z.string().optional(),
   pulledAt: z.string().optional(),
   publishedAt: z.string().optional(),
+  // The GitLab merge request publish opened (or found) for the task branch.
+  mergeRequestUrl: z.string().optional(),
   // Stamped by reports' setIssueState() on every write, regardless of step
   // — unlike pushedAt/pulledAt/publishedAt, which only exist once a task
   // has reached that specific step, this is the one timestamp the 'init'
