@@ -5,7 +5,10 @@ import { JwtGuard } from '../auth/guards/jwt.guard';
 import { QuestionsController } from './questions.controller';
 
 const guardsOf = (method: keyof QuestionsController) =>
-  Reflect.getMetadata(GUARDS_METADATA, QuestionsController.prototype[method]) as unknown[];
+  Reflect.getMetadata(
+    GUARDS_METADATA,
+    QuestionsController.prototype[method],
+  ) as unknown[];
 
 describe('QuestionsController guards', () => {
   it('lets a personal API key list', () => {
@@ -20,6 +23,8 @@ describe('QuestionsController guards', () => {
   );
 
   it('has no class-level guard', () => {
-    expect(Reflect.getMetadata(GUARDS_METADATA, QuestionsController)).toBeUndefined();
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, QuestionsController),
+    ).toBeUndefined();
   });
 });
