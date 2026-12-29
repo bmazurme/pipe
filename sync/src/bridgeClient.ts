@@ -56,6 +56,14 @@ async function refreshAccessToken(apiUrl: string): Promise<string> {
   return body.accessToken;
 }
 
+export interface QuestionCardSummary {
+  taskKey: string;
+  project: string | null;
+  openCount: number;
+  archived: boolean;
+  questions: Array<{ id: number; text: string; resolved: boolean; jobId: number | null }>;
+}
+
 export interface WorkerJobSummary {
   id: number;
   status: string;
@@ -298,6 +306,21 @@ export class BridgeClient {
       createdAt: str(j.createdAt),
       finishedAt: str(j.finishedAt),
     }));
+  }
+
+  // The account's question cards (`GET /questions`): open ones, or the archived ones with `archived`.
+  async listQuestions(archived: boolean): Promise<QuestionCardSummary[]> {
+    const response = await this.request(
+      `${this.apiUrl}/api/v1/questions${archived ? '?archived=true' : ''}`,
+      {},
+      API_TIMEOUT_MS,
+    );
+
+    if (!response.ok) {
+      throw new Error(`Listing questions failed (${response.status}): ${await response.text()}`);
+    }
+
+    return (await response.json()) as QuestionCardSummary[];
   }
 
   // Stops a worker job: a queued one is cancelled at once, a running one is asked to stop (`force` sent only when true).

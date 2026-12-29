@@ -14,19 +14,20 @@ import {
 } from '@nestjs/common';
 
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { JwtOrApiKeyGuard } from '../auth/guards/jwt-or-api-key.guard';
 import { JwtGuard } from '../auth/guards/jwt.guard';
 import { QuestionCardDto, QuestionItemDto } from './dto/question-card.dto';
 import { ResolveQuestionDto } from './dto/resolve-question.dto';
 import { QuestionsService } from './questions.service';
 
-// Browser session only: the worker reports questions through its own job route (see WorkerController), never here.
+// Listing also takes a personal API key (sync-cli); answering and deleting stay browser-only. A `brw_` worker key is refused. The worker reports questions through its own job route (see WorkerController), never here.
 @Controller('api/v1/questions')
-@UseGuards(JwtGuard)
 export class QuestionsController {
   constructor(private readonly questionsService: QuestionsService) {}
 
   // `?archived=true` lists the cards whose questions are all resolved; by default the ones with something still open.
   @Get()
+  @UseGuards(JwtOrApiKeyGuard)
   async list(
     @CurrentUser() currentUser: { id: number },
     @Query('archived') archived?: string,
@@ -35,6 +36,7 @@ export class QuestionsController {
   }
 
   @Patch(':id')
+  @UseGuards(JwtGuard)
   async resolve(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: ResolveQuestionDto,
@@ -51,6 +53,7 @@ export class QuestionsController {
   }
 
   @Delete(':id')
+  @UseGuards(JwtGuard)
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(
     @Param('id', ParseIntPipe) id: number,
@@ -61,6 +64,7 @@ export class QuestionsController {
 
   // The whole card: every question of the task.
   @Delete('cards/:taskKey')
+  @UseGuards(JwtGuard)
   @HttpCode(HttpStatus.NO_CONTENT)
   async removeCard(
     @Param('taskKey') taskKey: string,
@@ -70,6 +74,7 @@ export class QuestionsController {
   }
 
   @Post('cards/:taskKey/context')
+  @UseGuards(JwtGuard)
   async saveAsContext(
     @Param('taskKey') taskKey: string,
     @CurrentUser() currentUser: { id: number },
