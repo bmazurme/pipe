@@ -58,6 +58,8 @@ function IssueStepper({ issue }: { issue: SubscriptionIssueType }) {
 
   const [templateId, setTemplateId] = useState<string | undefined>(undefined);
   const [timeEstimate, setTimeEstimate] = useState('');
+  const [openMr, setOpenMr] = useState(false);
+  const isGitlabTask = issue.source !== 'github' && !issue.subscription?.manual;
 
   const disabledReason = !issue.tracked
     ? 'Этот проект не отслеживается — добавьте локальный репозиторий в Settings'
@@ -202,7 +204,7 @@ function IssueStepper({ issue }: { issue: SubscriptionIssueType }) {
     }
   };
   const handlePublish = () => run(
-    () => publish({ ...args, payload: { templateId, timeEstimate: timeEstimate || undefined } }).unwrap(),
+    () => publish({ ...args, payload: { templateId, timeEstimate: timeEstimate || undefined, openMergeRequest: isGitlabTask && openMr ? true : undefined } }).unwrap(),
     'Опубликовано в GitLab',
     'Не удалось опубликовать результат',
   );
@@ -373,6 +375,7 @@ function IssueStepper({ issue }: { issue: SubscriptionIssueType }) {
               onUpdate={setTimeEstimate}
               note={timeData?.humanTimeEstimate ? `Текущее значение: ${timeData.humanTimeEstimate}` : 'Текущая оценка не задана'}
             />
+            {isGitlabTask && <Checkbox checked={openMr} onUpdate={setOpenMr} content="Открыть MR" />}
           </div>
           <Button view="action" size="m" onClick={handlePublish} loading={isPublishing} disabled={!!disabledReason} title={disabledReason}>
             <Icon data={PaperPlane} size={16} />
