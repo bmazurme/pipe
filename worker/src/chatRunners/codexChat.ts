@@ -37,7 +37,8 @@ export async function codexChat(
       sandbox: 'read-only',
       onOutput: () => {},
       onText: (text) => {
-        void Promise.resolve(options.onProgress?.(text)).catch(() => undefined);
+        // `async` so a synchronous throw from onProgress becomes a rejection too — progress must never break the turn.
+        void (async () => options.onProgress?.(text))().catch(() => undefined);
       },
       proxyUrl: options.proxyUrl,
       timeoutMs: options.timeoutMs,
