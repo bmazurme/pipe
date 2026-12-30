@@ -292,3 +292,66 @@ describe('PurgeApplyTab undo', () => {
     expect(undo()).toBeDisabled();
   });
 });
+
+describe('PurgeApplyTab file open and download', () => {
+  function fileInput(): HTMLInputElement {
+    return screen.getByLabelText('Выбрать файл') as HTMLInputElement;
+  }
+
+  it('opens a file, applies the dictionary and downloads it as .purged', async () => {
+    const user = userEvent.setup();
+    renderTab();
+    await screen.findByRole('button', { name: 'Сохранить' });
+
+    await user.upload(fileInput(), new File(['Иванов был здесь'], 'report.log', { type: 'text/plain' }));
+    await waitFor(() => expect(textarea().value).toBe('Иванов был здесь'));
+
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+    expect(textarea().value).toBe('Клиент А был здесь');
+
+    let blob: Blob | undefined;
+    URL.createObjectURL = vi.fn((b: Blob | MediaSource) => {
+      blob = b as Blob;
+      return 'blob:x';
+    });
+    URL.revokeObjectURL = vi.fn();
+    let downloadName = '';
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        downloadName = this.download;
+      });
+
+    await user.click(screen.getByRole('button', { name: /Скачать/ }));
+
+    expect(downloadName).toBe('report.purged.log');
+    expect(await blob?.text()).toBe('Клиент А был здесь');
+    expect(textarea().value).toBe('Клиент А был здесь');
+    click.mockRestore();
+  });
+
+  it('refuses an oversized file and leaves the field untouched', async () => {
+    const user = userEvent.setup();
+    renderTab();
+    await screen.findByRole('button', { name: 'Сохранить' });
+    await user.type(textarea(), 'abc');
+
+    const big = new File(['x'], 'big.log', { type: 'text/plain' });
+    Object.defineProperty(big, 'size', { value: 5 * 1024 * 1024 + 1 });
+    await user.upload(fileInput(), big);
+
+    expect(await screen.findByText(/big\.log.*больше 5 МБ/)).toBeTruthy();
+    expect(textarea().value).toBe('abc');
+  });
+
+  it('refuses a non-text file', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    renderTab();
+    await screen.findByRole('button', { name: 'Сохранить' });
+
+    await user.upload(fileInput(), new File(['x'], 'pic.png', { type: 'image/png' }));
+
+    expect(await screen.findByText(/pic\.png.*не текстовый/)).toBeTruthy();
+    expect(textarea().value).toBe('');
+  });
+});

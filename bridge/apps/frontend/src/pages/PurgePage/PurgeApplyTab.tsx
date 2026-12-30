@@ -1,5 +1,5 @@
-import { KeyboardEvent, useState } from 'react';
-import { Copy } from '@gravity-ui/icons';
+import { ChangeEvent, KeyboardEvent, useRef, useState } from 'react';
+import { ArrowDownToLine, ArrowUpFromLine, Copy } from '@gravity-ui/icons';
 import {
   Alert,
   Button,
@@ -15,7 +15,16 @@ import { useCreateEntryMutation, useListEntriesQuery } from '../../store/api';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
 import { draftTextChanged, purgeEntriesSelector, purgeTextSelector } from '../../store/slices';
 import styles from './PurgePage.module.css';
-import { applyDictionary, buildDictionary, Direction, suggestUniqueValue } from './purgeUtils';
+import {
+  applyDictionary,
+  buildDictionary,
+  Direction,
+  isOpenableTextFile,
+  MAX_OPEN_FILE_BYTES,
+  OPEN_FILE_ACCEPT,
+  purgedFileName,
+  suggestUniqueValue,
+} from './purgeUtils';
 
 interface PurgeApplyTabProps {
   onGoToDictionary: () => void;
@@ -43,6 +52,9 @@ export function PurgeApplyTab({ onGoToDictionary }: PurgeApplyTabProps) {
   // in-flight request otherwise.
   const [addingFinding, setAddingFinding] = useState<string | null>(null);
   const [addErrors, setAddErrors] = useState<Record<string, string>>({});
+
+  const [fileName, setFileName] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const canApply = Boolean(text) && entries.length > 0;
 
@@ -125,6 +137,48 @@ export function PurgeApplyTab({ onGoToDictionary }: PurgeApplyTabProps) {
     }
   };
 
+  const handleOpenFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    // Reset so choosing the same file again still fires onChange.
+    event.target.value = '';
+    if (!file) return;
+
+    if (!isOpenableTextFile(file.name)) {
+      setNotice({ text: `Файл «${file.name}» не открыт: это не текстовый файл`, isError: true });
+      return;
+    }
+    if (file.size > MAX_OPEN_FILE_BYTES) {
+      setNotice({ text: `Файл «${file.name}» не открыт: больше 5 МБ`, isError: true });
+      return;
+    }
+
+    try {
+      const content = await file.text();
+      dispatch(draftTextChanged(content));
+      setFileName(file.name);
+      setPreviousText(null);
+      setNotice(null);
+      setLeakWarning(null);
+    } catch {
+      setNotice({ text: `Файл «${file.name}» не удалось прочитать`, isError: true });
+    }
+  };
+
+  // Unlike copy, keeps the field: the result stays editable and re-downloadable.
+  const handleDownload = () => {
+    if (!text) return;
+
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = purgedFileName(fileName, direction);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
   // A disabled button with no reason is a dead end; say what's missing.
   const applyHint =
     entries.length === 0
@@ -163,6 +217,23 @@ export function PurgeApplyTab({ onGoToDictionary }: PurgeApplyTabProps) {
             </SegmentedRadioGroup>
 
             <div className={styles.buttonRow}>
+              <input
+                ref={fileInputRef}
+                type="file"
+                hidden
+                accept={OPEN_FILE_ACCEPT}
+                aria-label="Выбрать файл"
+                onChange={(event) => void handleOpenFile(event)}
+              />
+              <Button
+                view="outlined"
+                size="m"
+                title="Открыть текстовый файл в поле"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Icon data={ArrowUpFromLine} size={16} />
+                Открыть файл
+              </Button>
               <Button
                 view="action"
                 size="m"
@@ -190,6 +261,16 @@ export function PurgeApplyTab({ onGoToDictionary }: PurgeApplyTabProps) {
               >
                 <Icon data={Copy} size={16} />
                 Копировать
+              </Button>
+              <Button
+                view="outlined"
+                size="m"
+                disabled={!text}
+                title={text ? 'Скачать текст как файл' : 'Поле пустое'}
+                onClick={handleDownload}
+              >
+                <Icon data={ArrowDownToLine} size={16} />
+                Скачать
               </Button>
             </div>
           </div>
@@ -252,6 +333,7 @@ export function PurgeApplyTab({ onGoToDictionary }: PurgeApplyTabProps) {
               setPreviousText(null);
               setNotice(null);
               setLeakWarning(null);
+              if (!value) setFileName(null);
             }}
             onKeyDown={handleTextareaKeyDown}
             placeholder="Вставьте текст"
