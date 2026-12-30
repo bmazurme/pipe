@@ -5,6 +5,7 @@
 import { applyDictionary, dictionaryFromEntries } from '@pipe/protocol/dictionary';
 
 import { PurgeEntry } from '../../store/api';
+import { TEXT_EXTENSIONS } from '../StoragePage/textFiles';
 
 export type Direction = 'keyToValue' | 'valueToKey';
 
@@ -93,4 +94,34 @@ export function parseImportedEntries(raw: string): ImportedEntry[] {
 // still hints at content shape without revealing it.
 export function mask(value: string): string {
   return '•'.repeat(Math.min(value.length, 40));
+}
+
+export const MAX_OPEN_FILE_BYTES = 5 * 1024 * 1024;
+
+const EXTRA_OPEN_EXTENSIONS = ['log', 'csv'];
+
+// What the file picker offers; isOpenableTextFile re-checks after the pick
+// because a user can bypass `accept`.
+export const OPEN_FILE_ACCEPT = [...Array.from(TEXT_EXTENSIONS), ...EXTRA_OPEN_EXTENSIONS, 'example']
+  .map((ext) => `.${ext}`)
+  .join(',');
+
+// Storage's text extensions plus .log, .csv and .env.example.
+export function isOpenableTextFile(name: string): boolean {
+  const lower = name.toLowerCase();
+  if (lower.endsWith('.env.example')) return true;
+  const dot = lower.lastIndexOf('.');
+  if (dot <= 0) return false;
+  const ext = lower.slice(dot + 1);
+  return TEXT_EXTENSIONS.has(ext) || EXTRA_OPEN_EXTENSIONS.includes(ext);
+}
+
+// report.log -> report.purged.log (.restored. for the reverse direction);
+// with no opened file, purge-<date>.txt.
+export function purgedFileName(name: string | null, direction: Direction): string {
+  if (!name) return `purge-${new Date().toISOString().slice(0, 10)}.txt`;
+  const marker = direction === 'keyToValue' ? 'purged' : 'restored';
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0) return `${name}.${marker}`;
+  return `${name.slice(0, dot)}.${marker}${name.slice(dot)}`;
 }

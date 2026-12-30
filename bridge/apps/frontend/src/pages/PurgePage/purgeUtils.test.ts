@@ -4,8 +4,10 @@ import { PurgeEntry } from '../../store/api/purge-api/endpoints';
 import {
   applyDictionary,
   buildDictionary,
+  isOpenableTextFile,
   mask,
   parseImportedEntries,
+  purgedFileName,
   suggestUniqueValue,
 } from './purgeUtils';
 
@@ -143,5 +145,42 @@ describe('mask', () => {
 
   it('caps the mask length for very long values', () => {
     expect(mask('x'.repeat(500))).toHaveLength(40);
+  });
+});
+
+describe('purgedFileName', () => {
+  it('inserts .purged before the extension', () => {
+    expect(purgedFileName('report.log', 'keyToValue')).toBe('report.purged.log');
+  });
+
+  it('uses .restored for the reverse direction', () => {
+    expect(purgedFileName('report.log', 'valueToKey')).toBe('report.restored.log');
+  });
+
+  it('appends the marker when there is no extension', () => {
+    expect(purgedFileName('Makefile', 'keyToValue')).toBe('Makefile.purged');
+    expect(purgedFileName('.bashrc', 'keyToValue')).toBe('.bashrc.purged');
+  });
+
+  it('only splits at the last dot', () => {
+    expect(purgedFileName('a.b.c.md', 'keyToValue')).toBe('a.b.c.purged.md');
+  });
+
+  it('falls back to a dated name without a file', () => {
+    expect(purgedFileName(null, 'keyToValue')).toMatch(/^purge-\d{4}-\d{2}-\d{2}\.txt$/);
+  });
+});
+
+describe('isOpenableTextFile', () => {
+  it('accepts storage text types plus log, csv and .env.example', () => {
+    for (const n of ['a.md', 'a.LOG', 'a.csv', '.env.example', 'a.json']) {
+      expect(isOpenableTextFile(n)).toBe(true);
+    }
+  });
+
+  it('rejects binaries and extensionless names', () => {
+    for (const n of ['a.png', 'Makefile', 'a.example']) {
+      expect(isOpenableTextFile(n)).toBe(false);
+    }
   });
 });
