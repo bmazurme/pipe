@@ -249,3 +249,50 @@ describe('writeVerification', () => {
     }
   });
 });
+
+describe('verifyJob: the baseline comes from the parcel, not from the job folder', () => {
+  const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+
+  it('"unverified" when the model rewrote the on-disk baseline to match an edited verifier', async () => {
+    const edited = 'process.exit(0) // edited\n';
+    const dir = jobDir({ script: edited });
+    const original = JSON.stringify({ [VERIFY_SCRIPT]: sha(SCRIPT) });
+
+    writeFileSync(path.join(dir, BASELINE_FILE), JSON.stringify({ [VERIFY_SCRIPT]: sha(edited) }));
+
+    const result = await verifyJob(dir, { baseline: original, spawn: fakeSpawn([{ code: 0 }]) });
+
+    assert.equal(result?.status, 'unverified');
+    assert.match(result?.summary ?? '', /was changed in this run/);
+  });
+
+  it('restores the parcel baseline on disk before the script runs, and says so in the log', async () => {
+    const dir = jobDir();
+    const original = JSON.stringify({ [VERIFY_SCRIPT]: sha(SCRIPT), 'a.ts': sha('old') });
+    const seen: string[] = [];
+    const logs: string[] = [];
+
+    writeFileSync(path.join(dir, BASELINE_FILE), JSON.stringify({ [VERIFY_SCRIPT]: sha(SCRIPT), 'a.ts': sha('new') }));
+
+    const spawn = ((command: string, args: string[], options: { cwd?: string }) => {
+      seen.push(readFileSync(path.join(options.cwd ?? dir, BASELINE_FILE), 'utf8'));
+
+      return fakeSpawn([{ code: 0 }])(command, args, options);
+    }) as SpawnFn;
+    const result = await verifyJob(dir, { baseline: original, spawn, log: (text) => logs.push(text) });
+
+    assert.equal(result?.status, 'passed');
+    assert.deepEqual(seen, [original]);
+    assert.ok(logs.some((line) => /differed from the one in the parcel/.test(line)));
+  });
+
+  it('a deleted on-disk baseline is restored; a parcel without one is not verifiable', async () => {
+    const dir = jobDir({ withBaseline: false });
+    const original = JSON.stringify({ [VERIFY_SCRIPT]: sha(SCRIPT) });
+
+    assert.equal((await verifyJob(dir, { baseline: original, spawn: fakeSpawn([{ code: 0 }]) }))?.status, 'passed');
+    assert.equal(readFileSync(path.join(dir, BASELINE_FILE), 'utf8'), original);
+    assert.equal(await verifyJob(jobDir(), { baseline: null, spawn: fakeSpawn([{}]) }), null);
+    assert.equal(isVerifiable(jobDir(), null), false);
+  });
+});

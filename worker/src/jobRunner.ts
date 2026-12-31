@@ -23,7 +23,7 @@ import { resolveProvider } from './providers.js';
 import { requireShell } from './shell.js';
 import { extractQuestions, withQuestionsInstruction } from './taskQuestions.js';
 import { withContext } from './taskContext.js';
-import { clearVerification, verifyJob, writeVerification, type Verification } from './verification.js';
+import { BASELINE_FILE, clearVerification, verifyJob, writeVerification, type Verification } from './verification.js';
 import { buildReviewPrompt, buildReworkPrompt, copyForReview, describeChangesForReview, mergeReports, parseVerdict, REVIEW_TIMEOUT_SEC, summariseReview, type ReviewVerdict } from './review.js';
 import { runReviewLoop } from './reviewLoop.js';
 
@@ -250,6 +250,8 @@ export async function processJob(
     const parcelBuffer = await client.downloadParcel(job.id);
     const parcel = extractParcel(parcelBuffer);
     downloadedParcel = parcel;
+    // The gate's baseline is what bridge sent, kept in memory: the model can rewrite the file on disk.
+    const parcelBaseline = parcel.files.find((file) => file.relPath === BASELINE_FILE)?.content ?? null;
 
     writeParcelToDir(jobDir, parcel);
     // With WORKER_RUN_AS the model runs as the other user: what was just unpacked must be writable by it.
@@ -340,7 +342,7 @@ export async function processJob(
       if (config.verify === false || cancel.signal.aborted) return null;
 
       try {
-        const verification = await verifyJob(dir, { runAs: config.runAs, proxyUrl: config.proxyUrl, timeoutSec: config.verifyTimeoutSec, redact, log, signal: cancel.signal });
+        const verification = await verifyJob(dir, { baseline: parcelBaseline, runAs: config.runAs, proxyUrl: config.proxyUrl, timeoutSec: config.verifyTimeoutSec, redact, log, signal: cancel.signal });
 
         if (verification) {
           writeVerification(dir, verification);
