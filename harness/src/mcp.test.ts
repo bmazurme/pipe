@@ -81,13 +81,130 @@ describe('pipe-mcp', () => {
     assert.equal(result.content[0].text, expected);
   });
 
-  it('lists all thirteen tools', async () => {
+  it('lists all fourteen tools', async () => {
     const c = await connect();
     const { tools } = await c.listTools();
     assert.deepEqual(
       tools.map((t) => t.name).sort(),
-      ['brief', 'job_log', 'jobs', 'log_time', 'next', 'publish', 'pull', 'pull_ready', 'recall', 'rerun_job', 'retry', 'status', 'task_log'],
+      ['brief', 'job_log', 'jobs', 'log_time', 'next', 'publish', 'pull', 'pull_ready', 'questions', 'recall', 'rerun_job', 'retry', 'status', 'task_log'],
     );
+  });
+
+  it('lists questions as read-only', async () => {
+    const c = await connect();
+    const tool = (await c.listTools()).tools.find((t) => t.name === 'questions');
+    assert.equal(tool?.annotations?.readOnlyHint, true);
+    assert.equal(tool?.annotations?.destructiveHint, undefined);
+  });
+
+  describe('questions tool', () => {
+    let bridgeDir: string;
+    let bridgePaths: { syncCredentials: string; syncConfig: string };
+    const originalFetch = globalThis.fetch;
+    const requested: string[] = [];
+
+    beforeEach(() => {
+      bridgeDir = mkdtempSync(path.join(tmpdir(), 'harness-mcp-questions-'));
+      bridgePaths = { syncCredentials: path.join(bridgeDir, 'credentials.json'), syncConfig: path.join(bridgeDir, 'config.json') };
+      requested.length = 0;
+    });
+
+    afterEach(() => {
+      globalThis.fetch = originalFetch;
+      rmSync(bridgeDir, { recursive: true, force: true });
+    });
+
+    function useFakeBridge(open: unknown[], archived: unknown[] = [], status = 200) {
+      writeFileSync(bridgePaths.syncCredentials, JSON.stringify({ apiKey: 'brk_test' }));
+      writeFileSync(bridgePaths.syncConfig, JSON.stringify({ bridge: { apiUrl: 'https://api.example' } }));
+      globalThis.fetch = (async (url: string) => {
+        requested.push(url);
+        if (url.endsWith('/api/v1/questions')) {
+          return status === 200 ? Response.json(open) : new Response('boom', { status });
+        }
+        if (url.endsWith('/api/v1/questions?archived=true')) return Response.json(archived);
+        throw new Error(`unexpected URL: ${url}`);
+      }) as typeof fetch;
+    }
+
+    const card = (taskKey: string, questions: unknown[], archived = false) => ({
+      taskKey,
+      project: 'demo',
+      openCount: questions.filter((q) => !(q as { resolved: boolean }).resolved).length,
+      archived,
+      questions,
+    });
+
+    it('lists only the open questions of each card, with their id and job', async () => {
+      useFakeBridge([
+        card('402:6', [
+          { id: 11, text: 'Which branch should I target?\nmore detail', resolved: false, jobId: 7 },
+          { id: 12, text: 'Already answered question', resolved: true, jobId: 7 },
+        ]),
+      ]);
+      const c = await connect({ bridgePaths });
+      const result = await c.callTool({ name: 'questions', arguments: {} });
+      const content = result.content as { type: string; text: string }[];
+
+      assert.equal(result.isError, false);
+      assert.equal(content[0].text, '402:6  (1 open)\n  #11 [job #7] Which branch should I target?');
+      assert.doesNotMatch(content[0].text, /#12|Already answered/);
+      assert.deepEqual(requested, ['https://api.example/api/v1/questions']);
+    });
+
+    it('with all: true also requests the archived list and includes those cards', async () => {
+      useFakeBridge(
+        [card('402:6', [{ id: 11, text: 'open one', resolved: false, jobId: 7 }])],
+        [card('402:9', [{ id: 21, text: 'old one', resolved: false, jobId: null }], true)],
+      );
+      const c = await connect({ bridgePaths });
+      const result = await c.callTool({ name: 'questions', arguments: { all: true } });
+      const content = result.content as { type: string; text: string }[];
+
+      assert.equal(result.isError, false);
+      assert.match(content[0].text, /402:6  \(1 open\)/);
+      assert.match(content[0].text, /402:9  \(1 open, archived\)\n  #21 \[job #-\] old one/);
+      assert.deepEqual(requested, [
+        'https://api.example/api/v1/questions',
+        'https://api.example/api/v1/questions?archived=true',
+      ]);
+    });
+
+    it('without all, does not request the archived list', async () => {
+      useFakeBridge([]);
+      const c = await connect({ bridgePaths });
+      await c.callTool({ name: 'questions', arguments: { all: false } });
+      assert.deepEqual(requested, ['https://api.example/api/v1/questions']);
+    });
+
+    it('says "No open questions." for an empty list', async () => {
+      useFakeBridge([]);
+      const c = await connect({ bridgePaths });
+      const result = await c.callTool({ name: 'questions', arguments: {} });
+      const content = result.content as { type: string; text: string }[];
+
+      assert.equal(result.isError, false);
+      assert.equal(content[0].text, 'No open questions.');
+    });
+
+    it('is an error result naming the reason when no API key is configured', async () => {
+      const c = await connect({ bridgePaths });
+      const result = await c.callTool({ name: 'questions', arguments: {} });
+      const content = result.content as { type: string; text: string }[];
+
+      assert.equal(result.isError, true);
+      assert.match(content[0].text, /no bridge API key configured/);
+    });
+
+    it('is an error result, not a thrown error, when bridge answers 500', async () => {
+      useFakeBridge([], [], 500);
+      const c = await connect({ bridgePaths });
+      const result = await c.callTool({ name: 'questions', arguments: {} });
+      const content = result.content as { type: string; text: string }[];
+
+      assert.equal(result.isError, true);
+      assert.match(content[0].text, /bridge questions check failed: .*\(500\)/);
+    });
   });
 
   it('lists jobs as read-only', async () => {

@@ -86,6 +86,15 @@ interface JobDetailWire extends JobWire {
   logsLength?: number;
 }
 
+// GET /api/v1/questions — QuestionCardSummary on the bridge side (sync's bridgeClient.ts has the same shape).
+interface QuestionCardWire {
+  taskKey: string;
+  project: string | null;
+  openCount: number;
+  archived: boolean;
+  questions: Array<{ id: number; text: string; resolved: boolean; jobId: number | null }>;
+}
+
 // Never carries the token value — ClaudeCredentialResponseDto on the
 // bridge side doesn't either (IMPROVEMENTS_HARNESS.md 1.5).
 interface ClaudeCredentialWire {
@@ -151,6 +160,12 @@ class BridgeLiveClient {
 
   listJobs(): Promise<JobWire[]> {
     return this.getJson('/api/v1/worker/jobs');
+  }
+
+  // GET /api/v1/questions — the open questions blocked worker runs asked, one card per task.
+  // The backend accepts the same personal API key here as on the rest of this client.
+  listQuestions(archived: boolean): Promise<QuestionCardWire[]> {
+    return this.getJson(`/api/v1/questions${archived ? '?archived=true' : ''}`);
   }
 
   listClaudeCredentials(): Promise<ClaudeCredentialWire[]> {
@@ -428,6 +443,9 @@ export interface RecentJob {
   taskKey: string | null;
 }
 
+const NO_BRIDGE_KEY_REASON =
+  'no bridge API key configured for sync-cli — run "sync-cli login-api-key <key>" once (see sync/README.md)';
+
 export type RecentJobsResult = { available: true; jobs: RecentJob[] } | { available: false; reason: string };
 
 // Clamps to 1..MAX_RECENT_JOBS_LIMIT; anything missing or not a number gets the default.
@@ -442,13 +460,7 @@ export async function fetchRecentJobs(
   options: { status?: JobStatusName; limit?: number; paths?: BridgeLiveConfigPaths } = {},
 ): Promise<RecentJobsResult> {
   const config = loadBridgeLiveConfig(options.paths ?? DEFAULT_BRIDGE_LIVE_CONFIG_PATHS);
-  if (!config) {
-    return {
-      available: false,
-      reason:
-        'no bridge API key configured for sync-cli — run "sync-cli login-api-key <key>" once (see sync/README.md)',
-    };
-  }
+  if (!config) return { available: false, reason: NO_BRIDGE_KEY_REASON };
 
   const client = new BridgeLiveClient(config);
   try {
@@ -480,6 +492,67 @@ export async function fetchRecentJobs(
   } catch (error) {
     return { available: false, reason: `bridge jobs check failed: ${(error as Error).message}` };
   }
+}
+
+export interface OpenQuestionCard {
+  taskKey: string;
+  archived: boolean;
+  openCount: number;
+  // Only the unresolved questions of the card, in bridge's order.
+  open: Array<{ id: number; jobId: number | null; text: string }>;
+}
+
+export type OpenQuestionsResult = { available: true; cards: OpenQuestionCard[] } | { available: false; reason: string };
+
+const QUESTION_TEXT_MAX = 160;
+
+// First non-blank line of a question, cut to QUESTION_TEXT_MAX characters.
+function firstQuestionLine(text: string): string {
+  const line = text.split('\n').find((l) => l.trim() !== '')?.trim() ?? '';
+  return line.length > QUESTION_TEXT_MAX ? `${line.slice(0, QUESTION_TEXT_MAX - 1)}…` : line;
+}
+
+// The open questions worker runs asked, from bridge's Questions module. `all` also
+// includes archived cards. Never throws, like fetchRecentJobs.
+export async function fetchOpenQuestions(
+  options: { all?: boolean; paths?: BridgeLiveConfigPaths } = {},
+): Promise<OpenQuestionsResult> {
+  const config = loadBridgeLiveConfig(options.paths ?? DEFAULT_BRIDGE_LIVE_CONFIG_PATHS);
+  if (!config) return { available: false, reason: NO_BRIDGE_KEY_REASON };
+
+  const client = new BridgeLiveClient(config);
+  try {
+    const cards = await client.listQuestions(false);
+    if (options.all) cards.push(...(await client.listQuestions(true)));
+    return {
+      available: true,
+      cards: cards.map((card) => ({
+        taskKey: card.taskKey,
+        archived: card.archived,
+        openCount: card.openCount,
+        open: card.questions
+          .filter((q) => !q.resolved)
+          .map((q) => ({ id: q.id, jobId: q.jobId, text: q.text })),
+      })),
+    };
+  } catch (error) {
+    return { available: false, reason: `bridge questions check failed: ${(error as Error).message}` };
+  }
+}
+
+// Plain text for pipe-status --questions and pipe-mcp's questions tool: one line per card
+// ("taskKey (N open)"), then one line per unresolved question, first line of its text only.
+export function formatOpenQuestions(cards: OpenQuestionCard[]): string {
+  if (cards.length === 0) return 'No open questions.';
+  return cards
+    .map((card) => {
+      const lines = [`${card.taskKey}  (${card.openCount} open${card.archived ? ', archived' : ''})`];
+      for (const q of card.open) {
+        lines.push(`  #${q.id} [job #${q.jobId ?? '-'}] ${firstQuestionLine(q.text)}`);
+      }
+      return lines.join('\n');
+    })
+    .join('\n\n');
 }
 
 function formatJobAge(createdAt: string, now: number): string {
