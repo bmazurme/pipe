@@ -663,6 +663,26 @@ describe('ImprovePublishService: the gate before a pull request', () => {
     expect(prBody(github)).toContain('не выполнена — timed out');
   });
 
+  it('keeps the verdict on the run, capped, and never the script output', async () => {
+    const { service } = withVerified(
+      verdict({
+        status: 'unverified',
+        summary: 'x'.repeat(500),
+        notVerified: ['openapi'],
+      }),
+    );
+    const r = run() as { verification?: unknown };
+
+    await service.publish(r as never, 5);
+
+    expect(r.verification).toEqual({
+      status: 'unverified',
+      summary: 'x'.repeat(300),
+      notVerified: ['openapi'],
+    });
+    expect(JSON.stringify(r.verification)).not.toContain('FAILED');
+  });
+
   it('ignores a verdict file that is not one (a model had its hands on that folder)', async () => {
     const { service, github } = withVerified('{"status":"great","output":1}');
 

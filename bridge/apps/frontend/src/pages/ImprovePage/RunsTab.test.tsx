@@ -194,3 +194,20 @@ describe('improve RunsTab: a plan for a large task (A13)', () => {
   });
 });
 
+
+describe('improve RunsTab: the check verdict', () => {
+  it('shows a label for passed / failed / unverified and none for a run without a verdict', async () => {
+    runs = [
+      { ...RUN, id: 11, issueNumber: 11, issueTitle: 'Первая', verification: { status: 'passed', summary: 'all green', notVerified: [] } },
+      { ...RUN, id: 12, issueNumber: 12, issueTitle: 'Вторая', verification: { status: 'failed', summary: 'typecheck red', notVerified: [] } },
+      { ...RUN, id: 13, issueNumber: 13, issueTitle: 'Третья', verification: { status: 'unverified', summary: 'no postgres', notVerified: ['openapi'] } },
+      { ...RUN, id: 14, issueNumber: 14, issueTitle: 'Четвёртая' },
+    ];
+    renderTab();
+
+    expect(await screen.findByText('проверено')).toBeInTheDocument();
+    expect(screen.getByText('проверка не прошла')).toBeInTheDocument();
+    expect(screen.getByText('не проверено')).toBeInTheDocument();
+    expect(screen.getAllByText(/проверено|проверка не прошла|не проверено/)).toHaveLength(3);
+  });
+});

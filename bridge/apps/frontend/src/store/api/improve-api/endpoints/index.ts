@@ -113,6 +113,8 @@ export interface ImproveRun {
   prUrl: string | null;
   note: string | null;
   error: string | null;
+  /** The worker's own check verdict before the PR (latest attempt); absent for older runs and repairs. */
+  verification?: { status: 'passed' | 'failed' | 'unverified'; summary: string; notVerified: string[] } | null;
   /** A13: the plan of a large task (set once it is written; the owner's earlier answers only while it is being written). */
   plan?: RunPlan | null;
   createdAt: string;

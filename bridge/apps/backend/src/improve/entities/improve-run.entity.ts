@@ -4,6 +4,13 @@ import { BaseEntity } from '../../base.entity';
 import type { Routing } from '../../router/router-policy';
 import type { Plan } from '../plan';
 
+// What a run keeps of the worker's check verdict (A3): never the script output.
+export interface StoredVerification {
+  status: 'passed' | 'failed' | 'unverified';
+  summary: string;
+  notVerified: string[];
+}
+
 export enum ImproveRunStatus {
   // The run is recorded; the snapshot and the parcel are still being built in the background.
   Preparing = 'preparing',
@@ -137,6 +144,10 @@ export class ImproveRun extends BaseEntity {
 
   @Column({ type: 'smallint', default: 0 })
   gateRetries: number;
+
+  // The worker's own check verdict of the latest attempt, for the Runs tab. Null for runs without one (older runs, repairs).
+  @Column({ type: 'jsonb', nullable: true })
+  verification: StoredVerification | null;
 
   // A9: set on a run that is the one more attempt after another run (a failed one, or the last CI repair): that run's id. A run is escalated at most once.
   @Column({ type: 'int', unsigned: true, nullable: true })
