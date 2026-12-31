@@ -53,22 +53,43 @@ export interface VerifyOptions {
   log?: (text: string) => void;
   signal?: AbortSignal;
   spawn?: SpawnFn;
+  /**
+   * The text of `.pipe-baseline.json` exactly as the parcel carried it, taken before the model started. `null`: the parcel had none (the gate does
+   * not apply). Absent: read the on-disk file (only for callers that have no parcel; the model can rewrite that copy).
+   */
+  baseline?: string | null;
 }
 
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 
+// The baseline the gate trusts: the in-memory copy from the parcel when given, else (legacy) the file on disk.
+function baselineText(jobDir: string, baseline?: string | null): string | null {
+  if (baseline !== undefined) return baseline;
+
+  try {
+    return readFileSync(path.join(jobDir, BASELINE_FILE), 'utf8');
+  } catch {
+    return null;
+  }
+}
+
 // Whether this job has what the gate needs: the baseline of what it was given and the verifier.
-export function isVerifiable(jobDir: string): boolean {
-  return existsSync(path.join(jobDir, BASELINE_FILE)) && existsSync(path.join(jobDir, VERIFY_SCRIPT));
+export function isVerifiable(jobDir: string, baseline?: string | null): boolean {
+  return baselineText(jobDir, baseline) !== null && existsSync(path.join(jobDir, VERIFY_SCRIPT));
 }
 
 // The model could edit the verifier into saying "ok". A changed verifier is not trusted: the result says so, and CI stays the judge. (A run that
-// legitimately changes the verifier — a change to the script itself — is therefore «unverified», never «passed».)
-export function verifierUntouched(jobDir: string): boolean {
+// legitimately changes the verifier — a change to the script itself — is therefore «unverified», never «passed».) Compared with the parcel's own
+// baseline, never the on-disk file the model could have rewritten to match.
+export function verifierUntouched(jobDir: string, baseline?: string | null): boolean {
   try {
-    const baseline = JSON.parse(readFileSync(path.join(jobDir, BASELINE_FILE), 'utf8')) as Record<string, string>;
+    const text = baselineText(jobDir, baseline);
 
-    return baseline[VERIFY_SCRIPT] === sha256(readFileSync(path.join(jobDir, VERIFY_SCRIPT)));
+    if (text === null) return false;
+
+    const parsed = JSON.parse(text) as Record<string, string>;
+
+    return parsed[VERIFY_SCRIPT] === sha256(readFileSync(path.join(jobDir, VERIFY_SCRIPT)));
   } catch {
     return false;
   }
@@ -136,7 +157,7 @@ async function run(
 
 // Null when the job is not one the gate applies to (no baseline, no verifier) or was stopped; otherwise what the check said.
 export async function verifyJob(jobDir: string, options: VerifyOptions = {}): Promise<Verification | null> {
-  if (!isVerifiable(jobDir) || options.signal?.aborted) return null;
+  if (!isVerifiable(jobDir, options.baseline) || options.signal?.aborted) return null;
 
   const started = Date.now();
   const redact = options.redact ?? ((text: string) => text);
@@ -150,8 +171,30 @@ export async function verifyJob(jobDir: string, options: VerifyOptions = {}): Pr
     notVerified,
   });
 
-  if (!verifierUntouched(jobDir)) {
+  const baseline = baselineText(jobDir, options.baseline) as string;
+
+  if (!verifierUntouched(jobDir, baseline)) {
     return done('unverified', `${VERIFY_SCRIPT} was changed in this run, so its verdict cannot be trusted — CI is the judge`);
+  }
+
+  // verify-changed decides what changed from the on-disk baseline: put back what bridge sent, whatever the model left there.
+  const baselinePath = path.join(jobDir, BASELINE_FILE);
+  let onDisk: string | null = null;
+
+  try {
+    onDisk = readFileSync(baselinePath, 'utf8');
+  } catch {
+    // missing: restored below
+  }
+
+  if (onDisk !== baseline) {
+    log(`${BASELINE_FILE} in the job folder differed from the one in the parcel (${onDisk === null ? 'missing' : 'rewritten'}) — restored the parcel's copy before the check\n`);
+
+    try {
+      writeFileSync(baselinePath, baseline);
+    } catch (error) {
+      return done('unverified', `could not restore ${BASELINE_FILE} before the check: ${(error as Error).message}`);
+    }
   }
 
   // The script runs the model's code: with the other user's rights, never the worker's.
