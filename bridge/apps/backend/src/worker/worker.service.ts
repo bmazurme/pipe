@@ -151,9 +151,27 @@ export class WorkerService implements OnModuleInit {
   ) {
     this.jobSweep.onJobsLost = async (jobs) => {
       for (const job of jobs) {
-        await this.retryAfterInfraFailure(job);
+        try {
+          await this.afterJobFailed(job);
+        } catch (err) {
+          this.logger.warn(
+            `Post-failure handling of lost job ${job.id} failed: ${String(err)}`,
+          );
+        }
       }
     };
+  }
+
+  /** Re-queue chain for a failed job; if nothing was re-queued, send the opt-in end message. */
+  private async afterJobFailed(job: Job): Promise<void> {
+    const requeued =
+      (await this.retryAfterInfraFailure(job)) ??
+      (await this.fallbackAfterProviderFailure(job)) ??
+      (await this.requeueAfterLimit(job));
+
+    if (!requeued) {
+      await this.finishNotifier.notify(job);
+    }
   }
 
   onModuleInit(): void {
@@ -1606,14 +1624,7 @@ export class WorkerService implements OnModuleInit {
 
     if (dto.status === JobStatus.Failed) {
       logJobOutcome(this.appLogs, saved);
-      const requeued =
-        (await this.retryAfterInfraFailure(saved)) ??
-        (await this.fallbackAfterProviderFailure(saved)) ??
-        (await this.requeueAfterLimit(saved));
-
-      if (!requeued) {
-        await this.finishNotifier.notify(saved);
-      }
+      await this.afterJobFailed(saved);
     }
 
     if (dto.status === JobStatus.Cancelled) {
