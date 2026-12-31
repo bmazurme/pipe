@@ -28,6 +28,18 @@ function triggerLabel(trigger: ImproveRun['trigger']): string {
   return 'вручную';
 }
 
+const VERIFICATION_LABEL = {
+  passed: { theme: 'success', text: 'проверено' },
+  failed: { theme: 'danger', text: 'проверка не прошла' },
+  unverified: { theme: 'unknown', text: 'не проверено' },
+} as const;
+
+function verificationTitle(verification: NonNullable<ImproveRun['verification']>): string {
+  return [verification.summary, verification.notVerified.length > 0 ? `Не проверено: ${verification.notVerified.join('; ')}` : '']
+    .filter(Boolean)
+    .join('\n');
+}
+
 function matches(run: ImproveRun, filter: RunFilter): boolean {
   if (filter === 'active') return isActiveRun(run);
   if (filter === 'failed') return run.status === 'failed';
@@ -132,6 +144,11 @@ export function RunsTab() {
           </div>
           <div className={styles.rowActions}>
             <Label theme={RUN_STATUS_THEME[run.status]}>{RUN_STATUS_LABEL[run.status]}</Label>
+            {run.verification && VERIFICATION_LABEL[run.verification.status] && (
+              <Label theme={VERIFICATION_LABEL[run.verification.status].theme} title={verificationTitle(run.verification)}>
+                {VERIFICATION_LABEL[run.verification.status].text}
+              </Label>
+            )}
             {run.prUrl && (
               <a href={run.prUrl} target="_blank" rel="noreferrer noopener" aria-label={`PR #${run.prNumber}`}>
                 <Icon data={ArrowUpRightFromSquare} size={16} />

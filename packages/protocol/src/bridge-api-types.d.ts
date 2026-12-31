@@ -5592,6 +5592,7 @@ export interface components {
             contextId: number | null;
             plan: Record<string, never> | null;
             gateRetries: number;
+            verification: Record<string, never> | null;
             escalatedFromRunId: number | null;
             /** @enum {string|null} */
             failureCause: "task" | "task-handled" | null;

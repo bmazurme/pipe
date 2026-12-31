@@ -27,6 +27,7 @@ import {
   describeForPr,
   gateDecision,
   parseVerification,
+  storedVerification,
   retryTask,
   type Verification,
 } from './verification';
@@ -137,6 +138,8 @@ export class ImprovePublishService {
         const raw = await readResultVerification(resultBytes).catch(() => null);
 
         verification = raw ? parseVerification(raw) : null;
+        // What the Runs tab shows: the verdict of the latest attempt, never the script output. Saved by finish() or by the gate-retry update.
+        run.verification = storedVerification(verification);
 
         const decision = gateDecision(verification, run.gateRetries ?? 0, {
           skipGate: options.skipGate,
@@ -261,6 +264,7 @@ export class ImprovePublishService {
           error: null,
           finishedAt: null,
           gateRetries: (run.gateRetries ?? 0) + 1,
+          verification: run.verification ?? null,
           note: 'Проверка перед PR не прошла — worker исправляет результат (вторая попытка)',
         },
       );
