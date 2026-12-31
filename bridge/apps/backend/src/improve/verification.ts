@@ -151,9 +151,7 @@ export function describeForPr(
 const MAX_STORED_SUMMARY = 300;
 
 // The part of a verdict a run keeps: no `output`, a bounded summary.
-export function storedVerification(
-  verification: Verification | null,
-): {
+export function storedVerification(verification: Verification | null): {
   status: VerificationStatus;
   summary: string;
   notVerified: string[];
