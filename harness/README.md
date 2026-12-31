@@ -552,6 +552,7 @@ claude mcp add pipe-mcp -- node /absolute/path/to/pipe/harness/dist/mcp.js
   (see "Listing recent worker jobs"): the account's recent worker jobs, newest first, not one task's.
   `status` is one of the job statuses (`queued`, `claimed`, `running`, `succeeded`, `failed`,
   `cancelled`); `limit` is 1–200 (default 20). `readOnlyHint: true`; always checks bridge.
+- **`questions`** — `{ all? }`, the same list as `sync-cli questions [--all]`: the open questions blocked worker runs asked the owner, per task, with each question's `#id` and job. `all` also includes archived ones. Read-only (no answer tool: answering stays in bridge's Questions page); always checks bridge.
 - **`pull`**/**`retry`**/**`publish`** — the same three actions as
   `--pull`/`--retry`/`--publish` (see "Running actions" above for what each
   one actually does and why no new bridge/reports endpoint was needed for
