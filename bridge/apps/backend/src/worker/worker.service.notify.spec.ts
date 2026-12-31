@@ -123,4 +123,42 @@ describe('WorkerService finish notification', () => {
 
     expect(notifier.notify).not.toHaveBeenCalled();
   });
+
+  describe('lost jobs (sweep hook)', () => {
+    const lost = (jobs: Job[]) =>
+      (service as unknown as { jobSweep: JobSweepService }).jobSweep
+        .onJobsLost!(jobs);
+
+    it('notifies for a lost job that is not re-queued', async () => {
+      const j = job({ status: JobStatus.Failed });
+      jest.spyOn(service, 'retryAfterInfraFailure').mockResolvedValue(null);
+
+      await lost([j]);
+
+      expect(notifier.notify).toHaveBeenCalledTimes(1);
+      expect(notifier.notify).toHaveBeenCalledWith(j);
+    });
+
+    it('does not notify for a lost job that is re-queued', async () => {
+      jest.spyOn(service, 'retryAfterInfraFailure').mockResolvedValue(job());
+
+      await lost([job({ status: JobStatus.Failed })]);
+
+      expect(notifier.notify).not.toHaveBeenCalled();
+    });
+
+    it('keeps processing the rest when one lost job throws', async () => {
+      const a = job({ id: 1, status: JobStatus.Failed });
+      const b = job({ id: 2, status: JobStatus.Failed });
+      jest
+        .spyOn(service, 'retryAfterInfraFailure')
+        .mockRejectedValueOnce(new Error('boom'))
+        .mockResolvedValueOnce(null);
+
+      await lost([a, b]);
+
+      expect(notifier.notify).toHaveBeenCalledTimes(1);
+      expect(notifier.notify).toHaveBeenCalledWith(b);
+    });
+  });
 });
