@@ -13836,6 +13836,10 @@
           "gateRetries": {
             "type": "number"
           },
+          "verification": {
+            "type": "object",
+            "nullable": true
+          },
           "escalatedFromRunId": {
             "type": "number",
             "nullable": true
@@ -13888,6 +13892,7 @@
           "contextId",
           "plan",
           "gateRetries",
+          "verification",
           "escalatedFromRunId",
           "failureCause",
           "finishedAt",
