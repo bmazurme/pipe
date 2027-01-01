@@ -15,8 +15,8 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@diplodoc/transform": "^4.78.3",
-    "@gravity-ui/aikit": "^2.22.1",
+    "@diplodoc/transform": "^5.0.5",
+    "@gravity-ui/aikit": "^2.50.0",
     "@gravity-ui/date-components": "^4.0.0",
     "@gravity-ui/date-utils": "^2.7.1",
     "@gravity-ui/i18n": "^1.8.0",
