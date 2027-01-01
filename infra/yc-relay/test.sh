@@ -121,7 +121,8 @@ printf '%s\n' "\$1" >> "$T/notified"
 SH
 cat > "$BIN/date" <<SH
 #!/usr/bin/env bash
-[ "\$*" = "-u +%d" ] && [ -f "$T/first_of_month" ] && { echo 01; exit 0; }
+# The day of the month is the test's to choose, not the calendar's: on a real 1st the "ordinary success" case would send the monthly report.
+[ "\$*" = "-u +%d" ] && { [ -f "$T/first_of_month" ] && echo 01 || echo 15; exit 0; }
 exec /bin/date "\$@"
 SH
 chmod +x "$BIN/docker" "$BIN/curl" "$BIN/notify.sh" "$BIN/date"

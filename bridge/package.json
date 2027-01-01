@@ -31,8 +31,6 @@
     "parse5": "^8.1.1",
     "parse5-htmlparser2-tree-adapter": "^8.0.2",
     "parse5-parser-stream": "^8.1.1",
-    "@nestjs/swagger": {
-      "js-yaml": "^4.3.2"
-    }
+    "js-yaml@^4": "^4.3.3"
   }
 }
