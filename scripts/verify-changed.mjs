@@ -132,6 +132,8 @@ const LINTED_BY_BASE = ['protocol', 'harness', 'sync', 'worker', 'reports-server
 // The generated files that must follow a controller, a DTO or an entity of the bridge backend.
 export const API_SHAPE = /^bridge\/apps\/backend\/src\/.*(\.controller\.ts|\.dto\.ts|\/dto\/.*\.ts|\/entities\/.*\.ts)$/;
 export const ENTITY = /^bridge\/apps\/backend\/src\/.*\/entities\/.*\.ts$/;
+// The npm roots with a lockfile of their own (see scripts/apply-overrides.mjs).
+export const OVERRIDE_ROOTS = ['.', 'bridge', 'reports'];
 export const MIGRATION = /^bridge\/apps\/backend\/src\/migrations\/.*\.ts$/;
 
 // ---- what is affected ----------------------------------------------------------------------------------------------------------------
@@ -290,6 +292,14 @@ export function plan(result, options = {}) {
     steps.push({ pkg: 'bridge-backend', label: 'bridge-backend', name: 'regenerate openapi.json and the protocol types', kind: 'openapi', cwd: 'bridge', install: 'bridge' });
   }
 
+  // An npm root's package.json changed: its lockfile must obey the root's `overrides`. npm does not see to that on its own — an override
+  // added to package.json leaves an already-locked version where it was (scripts/apply-overrides.mjs, which also fixes it).
+  const rootsChanged = OVERRIDE_ROOTS.filter((r) => [...changed, ...result.unowned].includes(r === '.' ? 'package.json' : `${r}/package.json`));
+
+  if (rootsChanged.length > 0) {
+    steps.push({ pkg: 'overrides', label: 'overrides', name: `lockfile obeys overrides (${rootsChanged.join(', ')})`, cmd: ['node', 'scripts/apply-overrides.mjs', '--check', ...rootsChanged], cwd: '.', install: null });
+  }
+
   if (changed.some((file) => ENTITY.test(file)) && !changed.some((file) => MIGRATION.test(file))) {
     notes.push('an entity changed but no migration was added under bridge/apps/backend/src/migrations — add one (never edit an existing migration)');
   }
@@ -365,6 +375,9 @@ function tail(text, lines = HEAD_LINES) {
 // `done` maps an install folder to what came of it: true (there, or installed) or false (`npm install` did not work). A folder whose install failed
 // stays failed for every later step in it — they must not run against a missing node_modules and call that «the change broke it».
 function installIfNeeded(step, root, done, options, log) {
+  // a step that reads only files (no dependencies to install)
+  if (step.install === null) return true;
+
   const dir = join(root, step.install ?? '.');
 
   if (done.has(dir)) return done.get(dir);
