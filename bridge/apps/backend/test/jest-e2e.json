@@ -12,5 +12,6 @@
   },
   "setupFiles": [
     "<rootDir>/no-outbound-telegram.ts"
-  ]
+  ],
+  "testTimeout": 30000
 }

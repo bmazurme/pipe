@@ -304,7 +304,10 @@ jobs:
       # present, since nothing in the e2e suite or migration-check actually
       # exercises Yandex OAuth or signs a token anyone outside this job ever
       # verifies.
+      # ~1 min normally. A spec whose app outlives a failed beforeAll keeps its schedulers running and jest never exits: that held
+      # this job for the runner's full 6 h twice (#1670, #1714) — fail after 15 min instead.
       - name: Backend e2e tests
+        timeout-minutes: 15
         working-directory: bridge
         env:
           POSTGRES_HOST: localhost
