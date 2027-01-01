@@ -130,6 +130,15 @@ describe('what is affected', () => {
 });
 
 describe('the plan', () => {
+  it('checks that the lockfile obeys the overrides when an npm root\'s package.json changed, with nothing to install', () => {
+    const planned = plan(affected(['bridge/package.json', 'package.json', 'docs/a.md']), { importing: noImports });
+    const step = planned.steps.find((s) => s.pkg === 'overrides');
+
+    assert.deepEqual(step.cmd, ['node', 'scripts/apply-overrides.mjs', '--check', '.', 'bridge']);
+    assert.equal(step.install, null);
+    assert.equal(plan(affected(['bridge/apps/backend/package.json']), { importing: noImports }).steps.some((s) => s.pkg === 'overrides'), false);
+  });
+
   it('runs protocol first when it changed (its own test builds it), then every dependent, none of them linted', () => {
     const planned = plan(affected(['packages/protocol/src/dictionary.ts']), { importing: noImports });
     const list = names(planned);

@@ -62,7 +62,7 @@ jobs:
               echo
               grep -E '^(FAIL|EXPIRED) ' audit.txt | sort | sed -E 's/^FAIL ([^ ]+) ([^ ]+) ([^ ]+) ([^ ]+) (.*)$/- **\1** `\3` \4 — \5 (\2)/; s/^EXPIRED ([^ ]+) ([^ ]+) ([^ ]+) since ([^ ]+) — (.*)$/- **\1** `\3` — the exception for \2 expired on \4 (\5)/'
               echo
-              echo 'Fix: bump the dependency in that root (`npm audit fix` where it is safe, otherwise the named parent), or — for a change that has to wait — add an entry to `scripts/audit-exceptions.json` with a reason and an expiry date.'
+              echo 'Fix: bump the dependency in that root (`npm audit fix` where it is safe, otherwise the named parent), or — for a change that has to wait — add an entry to `scripts/audit-exceptions.json` with a reason and an expiry date. An `overrides` entry in package.json alone changes nothing: npm keeps the locked version — run `node scripts/apply-overrides.mjs <root>` after it, commit the lockfile, and check `node scripts/audit-gate.mjs <root>` no longer reports the advisory.'
             } > body.md
           else
             : > body.md
