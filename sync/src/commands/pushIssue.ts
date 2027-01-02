@@ -53,6 +53,7 @@ export interface PushedIssueParcel {
     fallbackModels?: string[];
     reviewModel?: string;
     reviewMaxRounds?: number;
+    notifyOnFinish?: boolean;
   };
 }
 
@@ -140,13 +141,14 @@ export function formatStartAt(startAt: Date, now: Date): string {
   return sameDay ? hm : `${pad(startAt.getDate())}.${pad(startAt.getMonth() + 1)} ${hm}`;
 }
 
-// Fails before anything is uploaded: --with-history, --wait, --at or --timeout without --run, a bad --wait, --at or --timeout, unknown model, --dry-run, or an encrypting project (worker holds no private key).
+// Fails before anything is uploaded: --with-history, --notify, --wait, --at or --timeout without --run, a bad --wait, --at or --timeout, unknown model, --dry-run, or an encrypting project (worker holds no private key).
 export function assertRunOptions(
   project: ProjectConfig,
   options: {
     run?: string;
     dryRun?: boolean;
     withHistory?: boolean;
+    notify?: boolean;
     wait?: string;
     context?: string;
     timeout?: string;
@@ -182,6 +184,9 @@ export function assertRunOptions(
   }
   if (options.withHistory && options.run === undefined) {
     throw new Error('--with-history only applies to a queued job: add --run <model>.');
+  }
+  if (options.notify && options.run === undefined) {
+    throw new Error('--notify only applies to a queued job: add --run <model>.');
   }
   if (options.timeout !== undefined) {
     if (options.run === undefined) {
@@ -243,7 +248,7 @@ export async function buildAndUploadIssueParcel(
   issue: GitlabIssue,
   branch: string,
   gitlabToken: string,
-  options: { strict?: boolean; dryRun?: boolean; note?: string; run?: string; withHistory?: boolean; wait?: string; context?: string; timeout?: string; at?: string; fallback?: string; review?: string; reviewRounds?: string } = {},
+  options: { strict?: boolean; dryRun?: boolean; note?: string; run?: string; withHistory?: boolean; notify?: boolean; wait?: string; context?: string; timeout?: string; at?: string; fallback?: string; review?: string; reviewRounds?: string } = {},
 ): Promise<PushedIssueParcel | null> {
   assertRunOptions(project, options);
   const dictionary = loadOptionalDictionary(project.dictionary);
@@ -378,6 +383,7 @@ export async function buildAndUploadIssueParcel(
           ...(fallbackModels ? { fallbackModels } : {}),
           ...(reviewModel ? { reviewModel } : {}),
           ...(reviewMaxRounds !== undefined ? { reviewMaxRounds } : {}),
+          ...(options.notify ? { notifyOnFinish: true } : {}),
         })),
         model: options.run,
         ...(options.context !== undefined ? { contextId: Number(options.context) } : {}),
@@ -387,6 +393,7 @@ export async function buildAndUploadIssueParcel(
         ...(fallbackModels ? { fallbackModels } : {}),
         ...(reviewModel ? { reviewModel } : {}),
         ...(reviewMaxRounds !== undefined ? { reviewMaxRounds } : {}),
+        ...(options.notify ? { notifyOnFinish: true } : {}),
       }
     : undefined;
 
@@ -439,6 +446,7 @@ export async function pushIssueCommand(
     note?: string;
     run?: string;
     withHistory?: boolean;
+    notify?: boolean;
     wait?: string;
     context?: string;
     timeout?: string;
@@ -476,7 +484,7 @@ export async function pushIssueCommand(
   );
   if (result.job) {
     log.info(
-      `Queued worker job #${result.job.id} (${result.job.model}${result.job.fallbackModels?.length ? ` → ${result.job.fallbackModels.join(' → ')}` : ''}${result.job.reviewModel ? `, review ${result.job.reviewModel}${result.job.reviewMaxRounds !== undefined ? ` ×${result.job.reviewMaxRounds}` : ''}` : ''}${result.job.withHistory ? ', with history' : ''}${result.job.contextId !== undefined ? `, context #${result.job.contextId}` : ''}${result.job.timeoutSec !== undefined ? `, time limit ${result.job.timeoutSec / 60} min` : ''}${result.job.startAt !== undefined ? `, starts after ${formatStartAt(result.job.startAt, new Date())}` : ''}) — pull the result with: ` +
+      `Queued worker job #${result.job.id} (${result.job.model}${result.job.fallbackModels?.length ? ` → ${result.job.fallbackModels.join(' → ')}` : ''}${result.job.reviewModel ? `, review ${result.job.reviewModel}${result.job.reviewMaxRounds !== undefined ? ` ×${result.job.reviewMaxRounds}` : ''}` : ''}${result.job.withHistory ? ', with history' : ''}${result.job.notifyOnFinish ? ', Telegram message when it ends' : ''}${result.job.contextId !== undefined ? `, context #${result.job.contextId}` : ''}${result.job.timeoutSec !== undefined ? `, time limit ${result.job.timeoutSec / 60} min` : ''}${result.job.startAt !== undefined ? `, starts after ${formatStartAt(result.job.startAt, new Date())}` : ''}) — pull the result with: ` +
         `sync-cli pull-issue ${name} ${projectId} ${iid}; stop it with: sync-cli cancel-job ${result.job.id}`,
     );
 

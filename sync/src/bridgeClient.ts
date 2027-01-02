@@ -189,6 +189,7 @@ export class BridgeClient {
   // `timeoutSec` (bridge: 300–14400) overrides the worker's own job time limit; absent = the worker's limit applies.
   // `notBefore` (a future moment, at most 7 days ahead) holds the job until then; absent = as soon as a worker is free.
   // `reviewModel` (another model than `model`) has a second model check the result; `reviewMaxRounds` (0–3) caps the redo rounds; both absent = no check.
+  // `notifyOnFinish` makes bridge send a Telegram message when the job ends (deployment owner only); sent only when true.
   async createJob(
     sourceFileId: number,
     model: string,
@@ -200,6 +201,7 @@ export class BridgeClient {
       fallbackModels?: string[];
       reviewModel?: string;
       reviewMaxRounds?: number;
+      notifyOnFinish?: boolean;
     } = {},
   ): Promise<{ id: number; status: string }> {
     const response = await this.request(
@@ -217,6 +219,7 @@ export class BridgeClient {
           ...(options.fallbackModels?.length ? { fallbackModels: options.fallbackModels } : {}),
           ...(options.reviewModel !== undefined ? { reviewModel: options.reviewModel } : {}),
           ...(options.reviewMaxRounds !== undefined ? { reviewMaxRounds: options.reviewMaxRounds } : {}),
+          ...(options.notifyOnFinish ? { notifyOnFinish: true } : {}),
         }),
       },
       API_TIMEOUT_MS,

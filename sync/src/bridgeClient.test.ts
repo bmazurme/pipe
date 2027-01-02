@@ -82,6 +82,27 @@ describe('BridgeClient.listFiles', () => {
   });
 });
 
+describe('BridgeClient.createJob — notifyOnFinish', () => {
+  it('sends notifyOnFinish only when it is true, so a plain call keeps its old body', async () => {
+    const bodies: unknown[] = [];
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return Response.json({ id: 5, status: 'queued' }, { status: 201 });
+    }) as typeof fetch;
+    const client = new BridgeClient('https://bridge.example.com');
+
+    await client.createJob(9, 'sonnet', { notifyOnFinish: true });
+    await client.createJob(9, 'sonnet', { notifyOnFinish: false });
+    await client.createJob(9, 'sonnet');
+
+    assert.deepEqual(bodies, [
+      { sourceFileId: 9, model: 'sonnet', notifyOnFinish: true },
+      { sourceFileId: 9, model: 'sonnet' },
+      { sourceFileId: 9, model: 'sonnet' },
+    ]);
+  });
+});
+
 describe('BridgeClient.createJob', () => {
   it('POSTs { sourceFileId, model } as JSON and returns the job', async () => {
     let seen: { url: string; init?: RequestInit } | undefined;

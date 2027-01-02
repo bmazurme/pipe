@@ -673,6 +673,21 @@ describe('formatStartAt', () => {
   });
 });
 
+describe('assertRunOptions — --notify', () => {
+  const project = makeProject('/nonexistent', {});
+
+  it('refuses --notify without --run, before anything is uploaded', () => {
+    assert.throws(
+      () => assertRunOptions(project, { notify: true }),
+      /--notify only applies to a queued job: add --run <model>\./,
+    );
+  });
+
+  it('accepts --notify together with --run', () => {
+    assert.doesNotThrow(() => assertRunOptions(project, { run: 'sonnet', notify: true }));
+  });
+});
+
 describe('assertRunOptions — --at', () => {
   const project = makeProject('/nonexistent', {});
 

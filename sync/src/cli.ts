@@ -105,6 +105,10 @@ program
     '--with-history',
     "with --run: mix in the outcomes of earlier worker runs of this issue, so the new run does not repeat their dead end",
   )
+  .option(
+    '--notify',
+    'with --run: bridge sends a Telegram message when the job ends (the deployment owner only)',
+  )
   .option('--context <id>', 'with --run: attach a saved Context (its id is shown on the Context page) to the queued job')
   .option(
     '--timeout <minutes>',
