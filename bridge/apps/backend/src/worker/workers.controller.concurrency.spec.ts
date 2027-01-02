@@ -22,7 +22,11 @@ describe('WorkersController config: key probes run alongside the config', () => 
     expect(configForPrincipal).toHaveBeenCalled();
     expect(dueProbes).toHaveBeenCalledWith(5, 7);
 
-    resolveConfig({ limitsRefreshMin: 0, keyProbes: [] });
+    resolveConfig({
+      limitsRefreshMin: 0,
+      limitsRefreshRequestedAt: null,
+      keyProbes: [],
+    });
     const result = await pending;
 
     expect(result.keyProbes).toEqual([{ id: 3, apiKey: 'sk-x' }]);
