@@ -238,6 +238,7 @@ export class BridgeClient {
     id: number;
     status: string;
     errorMessage: string | null;
+    logs: string | null;
     logsLength?: number;
     sourceFileId: number | null;
     updatedAt: string | null;
@@ -246,13 +247,14 @@ export class BridgeClient {
     const response = await this.request(`${this.apiUrl}/api/v1/worker/jobs/${id}${query}`, {}, API_TIMEOUT_MS);
 
     if (!response.ok) {
-      throw new Error(`Reading worker job #${id} failed (${response.status}): ${await response.text()}`);
+      throw new BridgeHttpError(`Reading worker job #${id} failed (${response.status}): ${await response.text()}`, response.status);
     }
 
     const job = (await response.json()) as {
       id: number;
       status: string;
       errorMessage?: string | null;
+      logs?: string | null;
       logsLength?: number;
       sourceFileId?: number | null;
       updatedAt?: string | null;
@@ -262,6 +264,7 @@ export class BridgeClient {
       id: job.id,
       status: job.status,
       errorMessage: job.errorMessage ?? null,
+      logs: typeof job.logs === "string" ? job.logs : null,
       logsLength: job.logsLength,
       sourceFileId: job.sourceFileId ?? null,
       updatedAt: job.updatedAt ?? null,
