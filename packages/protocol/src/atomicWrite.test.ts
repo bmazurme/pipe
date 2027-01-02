@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -84,6 +84,23 @@ describe('writeJsonFileSync', () => {
       assert.throws(() => writeJsonFileSync(filePath, { a: 1 }));
       assert.deepEqual(readdirSync(dir), ['target']);
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('still writes when the directory entry cannot be fsynced (best effort)', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'atomic-write-test-'));
+    const filePath = path.join(dir, 'state.json');
+
+    try {
+      // write+execute but no read: creating files works, opening the directory for fsync does not
+      chmodSync(dir, 0o300);
+      writeJsonFileSync(filePath, { ok: true });
+      chmodSync(dir, 0o700);
+
+      assert.deepEqual(JSON.parse(readFileSync(filePath, 'utf-8')), { ok: true });
+    } finally {
+      chmodSync(dir, 0o700);
       rmSync(dir, { recursive: true, force: true });
     }
   });
