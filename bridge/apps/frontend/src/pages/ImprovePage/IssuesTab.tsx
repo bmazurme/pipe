@@ -11,6 +11,7 @@ import { ContextSelect } from './ContextSelect';
 import { NewIssueDialog } from './NewIssueDialog';
 import { useModelOptions } from '../WorkerPage/useModelOptions';
 import styles from './ImprovePage.module.css';
+import { ALL, collectFilterValues, isRiskLevel, matchesIssueFilter, parseIssueLabels, readStoredFilter, RISK_THEME, storeFilter } from './improveIssueLabels';
 import { blocksNewRun, readStoredModel, storeModel, RUN_STATUS_LABEL, RUN_STATUS_THEME } from './improveLabels';
 
 export function IssuesTab({ configured }: { configured: boolean }) {
@@ -25,6 +26,8 @@ export function IssuesTab({ configured }: { configured: boolean }) {
   const [start, { isLoading: isStarting }] = useStartImproveRunMutation();
   const [startMany, { isLoading: isStartingMany }] = useStartImproveManyMutation();
   const [selected, setSelected] = useState<number[]>([]);
+  const [categoryFilter, setCategoryFilter] = useState(() => readStoredFilter('category'));
+  const [riskFilter, setRiskFilter] = useState(() => readStoredFilter('risk'));
   const [model, setModel] = useState(() => readStoredModel(true));
   const [contextId, setContextId] = useState<number | null>(null);
   const [batchKind, setBatchKind] = useState<'selected' | 'oldest' | null>(null);
@@ -65,7 +68,23 @@ export function IssuesTab({ configured }: { configured: boolean }) {
     }
   };
 
-  const startable = (issues ?? []).filter((issue) => !blocksNewRun(issue.run));
+  const visible = (issues ?? []).filter((issue) => matchesIssueFilter(issue.labels, { category: categoryFilter, risk: riskFilter }));
+  const startable = visible.filter((issue) => !blocksNewRun(issue.run));
+  const filterOptions = (kind: 'category' | 'risk', current: string) => {
+    const values = collectFilterValues(issues ?? [], kind);
+
+    if (current !== ALL && !values.includes(current)) values.push(current);
+
+    return [{ value: ALL, content: 'все' }, ...values.map((value) => ({ value, content: value }))];
+  };
+  const handleFilter = (kind: 'category' | 'risk', value: string) => {
+    (kind === 'category' ? setCategoryFilter : setRiskFilter)(value);
+    storeFilter(kind, value);
+  };
+  const resetFilters = () => {
+    handleFilter('category', ALL);
+    handleFilter('risk', ALL);
+  };
 
   const chosen = selected.filter((n) => startable.some((issue) => issue.number === n));
 
@@ -103,6 +122,20 @@ export function IssuesTab({ configured }: { configured: boolean }) {
           value={[model]}
           onUpdate={([value]) => handleModel(value)}
           options={modelOptions}
+        />
+        <Select
+          size="m"
+          label="Направление:"
+          value={[categoryFilter]}
+          onUpdate={([value]) => handleFilter('category', value)}
+          options={filterOptions('category', categoryFilter)}
+        />
+        <Select
+          size="m"
+          label="Риск:"
+          value={[riskFilter]}
+          onUpdate={([value]) => handleFilter('risk', value)}
+          options={filterOptions('risk', riskFilter)}
         />
         <ContextSelect value={contextId} onChange={setContextId} />
         <Switch checked={showAll} onUpdate={setShowAll} content="Все открытые issues" />
@@ -162,7 +195,20 @@ export function IssuesTab({ configured }: { configured: boolean }) {
         <EmptyState icon={Rocket} title="Открытых задач нет" description={showAll ? 'В репозитории нет открытых issues.' : 'Нет открытых issues с меткой loop — включите «Все открытые issues», создайте их из анализа или кнопкой «Новая задача».'} />
       )}
 
-      {issues?.map((issue) => (
+      {issues && issues.length > 0 && visible.length === 0 && (
+        <EmptyState
+          icon={Rocket}
+          title="Фильтр скрыл все задачи"
+          description="Нет задач с выбранными направлением и риском."
+          action={
+            <Button view="outlined" size="m" onClick={resetFilters}>
+              Сбросить фильтр
+            </Button>
+          }
+        />
+      )}
+
+      {visible.map((issue) => (
         <div key={issue.number} className={styles.row}>
           <Checkbox
             checked={selected.includes(issue.number)}
@@ -184,6 +230,20 @@ export function IssuesTab({ configured }: { configured: boolean }) {
             </Text>
           </div>
           <div className={styles.rowActions}>
+            {(() => {
+              const { category, risk } = parseIssueLabels(issue.labels);
+
+              return (
+                <>
+                  {category && <Label size="xs">{`category:${category}`}</Label>}
+                  {risk && (
+                    <Label size="xs" theme={isRiskLevel(risk) ? RISK_THEME[risk] : 'normal'}>
+                      {`risk:${risk}`}
+                    </Label>
+                  )}
+                </>
+              );
+            })()}
             {issue.run && <Label theme={RUN_STATUS_THEME[issue.run.status]}>{RUN_STATUS_LABEL[issue.run.status]}</Label>}
             {issue.run?.prUrl && (
               <a href={issue.run.prUrl} target="_blank" rel="noreferrer noopener" aria-label={`PR #${issue.run.prNumber}`}>
