@@ -1,4 +1,4 @@
-import { writeFileSync, renameSync, mkdirSync, chmodSync } from 'node:fs';
+import { openSync, writeSync, fsyncSync, closeSync, renameSync, mkdirSync, chmodSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
 export interface WriteJsonFileOptions {
@@ -35,10 +35,42 @@ export function writeJsonFileSync(filePath: string, data: unknown, options: Writ
   mkdirSync(dir, { recursive: true });
 
   const tmpPath = path.join(dir, `.${path.basename(filePath)}.tmp-${process.pid}-${Date.now()}`);
-  writeFileSync(tmpPath, JSON.stringify(data, null, 2) + '\n', options.mode !== undefined ? { mode: options.mode } : undefined);
-  renameSync(tmpPath, filePath);
+  const content = JSON.stringify(data, null, 2) + '\n';
 
-  if (options.mode !== undefined) {
-    chmodSync(filePath, options.mode);
+  try {
+    // fsync the data before the rename: otherwise after a power cut the
+    // rename can be on disk while the data is not (empty/truncated file).
+    const fd = openSync(tmpPath, 'w', options.mode ?? 0o666);
+    try {
+      writeSync(fd, content);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(tmpPath, filePath);
+
+    if (options.mode !== undefined) {
+      chmodSync(filePath, options.mode);
+    }
+  } catch (err) {
+    // Never leave a second copy (possibly of a secret) behind.
+    try {
+      rmSync(tmpPath, { force: true });
+    } catch {
+      // keep the original error
+    }
+    throw err;
+  }
+
+  // Best effort: flush the directory entry. Windows and some filesystems refuse it.
+  try {
+    const dirFd = openSync(dir, 'r');
+    try {
+      fsyncSync(dirFd);
+    } finally {
+      closeSync(dirFd);
+    }
+  } catch {
+    // ignored
   }
 }
