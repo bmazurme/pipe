@@ -41,9 +41,9 @@ describe('WorkersService.configFor: independent queries run together', () => {
       {} as never,
       {} as never,
     );
-    const vpnSpy = jest
-      .spyOn(service as never, 'vpnLinksOf')
-      .mockImplementation(() => deferred([]) as never);
+    const vpnSpy = jest.fn(() => deferred<string[]>([]));
+
+    (service as unknown as { vpnLinksOf: typeof vpnSpy }).vpnLinksOf = vpnSpy;
 
     const pending = service.configFor(1, '0.2.0');
 
