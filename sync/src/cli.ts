@@ -15,6 +15,7 @@ import { gitlabWorkerCommand } from './commands/gitlabWorker.js';
 import { inboxCommand } from './commands/inbox.js';
 import { recallCommand } from './commands/recall.js';
 import { jobsCommand } from './commands/jobs.js';
+import { jobLogCommand } from './commands/jobLog.js';
 import { questionsCommand } from './commands/questions.js';
 import { cancelJobCommand } from './commands/cancelJob.js';
 import { retryJobCommand } from './commands/retryJob.js';
@@ -183,6 +184,16 @@ program
   .option('--limit <n>', 'how many of the newest jobs to fetch (default 20, max 200)')
   .option('--json', 'print the list as JSON')
   .action((options) => jobsCommand(options));
+
+program
+  .command('job-log <jobId>')
+  .description("Print a worker job's log and status; --follow streams new text until the job finishes (exit 1 if it failed)")
+  .option('--tail <n>', 'print only the last N lines (default 200, 0 = the whole log)')
+  .option('-f, --follow', 'keep polling and print new log text until the job is succeeded, failed or cancelled')
+  .option('--interval <sec>', 'with --follow: seconds between polls (default 5)')
+  .action(async (jobId, options) => {
+    process.exitCode = await jobLogCommand(jobId, options);
+  });
 
 program
   .command('questions')
