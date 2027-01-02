@@ -587,25 +587,30 @@ export class WorkersService implements OnModuleInit {
       throw new UnauthorizedException('Invalid or revoked worker key');
     }
 
-    await touchWorker(this.workers, worker.id, worker.lastSeenAt);
-
     // Only an enrolment used to record the version, so an upgraded worker kept showing its old one; what decides which jobs it
     // may be given (a custom model needs a newer worker) has to be what is running now.
     const version = reportedVersion?.trim();
+    const updateVersion =
+      version && /^[\w.+-]{1,50}$/.test(version) && version !== worker.version
+        ? version
+        : null;
 
-    if (
-      version &&
-      /^[\w.+-]{1,50}$/.test(version) &&
-      version !== worker.version
-    ) {
-      await this.workers.update({ id: worker.id }, { version });
-    }
+    // The touch, the version update and the VPN resolution do not depend on each other: run them together.
+    const [, , { vpnLinks, vpnStandbyLinks }] = await Promise.all([
+      touchWorker(this.workers, worker.id, worker.lastSeenAt),
+      updateVersion
+        ? this.workers.update({ id: worker.id }, { version: updateVersion })
+        : Promise.resolve(),
+      (async () => {
+        const links = await this.vpnLinksOf(worker);
+        const standby =
+          worker.vpnSource === 'active' && links.length > 0
+            ? await this.vpnLinks.resolveStandby(links).catch(() => [])
+            : [];
 
-    const vpnLinks = await this.vpnLinksOf(worker);
-    const vpnStandbyLinks =
-      worker.vpnSource === 'active' && vpnLinks.length > 0
-        ? await this.vpnLinks.resolveStandby(vpnLinks).catch(() => [])
-        : [];
+        return { vpnLinks: links, vpnStandbyLinks: standby };
+      })(),
+    ]);
 
     return {
       id: worker.id,
