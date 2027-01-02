@@ -83,6 +83,14 @@ export class WorkersController {
     @CurrentUser() currentUser: { id: number; workerId?: number },
     @Headers('x-worker-version') workerVersion?: string,
   ): Promise<WorkerConfigResponseDto> {
+    // The key probes need only the principal, so they start together with the config. If the config fails the request
+    // fails as before; claims already taken expire like any unanswered one.
+    const keyProbes = this.providerKeys
+      ? this.providerKeys.dueProbes(currentUser.id, currentUser.workerId)
+      : Promise.resolve([]);
+
+    keyProbes.catch(() => undefined);
+
     const config = await this.workersService.configForPrincipal(
       currentUser,
       workerVersion,
@@ -100,9 +108,7 @@ export class WorkersController {
     }
 
     // The stored API keys that are due for their daily liveness probe (provider-key-probe.ts): this worker tries them and reports back.
-    config.keyProbes = this.providerKeys
-      ? await this.providerKeys.dueProbes(currentUser.id, currentUser.workerId)
-      : [];
+    config.keyProbes = await keyProbes;
 
     return config;
   }
